@@ -128,7 +128,7 @@ fun AudioPlayerScaffold(
  * and sleep-timer/queue sheet. Can be docked above a bottom navigation bar with
  * [includeNavBarPadding] set to false to avoid double insets.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun MiniAudioPlayerBar(
     includeNavBarPadding: Boolean = true,
