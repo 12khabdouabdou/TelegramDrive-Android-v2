@@ -67,4 +67,5 @@
     <string name="auth_email_label">Email address</string>
     <string name="auth_email_code_title">Enter email code</string>
     <string name="auth_email_code_subtitle">Enter the verification code sent to %1$s</string>
+    <string name="auth_step_progress">Step %1$d of %2$d</string>
 </resources>

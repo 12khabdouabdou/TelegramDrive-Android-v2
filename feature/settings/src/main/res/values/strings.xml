@@ -133,4 +133,9 @@
     <string name="settings_access_lock_password_short">Password must be at least 4 characters</string>
     <string name="settings_access_lock_password_mismatch">Passwords do not match</string>
     <string name="settings_access_lock_password_remove">Remove</string>
+    <string name="settings_cat_all">All</string>
+    <string name="settings_cat_general">General</string>
+    <string name="settings_cat_storage">Storage</string>
+    <string name="settings_cat_security">Security</string>
+    <string name="settings_cat_account">Account</string>
 </resources>

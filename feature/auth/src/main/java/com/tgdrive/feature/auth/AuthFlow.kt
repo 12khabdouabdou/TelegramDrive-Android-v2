@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,6 +83,13 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tgdrive.core.telegram.AuthCodeChannel
 import com.tgdrive.designsystem.theme.TgTypography
+
+internal fun authStepProgress(step: AuthStep): Pair<Int, Int> = when (step) {
+    AuthStep.ApiCreds -> 1 to 4
+    AuthStep.Phone, AuthStep.QrLogin -> 2 to 4
+    AuthStep.Code, AuthStep.EmailAddress, AuthStep.EmailCode -> 3 to 4
+    AuthStep.Password, AuthStep.Registration, AuthStep.Done -> 4 to 4
+}
 
 /**
  * Multi-step Telegram authentication flow (API Creds → Phone → OTP → 2FA Password → Registration → Done).
@@ -152,16 +161,38 @@ fun AuthFlow(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                when (state.step) {
-                    AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
-                    AuthStep.Phone -> PhoneForm(state = state, vm = vm)
-                    AuthStep.Code -> CodeForm(state = state, vm = vm)
-                    AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
-                    AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
-                    AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
-                    AuthStep.Password -> PasswordForm(state = state, vm = vm)
-                    AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
-                    AuthStep.Done -> DoneScreen()
+                if (state.step != AuthStep.Done) {
+                    val (stepNum, stepTotal) = authStepProgress(state.step)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.auth_step_progress, stepNum, stepTotal),
+                            style = TgTypography.Caption,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        LinearProgressIndicator(
+                            progress = { stepNum.toFloat() / stepTotal.toFloat() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                        )
+                    }
+                }
+                AnimatedContent(targetState = state.step, label = "auth_step") { currentStep ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        when (currentStep) {
+                            AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
+                            AuthStep.Phone -> PhoneForm(state = state, vm = vm)
+                            AuthStep.Code -> CodeForm(state = state, vm = vm)
+                            AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
+                            AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
+                            AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
+                            AuthStep.Password -> PasswordForm(state = state, vm = vm)
+                            AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
+                            AuthStep.Done -> DoneScreen()
+                        }
+                    }
                 }
             }
         }
@@ -194,7 +225,7 @@ private fun ErrorBanner(
             color = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
         )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Filled.Close,
                 contentDescription = stringResource(R.string.auth_error_dismiss),

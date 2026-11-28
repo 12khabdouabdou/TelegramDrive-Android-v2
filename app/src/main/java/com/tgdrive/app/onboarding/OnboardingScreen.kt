@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -136,7 +139,10 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!isLast) {
-                    TextButton(onClick = { vm.complete(onDone) }) {
+                    TextButton(
+                        onClick = { vm.complete(onDone) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(
                             stringResource(R.string.onboarding_skip),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,9 +209,15 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val indicatorDesc = stringResource(
+                    R.string.onboarding_page_indicator_desc,
+                    pagerState.currentPage + 1,
+                    slides.size,
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.semantics { contentDescription = indicatorDesc },
                 ) {
                     slides.indices.forEach { idx ->
                         val isSelected = idx == pagerState.currentPage

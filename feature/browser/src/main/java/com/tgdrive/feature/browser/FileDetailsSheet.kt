@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
@@ -107,6 +110,7 @@ fun FileDetailsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -148,6 +152,70 @@ fun FileDetailsSheet(
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
+                }
+            }
+
+            // Quick-Action Row (primary 1-tap actions immediately visible above metadata)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickActionTile(
+                    icon = Icons.Filled.Download,
+                    label = stringResource(R.string.browser_action_download),
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onDownload()
+                    onDismiss()
+                }
+                QuickActionTile(
+                    icon = if (item.isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    label = stringResource(
+                        if (item.isStarred) R.string.details_quick_unstar else R.string.details_quick_star,
+                    ),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onToggleStar()
+                    onDismiss()
+                }
+                when {
+                    onTogglePinOffline != null -> {
+                        QuickActionTile(
+                            icon = if (isPinnedOffline) Icons.Filled.CloudDone else Icons.Filled.OfflinePin,
+                            label = stringResource(
+                                if (isPinnedOffline) R.string.details_quick_unpin else R.string.details_quick_pin,
+                            ),
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            onTogglePinOffline()
+                            onDismiss()
+                        }
+                    }
+                    onShareLink != null -> {
+                        QuickActionTile(
+                            icon = Icons.Filled.Link,
+                            label = stringResource(R.string.details_quick_share),
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            onShareLink()
+                            onDismiss()
+                        }
+                    }
+                }
+                QuickActionTile(
+                    icon = Icons.Filled.Delete,
+                    label = stringResource(R.string.browser_action_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onDelete()
+                    onDismiss()
                 }
             }
 
@@ -217,29 +285,6 @@ fun FileDetailsSheet(
                     onDismiss()
                 }
             }
-
-            ActionRow(
-                icon = Icons.Filled.Download,
-                label = stringResource(
-                    if (isDownloaded) R.string.details_redownload else R.string.details_download,
-                ),
-                tint = MaterialTheme.colorScheme.secondary,
-            ) {
-                onDownload()
-                onDismiss()
-            }
-            if (onTogglePinOffline != null) {
-                ActionRow(
-                    icon = if (isPinnedOffline) Icons.Filled.CloudDone else Icons.Filled.OfflinePin,
-                    label = stringResource(
-                        if (isPinnedOffline) R.string.details_unpin_offline else R.string.details_pin_offline,
-                    ),
-                    tint = MaterialTheme.colorScheme.secondary,
-                ) {
-                    onTogglePinOffline()
-                    onDismiss()
-                }
-            }
             if (isDownloaded) {
                 ActionRow(
                     icon = Icons.Filled.SaveAlt,
@@ -278,17 +323,7 @@ fun FileDetailsSheet(
                 onMove()
                 onDismiss()
             }
-            ActionRow(
-                icon = if (item.isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
-                label = stringResource(
-                    if (item.isStarred) R.string.details_unstar else R.string.details_star,
-                ),
-                tint = MaterialTheme.colorScheme.primary,
-            ) {
-                onToggleStar()
-                onDismiss()
-            }
-            if (onShareLink != null) {
+            if (onTogglePinOffline != null && onShareLink != null) {
                 ActionRow(
                     icon = Icons.Filled.Link,
                     label = stringResource(R.string.details_share_link),
@@ -310,17 +345,40 @@ fun FileDetailsSheet(
                     onDismiss()
                 }
             }
-            ActionRow(
-                icon = Icons.Filled.Delete,
-                label = stringResource(R.string.details_delete),
-                tint = MaterialTheme.colorScheme.error,
-            ) {
-                onDelete()
-                onDismiss()
-            }
 
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,6 +89,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,6 +100,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -157,6 +161,8 @@ import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.designsystem.components.FileGridSkeleton
+import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -206,6 +212,7 @@ fun FolderScreen(
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var showUploadMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showMovePicker by remember { mutableStateOf(false) }
     var moveFromDetails by remember { mutableStateOf(false) }
     var pendingNormalFolder by remember { mutableStateOf<Pair<Uri, String>?>(null) }
@@ -461,49 +468,6 @@ fun FolderScreen(
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        IconButton(onClick = { vm.downloadAllSelected() }) {
-                            Icon(
-                                Icons.Filled.Download,
-                                contentDescription = stringResource(R.string.browser_action_download),
-                                tint = MaterialTheme.colorScheme.tertiary,
-                            )
-                        }
-                        val hasSelectedEncrypted = state.items.any {
-                            it.messageId in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
-                        }
-                        if (hasSelectedEncrypted) {
-                            IconButton(onClick = { showBatchDecryptDialog = true }) {
-                                Icon(
-                                    Icons.Filled.LockOpen,
-                                    contentDescription = stringResource(R.string.browser_batch_decrypt),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        IconButton(onClick = { vm.exportSelectedAsLocalZip() }) {
-                            Icon(
-                                Icons.Filled.FolderZip,
-                                contentDescription = stringResource(R.string.browser_export_zip),
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                        }
-                        IconButton(onClick = {
-                            moveFromDetails = false
-                            showMoveChoiceDialog = true
-                        }) {
-                            Icon(
-                                Icons.Filled.DriveFileMove,
-                                contentDescription = stringResource(R.string.browser_action_move),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        IconButton(onClick = { vm.deleteSelected() }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = stringResource(R.string.browser_action_delete),
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        }
                     } else {
                         if (!searchOpen) {
                             IconButton(onClick = { searchOpen = true }) {
@@ -513,13 +477,6 @@ fun FolderScreen(
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                        }
-                        IconButton(onClick = { vm.refresh() }) {
-                            Icon(
-                                Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.browser_action_refresh),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
                         }
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {
@@ -550,45 +507,89 @@ fun FolderScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = { vm.setViewMode(other(state.viewMode)) }) {
-                            Icon(
-                                imageVector = when (state.viewMode) {
-                                    FileViewMode.GRID -> Icons.Filled.List
-                                    FileViewMode.LIST -> Icons.Filled.GridView
-                                },
-                                contentDescription = stringResource(
-                                    if (state.viewMode == FileViewMode.GRID) {
-                                        R.string.browser_view_list
-                                    } else {
-                                        R.string.browser_view_grid
-                                    },
-                                ),
-                            )
-                        }
-                        if (state.folderLockReady) {
-                            IconButton(
-                                onClick = {
-                                    if (state.isFolderLockedByPref) {
-                                        removeFolderLockError = null
-                                        showRemoveFolderLockDialog = true
-                                    } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
-                                        vm.setCurrentFolderLocked(true)
-                                    } else {
-                                        showSetFolderLockDialog = true
-                                    }
-                                },
-                            ) {
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
                                 Icon(
-                                    imageVector = if (state.isFolderLockedByPref) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                    contentDescription = stringResource(
-                                        if (state.isFolderLockedByPref) R.string.folders_unlock_remove else R.string.folders_lock,
-                                    ),
-                                    tint = if (state.isFolderLockedByPref) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.browser_action_more),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (state.viewMode == FileViewMode.GRID) {
+                                                    R.string.browser_view_list
+                                                } else {
+                                                    R.string.browser_view_grid
+                                                },
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (state.viewMode == FileViewMode.GRID) {
+                                                Icons.Filled.List
+                                            } else {
+                                                Icons.Filled.GridView
+                                            },
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.setViewMode(other(state.viewMode))
                                     },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.browser_action_refresh)) },
+                                    leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.refresh()
+                                    },
+                                )
+                                if (state.folderLockReady) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (state.isFolderLockedByPref) {
+                                                        R.string.folders_unlock_remove
+                                                    } else {
+                                                        R.string.folders_lock
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (state.isFolderLockedByPref) {
+                                                    Icons.Filled.Lock
+                                                } else {
+                                                    Icons.Filled.LockOpen
+                                                },
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (state.isFolderLockedByPref) {
+                                                removeFolderLockError = null
+                                                showRemoveFolderLockDialog = true
+                                            } else if (
+                                                state.hasAccessPassword ||
+                                                (state.accessLockBiometricEnabled && state.biometricAvailable)
+                                            ) {
+                                                vm.setCurrentFolderLocked(true)
+                                            } else {
+                                                showSetFolderLockDialog = true
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -600,6 +601,24 @@ fun FolderScreen(
                     actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                val hasSelectedEncrypted = state.items.any {
+                    it.messageId in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
+                }
+                FolderMultiSelectBottomBar(
+                    hasSelectedEncrypted = hasSelectedEncrypted,
+                    onDownload = { vm.downloadAllSelected() },
+                    onDecrypt = { showBatchDecryptDialog = true },
+                    onExportZip = { vm.exportSelectedAsLocalZip() },
+                    onMove = {
+                        moveFromDetails = false
+                        showMoveChoiceDialog = true
+                    },
+                    onDelete = { vm.deleteSelected() },
+                )
+            }
         },
         floatingActionButton = {
             if (!selectionMode && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
@@ -789,7 +808,13 @@ fun FolderScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     for (job in state.activeBulkDeletes) {
-                        val verb = if (job.permanent) "Deleting" else "Moving to Trash"
+                        val verb = stringResource(
+                            if (job.permanent) {
+                                R.string.bulk_delete_verb_permanent
+                            } else {
+                                R.string.bulk_delete_verb_trash
+                            },
+                        )
                         Text(
                             text = "$verb \"${job.label}\": ${job.completed} / ${job.total}",
                             style = TgTypography.Display.bodySmall,
@@ -826,7 +851,13 @@ fun FolderScreen(
                 onRefresh = { vm.refresh() },
                 modifier = Modifier.weight(1f),
             ) {
-                if (state.items.isEmpty() && !state.refreshing) {
+                if (state.items.isEmpty() && (state.loading || state.refreshing)) {
+                    if (state.viewMode == FileViewMode.GRID) {
+                        FileGridSkeleton()
+                    } else {
+                        FileListSkeleton()
+                    }
+                } else if (state.items.isEmpty()) {
                     val hasFilter = state.search.isNotBlank() || state.fileFilter != FileFilter.ALL
                     Box(
                         modifier = Modifier
@@ -1688,6 +1719,9 @@ private fun FolderNormalUploadDialog(
     var confirm by remember { mutableStateOf("") }
     var showPwd by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val errShort = stringResource(R.string.browser_enc_error_short)
+    val errMismatch = stringResource(R.string.browser_enc_error_mismatch)
+    val errPassvaultShort = stringResource(R.string.browser_enc_error_passvault_short)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1762,7 +1796,7 @@ private fun FolderNormalUploadDialog(
                                     error = null
                                 }
                             },
-                            label = { Text("PassVault passphrase") },
+                            label = { Text(stringResource(R.string.browser_enc_mode_passvault)) },
                         )
                         FilterChip(
                             selected = !useSavedPassphrase,
@@ -1770,7 +1804,7 @@ private fun FolderNormalUploadDialog(
                                 useSavedPassphrase = false
                                 error = null
                             },
-                            label = { Text("Custom password") },
+                            label = { Text(stringResource(R.string.browser_enc_mode_custom)) },
                         )
                     }
                     if (!useSavedPassphrase) {
@@ -1780,7 +1814,7 @@ private fun FolderNormalUploadDialog(
                                 password = it
                                 error = null
                             },
-                            label = { Text("Password") },
+                            label = { Text(stringResource(R.string.browser_enc_password_label)) },
                             singleLine = true,
                             visualTransformation = if (showPwd) {
                                 VisualTransformation.None
@@ -1804,7 +1838,7 @@ private fun FolderNormalUploadDialog(
                                 confirm = it
                                 error = null
                             },
-                            label = { Text("Confirm password") },
+                            label = { Text(stringResource(R.string.browser_enc_confirm_password_label)) },
                             singleLine = true,
                             visualTransformation = if (showPwd) {
                                 VisualTransformation.None
@@ -1831,7 +1865,7 @@ private fun FolderNormalUploadDialog(
                             ) {
                                 Checkbox(checked = saveAsPassVault, onCheckedChange = null)
                                 Text(
-                                    "Save as my PassVault passphrase",
+                                    stringResource(R.string.browser_enc_save_passvault),
                                     style = TgTypography.Caption,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1864,10 +1898,10 @@ private fun FolderNormalUploadDialog(
         confirmButton = {
             TextButton(onClick = {
                 when {
-                    encrypt && !useSavedPassphrase && password.length < 4 -> error = "Use at least 4 characters"
-                    encrypt && !useSavedPassphrase && password != confirm -> error = "Passwords don't match"
+                    encrypt && !useSavedPassphrase && password.length < 4 -> error = errShort
+                    encrypt && !useSavedPassphrase && password != confirm -> error = errMismatch
                     encrypt && !useSavedPassphrase && saveAsPassVault && password.trim().length < 8 ->
-                        error = "Use at least 8 characters to save as PassVault passphrase"
+                        error = errPassvaultShort
                     else -> {
                         if (encrypt && !useSavedPassphrase && saveAsPassVault) {
                             onSavePassphrase?.invoke(password.trim())
@@ -1931,7 +1965,7 @@ private fun FileGrid(
     LazyVerticalGrid(
         state = gridState,
         modifier = Modifier.fillMaxSize(),
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Adaptive(minSize = 156.dp),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1950,7 +1984,7 @@ private fun FileGrid(
             )
         }
         if (isLoadingMore) {
-            item(span = { GridItemSpan(2) }, contentType = "loading_footer") {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading_footer") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2077,7 +2111,7 @@ private fun FileGridCell(
     }
     Box(
         modifier = Modifier
-            .aspectRatio(0.78f)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(
                 if (isSelected) {
@@ -2101,7 +2135,7 @@ private fun FileGridCell(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
+                    .aspectRatio(1.15f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center,
@@ -2215,14 +2249,26 @@ private fun FileGridCell(
                 } else if (onMoreClick != null) {
                     IconButton(
                         onClick = onMoreClick,
-                        modifier = Modifier.align(Alignment.TopEnd),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.browser_more),
-                            tint = if (hasImage) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasImage) Color.Black.copy(alpha = 0.50f) else Color.Transparent,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.browser_more),
+                                tint = if (hasImage) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -2231,7 +2277,7 @@ private fun FileGridCell(
                 style = TgTypography.Display.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -3013,13 +3059,13 @@ private fun VirtualSubfoldersRow(
                     }
                     IconButton(
                         onClick = { menuOpen = true },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.MoreVert,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.browser_action_more),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -3054,5 +3100,110 @@ private fun VirtualSubfoldersRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FolderMultiSelectBottomBar(
+    hasSelectedEncrypted: Boolean,
+    onDownload: () -> Unit,
+    onDecrypt: () -> Unit,
+    onExportZip: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MultiSelectBarAction(
+                    icon = Icons.Filled.Download,
+                    label = stringResource(R.string.browser_action_download),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDownload,
+                )
+                if (hasSelectedEncrypted) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.LockOpen,
+                        label = stringResource(R.string.browser_action_decrypt_short),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                        onClick = onDecrypt,
+                    )
+                }
+                MultiSelectBarAction(
+                    icon = Icons.Filled.FolderZip,
+                    label = stringResource(R.string.browser_action_zip_short),
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onExportZip,
+                )
+                MultiSelectBarAction(
+                    icon = Icons.Filled.DriveFileMove,
+                    label = stringResource(R.string.browser_action_move),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onMove,
+                )
+                MultiSelectBarAction(
+                    icon = Icons.Filled.Delete,
+                    label = stringResource(R.string.browser_action_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDelete,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectBarAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }

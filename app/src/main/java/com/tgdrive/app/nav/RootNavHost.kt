@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tgdrive.app.RootState
@@ -415,8 +417,9 @@ fun RootNavHost(
         }
     }
 
+    val navBackStackEntry by nav.currentBackStackEntryAsState()
     AudioPlayerScaffold(
-        showMiniPlayer = state.isAuthorized,
+        showMiniPlayer = state.isAuthorized && navBackStackEntry?.destination?.route != "main",
         content = navContent,
     )
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,10 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -38,6 +44,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -52,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +92,7 @@ import com.tgdrive.feature.browser.HomeScreen
 import com.tgdrive.feature.browser.PhotosTimelineScreen
 import com.tgdrive.feature.browser.analytics.StorageAnalyticsScreen
 import com.tgdrive.feature.download.DownloadListScreen
+import com.tgdrive.feature.player.MiniAudioPlayerBar
 
 private enum class Tab(val route: String, val labelRes: Int) {
     HOME("tab/home", R.string.tab_home),
@@ -87,6 +100,22 @@ private enum class Tab(val route: String, val labelRes: Int) {
     FOLDERS("tab/folders", R.string.tab_folders),
     TRANSFERS("tab/transfers", R.string.tab_transfers),
     BACKUP("tab/backup", R.string.tab_backup),
+}
+
+private fun tabIcon(tab: Tab, selected: Boolean): ImageVector = when (tab) {
+    Tab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+    Tab.PHOTOS -> if (selected) Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary
+    Tab.FOLDERS -> if (selected) Icons.Filled.Folder else Icons.Outlined.Folder
+    Tab.TRANSFERS -> Icons.Filled.SwapVert
+    Tab.BACKUP -> if (selected) Icons.Filled.CloudUpload else Icons.Outlined.CloudUpload
+}
+
+private fun navigateToTab(nav: NavHostController, route: String) {
+    nav.navigate(route) {
+        popUpTo(nav.graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -118,6 +147,7 @@ fun MainBottomNav(
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route ?: Tab.HOME.route
     val isTopLevelTab = Tab.entries.any { it.route == current }
+    val useNavRail = LocalConfiguration.current.screenWidthDp >= 600
     val rootState by rootVm.state.collectAsStateWithLifecycle()
 
     androidx.compose.runtime.LaunchedEffect(rootState.pendingShortcutRoute) {
@@ -137,90 +167,26 @@ fun MainBottomNav(
         nav.popBackStack()
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (isTopLevelTab) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f))
-                        .navigationBarsPadding(),
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .selectableGroup(),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Tab.entries.forEach { tab ->
-                            val isSelected = current == tab.route
-                            val label = stringResource(tab.labelRes)
-                            val tint = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.Tab,
-                                        onClick = {
-                                            nav.navigate(tab.route) {
-                                                popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                    )
-                                    .padding(vertical = 4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = when (tab) {
-                                        Tab.HOME -> Icons.Filled.Folder
-                                        Tab.PHOTOS -> Icons.Filled.PhotoLibrary
-                                        Tab.FOLDERS -> Icons.Filled.CreateNewFolder
-                                        Tab.TRANSFERS -> Icons.Filled.SwapVert
-                                        Tab.BACKUP -> Icons.Filled.CloudUpload
-                                    },
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = tint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(4.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                    )
-                                }
-                            }
+    val scaffoldContent: @Composable (Modifier) -> Unit = { hostModifier ->
+        Scaffold(
+            modifier = hostModifier,
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (useNavRail) {
+                    MiniAudioPlayerBar(includeNavBarPadding = true)
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        MiniAudioPlayerBar(includeNavBarPadding = !isTopLevelTab)
+                        if (isTopLevelTab) {
+                            CompactBottomBar(
+                                currentRoute = current,
+                                onSelectTab = { route -> navigateToTab(nav, route) },
+                            )
                         }
                     }
                 }
-            }
-        },
-    ) { padding ->
+            },
+        ) { padding ->
         NavHost(
             navController = nav,
             startDestination = Tab.HOME.route,
@@ -388,6 +354,139 @@ fun MainBottomNav(
                 onConfirm = rootVm::confirmShareUpload,
                 onDismiss = rootVm::cancelShareUpload,
             )
+        }
+    }
+    }
+
+    if (useNavRail && isTopLevelTab) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                Spacer(Modifier.height(12.dp))
+                Tab.entries.forEach { tab ->
+                    val isSelected = current == tab.route
+                    val label = stringResource(tab.labelRes)
+                    NavigationRailItem(
+                        selected = isSelected,
+                        onClick = { navigateToTab(nav, tab.route) },
+                        icon = {
+                            Icon(
+                                imageVector = tabIcon(tab, isSelected),
+                                contentDescription = null,
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        alwaysShowLabel = true,
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
+            }
+            scaffoldContent(Modifier.weight(1f))
+        }
+    } else {
+        scaffoldContent(Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun CompactBottomBar(
+    currentRoute: String,
+    onSelectTab: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tab.entries.forEach { tab ->
+                val isSelected = currentRoute == tab.route
+                val label = stringResource(tab.labelRes)
+                val iconTint = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val labelColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = { onSelectTab(tab.route) },
+                        )
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = tabIcon(tab, isSelected),
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

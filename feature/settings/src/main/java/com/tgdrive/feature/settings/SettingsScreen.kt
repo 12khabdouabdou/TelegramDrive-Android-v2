@@ -91,6 +91,17 @@ import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 
+internal enum class SettingsCategory(val labelRes: Int) {
+    ALL(R.string.settings_cat_all),
+    GENERAL(R.string.settings_cat_general),
+    STORAGE(R.string.settings_cat_storage),
+    SECURITY(R.string.settings_cat_security),
+    ACCOUNT(R.string.settings_cat_account),
+}
+
+internal fun SettingsCategory.includes(section: SettingsCategory): Boolean =
+    this == SettingsCategory.ALL || this == section
+
 /**
  * Settings screen — theme picker, debounced cache limit slider + Cache screen shortcut,
  * biometric lock hardware/enrollment guard, editable Telegram API credentials,
@@ -118,6 +129,7 @@ fun SettingsScreen(
     var pendingEnableEncrypt by remember { mutableStateOf(false) }
     var passvaultNotice by remember { mutableStateOf<String?>(null) }
     var bioAvail by remember { mutableStateOf(vm.biometricAvailability()) }
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.ALL) }
 
     LaunchedEffect(Unit) {
         vm.refreshTempStats()
@@ -565,6 +577,22 @@ fun SettingsScreen(
             EditorialHeader(title = stringResource(R.string.settings_title))
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SettingsCategory.entries.forEach { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    label = { Text(stringResource(cat.labelRes)) },
+                )
+            }
+        }
+
+        if (selectedCategory.includes(SettingsCategory.GENERAL)) {
         // Appearance
         EditorialSection(title = stringResource(R.string.settings_appearance)) {
             Text(
@@ -626,7 +654,9 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
+        if (selectedCategory.includes(SettingsCategory.STORAGE)) {
         // Storage (debounced Slider + Cache Management entry)
         EditorialSection(title = stringResource(R.string.settings_storage)) {
             var sliderBytes by remember(state.cacheLimitBytes) {
@@ -698,7 +728,9 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
+        if (selectedCategory.includes(SettingsCategory.SECURITY)) {
         // Security
         EditorialSection(title = stringResource(R.string.settings_security)) {
             if (!state.isEncryptionAvailable) {
@@ -1044,7 +1076,9 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
+        if (selectedCategory.includes(SettingsCategory.SECURITY)) {
         // PassVault & Encryption
         EditorialSection(title = stringResource(R.string.settings_passvault)) {
             val modeLabel = if (state.hasVaultPassphrase && !state.passphraseFingerprint.isNullOrBlank()) {
@@ -1320,7 +1354,9 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
+        if (selectedCategory.includes(SettingsCategory.ACCOUNT)) {
         // Telegram API
         EditorialSection(title = stringResource(R.string.settings_telegram)) {
             Row(
@@ -1461,6 +1497,7 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
         }
 
         Spacer(Modifier.height(16.dp))

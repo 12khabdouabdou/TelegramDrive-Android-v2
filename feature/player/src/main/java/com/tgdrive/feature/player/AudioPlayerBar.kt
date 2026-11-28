@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -86,14 +88,50 @@ class AudioPlayerViewModel @Inject constructor(
 ) : ViewModel()
 
 /**
- * Persistent mini audio player sitting below the active navigation host with queue
- * skip controls, playback speed cycling, repeat-all toggle, and seek scrubber.
+ * Persistent wrapper placing [MiniAudioPlayerBar] below [content] when [showMiniPlayer] is enabled.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioPlayerScaffold(
     showMiniPlayer: Boolean = true,
     content: @Composable () -> Unit,
+    vm: AudioPlayerViewModel = hiltViewModel(),
+) {
+    val state by vm.controller.state.collectAsStateWithLifecycle()
+    val isVisible = showMiniPlayer && state.path != null
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (isVisible) {
+                        Modifier.consumeWindowInsets(
+                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            content()
+        }
+
+        if (showMiniPlayer) {
+            MiniAudioPlayerBar(includeNavBarPadding = true, vm = vm)
+        }
+    }
+}
+
+/**
+ * Reusable docked mini audio bar with speed chip, transport controls, seek scrubber,
+ * and sleep-timer/queue sheet. Can be docked above a bottom navigation bar with
+ * [includeNavBarPadding] set to false to avoid double insets.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MiniAudioPlayerBar(
+    includeNavBarPadding: Boolean = true,
     vm: AudioPlayerViewModel = hiltViewModel(),
 ) {
     val controller = vm.controller
@@ -118,152 +156,86 @@ fun AudioPlayerScaffold(
         }
     }
 
-    val isVisible = showMiniPlayer && state.path != null
+    val isVisible = state.path != null
     val hasQueue = state.queue.size > 1
+    val barModifier = Modifier
+        .fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .then(if (includeNavBarPadding) Modifier.navigationBarsPadding() else Modifier)
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (isVisible) {
-                        Modifier.consumeWindowInsets(
-                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            content()
-        }
-
-        AnimatedVisibility(
-            visible = isVisible,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            Column(
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = slideInVertically { it },
+        exit = slideOutVertically { it },
+    ) {
+        Column(modifier = barModifier) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .navigationBarsPadding(),
+                    .padding(start = 10.dp, top = 4.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, top = 6.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
+                    Icon(
+                        Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                ) {
+                    Text(
+                        text = state.title ?: "",
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            Icons.Filled.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp),
-                    ) {
+                        val subtitle = if (hasQueue) {
+                            "${state.currentIndex + 1} / ${state.queue.size}"
+                        } else {
+                            stringResource(R.string.player_audio_now_playing)
+                        }
                         Text(
-                            text = state.title ?: "",
-                            style = TgTypography.Display.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Medium,
+                            text = subtitle,
+                            style = TgTypography.Caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            val subtitle = if (hasQueue) {
-                                "${state.currentIndex + 1} / ${state.queue.size}"
-                            } else {
-                                stringResource(R.string.player_audio_now_playing)
-                            }
-                            Text(
-                                text = subtitle,
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                            val displayedPosMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
-                            Text(
-                                text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(durationMs)}",
-                                style = TgTypography.Mono,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    val speedLabel = AudioQueueLogic.formatSpeedLabel(state.playbackSpeed)
-                    val speedDesc = "${stringResource(R.string.player_audio_speed)} $speedLabel"
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .semantics {
-                                role = Role.Button
-                                contentDescription = speedDesc
-                            }
-                            .clickable(
-                                onClickLabel = stringResource(R.string.player_audio_speed),
-                            ) { controller.cyclePlaybackSpeed() },
-                    ) {
+                        val displayedPosMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
                         Text(
-                            text = speedLabel,
+                            text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(durationMs)}",
                             style = TgTypography.Mono,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
+                }
 
-                    if (hasQueue) {
-                        IconButton(
-                            onClick = { controller.toggleRepeatAll() },
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Repeat,
-                                contentDescription = stringResource(R.string.player_audio_repeat),
-                                tint = if (state.repeatAll) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { controller.playPrevious() },
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.SkipPrevious,
-                                contentDescription = stringResource(R.string.player_audio_prev),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-
+                if (!hasQueue) {
+                    AudioSpeedChip(
+                        speed = state.playbackSpeed,
+                        onClick = { controller.cyclePlaybackSpeed() },
+                    )
                     IconButton(
                         onClick = { controller.togglePlayPause() },
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -273,80 +245,129 @@ fun AudioPlayerScaffold(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
+                }
 
-                    if (hasQueue) {
-                        IconButton(
-                            onClick = { controller.playNext() },
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.SkipNext,
-                                contentDescription = stringResource(R.string.player_audio_next),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                val sleepBadge = AudioQueueLogic.formatSleepTimerLabel(
+                    state.sleepTimerRemainingMs,
+                    state.sleepTimerEndOfTrack,
+                )
+                IconButton(
+                    onClick = { showQueueSheet = true },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (sleepBadge != null) {
+                            Icons.Filled.Bedtime
+                        } else {
+                            Icons.AutoMirrored.Filled.QueueMusic
+                        },
+                        contentDescription = stringResource(R.string.player_audio_queue_title),
+                        tint = if (sleepBadge != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
 
-                    val sleepBadge = AudioQueueLogic.formatSleepTimerLabel(
-                        state.sleepTimerRemainingMs,
-                        state.sleepTimerEndOfTrack,
+                IconButton(
+                    onClick = { controller.release() },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.player_audio_stop),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (hasQueue) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AudioSpeedChip(
+                        speed = state.playbackSpeed,
+                        onClick = { controller.cyclePlaybackSpeed() },
                     )
                     IconButton(
-                        onClick = { showQueueSheet = true },
-                        modifier = Modifier.size(34.dp),
+                        onClick = { controller.toggleRepeatAll() },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
-                            imageVector = if (sleepBadge != null) {
-                                Icons.Filled.Bedtime
-                            } else {
-                                Icons.AutoMirrored.Filled.QueueMusic
-                            },
-                            contentDescription = stringResource(R.string.player_audio_queue_title),
-                            tint = if (sleepBadge != null) {
+                            Icons.Filled.Repeat,
+                            contentDescription = stringResource(R.string.player_audio_repeat),
+                            tint = if (state.repeatAll) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-
                     IconButton(
-                        onClick = { controller.release() },
-                        modifier = Modifier.size(34.dp),
+                        onClick = { controller.playPrevious() },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.player_audio_stop),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            Icons.Filled.SkipPrevious,
+                            contentDescription = stringResource(R.string.player_audio_prev),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller.togglePlayPause() },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (state.isPlaying) R.string.player_audio_pause else R.string.player_audio_play,
+                            ),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { controller.playNext() },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = stringResource(R.string.player_audio_next),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
-                val seekDesc = stringResource(R.string.player_audio_seek)
-                Slider(
-                    value = seekFraction.coerceIn(0f, 1f),
-                    onValueChange = {
-                        isSeeking = true
-                        seekFraction = it
-                    },
-                    onValueChangeFinished = {
-                        controller.seekTo((seekFraction * durationMs).toInt())
-                        isSeeking = false
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .padding(horizontal = 12.dp, vertical = 0.dp)
-                        .semantics { contentDescription = seekDesc },
-                )
             }
+            val seekDesc = stringResource(R.string.player_audio_seek)
+            Slider(
+                value = seekFraction.coerceIn(0f, 1f),
+                onValueChange = {
+                    isSeeking = true
+                    seekFraction = it
+                },
+                onValueChangeFinished = {
+                    controller.seekTo((seekFraction * durationMs).toInt())
+                    isSeeking = false
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .padding(horizontal = 12.dp, vertical = 0.dp)
+                    .semantics { contentDescription = seekDesc },
+            )
         }
     }
 
@@ -491,19 +512,55 @@ fun AudioPlayerScaffold(
                             )
                             IconButton(
                                 onClick = { controller.removeQueueTrack(idx) },
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = stringResource(R.string.player_audio_remove_track),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AudioSpeedChip(
+    speed: Float,
+    onClick: () -> Unit,
+) {
+    val speedLabel = AudioQueueLogic.formatSpeedLabel(speed)
+    val speedDesc = "${stringResource(R.string.player_audio_speed)} $speedLabel"
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .semantics {
+                role = Role.Button
+                contentDescription = speedDesc
+            }
+            .clickable(
+                onClickLabel = stringResource(R.string.player_audio_speed),
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = speedLabel,
+                style = TgTypography.Mono,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

@@ -55,6 +55,7 @@
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_page_indicator_desc">Page %1$d of %2$d</string>
     <string name="onboarding_slide1_title">Infinite storage\nvia Telegram</string>
     <string name="onboarding_slide1_body">Telegram Drive uses your Saved Messages and private channels as a cloud drive. Every file is stored on Telegram\'s servers — free, fast, and accessible from any device.</string>
     <string name="onboarding_slide2_title">Upload anything,\nanywhere</string>
