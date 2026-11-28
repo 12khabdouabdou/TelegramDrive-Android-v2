@@ -6,6 +6,7 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.NetworkMonitor
 import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.telegram.AuthorizationState
 import com.tgdrive.core.telegram.DownloadUpdate
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -67,9 +68,13 @@ class DownloadManager @Inject constructor(
             _state.value = DownloadQueueState(items = restored)
         }
         scope.launch {
-            combine(appPreferences.data, networkMonitor.isUnmetered) { prefs, isUnmetered ->
-                prefs to isUnmetered
-            }.collect { (prefs, isUnmetered) ->
+            combine(
+                appPreferences.data,
+                networkMonitor.isUnmetered,
+                telegramClient.authState,
+            ) { prefs, isUnmetered, auth ->
+                Triple(prefs, isUnmetered, auth)
+            }.collect { (prefs, isUnmetered, auth) ->
                 maxConcurrent = prefs.downloadConcurrency.coerceIn(1, 4)
                 wifiOnlyEnabled = prefs.downloadWifiOnly
                 autoSavePublic = prefs.autoSaveDownloadsToPublic
@@ -78,7 +83,9 @@ class DownloadManager @Inject constructor(
                 } else {
                     autoResumeFromWifi()
                 }
-                dispatchQueue()
+                if (auth is AuthorizationState.Ready) {
+                    dispatchQueue()
+                }
             }
         }
     }
@@ -446,6 +453,7 @@ class DownloadManager @Inject constructor(
     }
 
     private fun dispatchQueue() {
+        if (telegramClient.authState.value != AuthorizationState.Ready) return
         synchronized(dispatchLock) {
             val activeKeys = jobs.keys
             val queued = _state.value.items.filter {

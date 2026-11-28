@@ -63,6 +63,7 @@ class TdLibTelegramClient(
 
     @Volatile private var scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
     @Volatile private var client: Client? = null
+    @Volatile private var activeClosedSignal: CompletableDeferred<Unit>? = null
     @Volatile internal var rawSendOverride: ((TdApi.Function<*>, (TdApi.Object?) -> Unit, (Throwable?) -> Unit) -> Unit)? = null
     @Volatile private var initializedApiId: Int? = null
     @Volatile private var initializedApiHash: String? = null
@@ -264,8 +265,9 @@ class TdLibTelegramClient(
                     return@withLock
                 }
                 Log.i("TDLib init: API credentials changed — recreating client")
-                try { client?.send(TdApi.Close()) { } } catch (_: Throwable) {}
+                closeClientDirect(client, activeClosedSignal, logOutFirst = false)
                 client = null
+                activeClosedSignal = null
                 initializedApiId = null
                 initializedApiHash = null
                 _authCodeInfo.value = null
@@ -286,6 +288,7 @@ class TdLibTelegramClient(
             }
 
             val closedSignal = CompletableDeferred<Unit>()
+            activeClosedSignal = closedSignal
             val c = try {
                 Client.create(
                     createUpdateHandler { closedSignal.complete(Unit) },
@@ -360,8 +363,10 @@ class TdLibTelegramClient(
                         dbDir.deleteRecursively()
                         dbDir.mkdirs()
                         val freshKey = keystoreHelper.regenerateTdlibSessionKey()
+                        val retryClosedSignal = CompletableDeferred<Unit>()
+                        activeClosedSignal = retryClosedSignal
                         val c2 = Client.create(
-                            createUpdateHandler(),
+                            createUpdateHandler { retryClosedSignal.complete(Unit) },
                             { throwable -> Log.w("TDLib error: ${throwable.message}", throwable) },
                             { throwable -> Log.e("TDLib exception", throwable) },
                         )
@@ -393,7 +398,8 @@ class TdLibTelegramClient(
                             }
                         }
                         if (retryResult is TdApi.Error) {
-                            try { c2.send(TdApi.Close()) { } } catch (_: Throwable) {}
+                            closeClientDirect(c2, retryClosedSignal, logOutFirst = false)
+                            activeClosedSignal = null
                             throw TelegramException.fromError(retryResult)
                         }
                         activeClient = c2
@@ -403,7 +409,8 @@ class TdLibTelegramClient(
                         throw retryErr
                     }
                 } else {
-                    try { c.send(TdApi.Close()) { } } catch (_: Throwable) {}
+                    closeClientDirect(c, closedSignal, logOutFirst = false)
+                    activeClosedSignal = null
                     throw t
                 }
             }
@@ -543,12 +550,42 @@ class TdLibTelegramClient(
         send<TdApi.Ok>(TdApi.RegisterUser(firstName, lastName, false))
     }
 
+    private suspend fun closeClientDirect(
+        target: Client?,
+        signal: CompletableDeferred<Unit>?,
+        logOutFirst: Boolean,
+    ) {
+        if (target == null) return
+        if (logOutFirst) {
+            withTimeoutOrNull(5_000L) {
+                try {
+                    suspendCancellableCoroutine<Unit> { cont ->
+                        target.send(TdApi.LogOut()) {
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w("Logout error (ignored)", t)
+                }
+            }
+        }
+        withTimeoutOrNull(5_000L) {
+            try {
+                target.send(TdApi.Close()) { }
+            } catch (_: Throwable) {}
+            signal?.await()
+        }
+    }
+
     override suspend fun logout() {
         initLock.withLock {
-            try { send<TdApi.Ok>(TdApi.LogOut()) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (t: Throwable) { Log.w("Logout error (ignored)", t) }
-            finally {
+            val activeTarget = client
+            val signal = activeClosedSignal
+            try {
+                closeClientDirect(activeTarget, signal, logOutFirst = true)
+            } finally {
                 _authState.value = AuthorizationState.Closed
                 _authCodeInfo.value = null
                 myUserIdCache = null
@@ -568,10 +605,8 @@ class TdLibTelegramClient(
                 completedThumbPaths.clear()
                 verifiedChatIds.clear()
                 pendingUploadMeta.clear()
-                withTimeoutOrNull(5_000) {
-                    try { send<TdApi.Ok>(TdApi.Close()) } catch (_: Throwable) {}
-                }
                 client = null
+                activeClosedSignal = null
             }
         }
     }
@@ -1763,9 +1798,7 @@ class TdLibTelegramClient(
 
     override suspend fun close() = withContext(dispatchers.io) {
         initLock.withLock {
-            withTimeoutOrNull(5_000) {
-                try { send<TdApi.Ok>(TdApi.Close()) } catch (_: Throwable) {}
-            }
+            closeClientDirect(client, activeClosedSignal, logOutFirst = false)
             pendingSendConfirmations.values.forEach {
                 runCatching { it.completeExceptionally(TelegramException(-1, "Client closed")) }
             }
@@ -1780,6 +1813,7 @@ class TdLibTelegramClient(
             pendingUploadMeta.clear()
             scope.cancel()
             client = null
+            activeClosedSignal = null
             initializedApiId = null
             initializedApiHash = null
             myUserIdCache = null

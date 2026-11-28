@@ -150,7 +150,7 @@ class BackupOrchestrator @Inject constructor(
                                 if (!p.backupPaused) sawUnpaused = true
                                 sawUnpaused && p.backupPaused
                             } else {
-                                !p.backupEnabled || p.backupPaused
+                                (overrideFolderUris == null && !p.backupEnabled) || p.backupPaused
                             }
                             if (shouldCancel) {
                                 pauseOrDisableRequested.set(true)
@@ -177,6 +177,9 @@ class BackupOrchestrator @Inject constructor(
         var filesSkipped = 0
         var bytesUploadedTotal = 0L
         var anyMetadataChanged = false
+        val completedCounter = AtomicInteger(0)
+        val bytesUploadedCounter = AtomicLong(0L)
+        val metadataDirty = AtomicBoolean(false)
         val failures = Collections.synchronizedList(ArrayList<BackupFailureRecord>())
 
         try {
@@ -656,15 +659,13 @@ class BackupOrchestrator @Inject constructor(
             val uploadLoopStartMs = System.currentTimeMillis()
             val adaptiveDelayMs = AtomicLong(0L)
             val cleanUploadsSinceFlood = AtomicInteger(0)
-            val completedCounter = AtomicInteger(0)
             val startedCounter = AtomicInteger(0)
-            val bytesUploadedCounter = AtomicLong(0L)
             val usedCellularCounter = AtomicLong(usedCellularToday)
             val cellularLimitHit = AtomicBoolean(false)
             val abortedMidLoop = AtomicBoolean(false)
             val lastNotifMs = AtomicLong(0L)
             val prefsUpdateMutex = Mutex()
-            val metadataDirty = AtomicBoolean(anyMetadataChanged)
+            metadataDirty.set(anyMetadataChanged)
             val inFlightBytes = AtomicLongArray(eligibleToUpload.size.coerceAtLeast(1))
 
             val stagingSemaphore = Semaphore(2)
@@ -1108,20 +1109,24 @@ class BackupOrchestrator @Inject constructor(
                 else -> RunOutcome.Failed(errMsg ?: "All uploads failed", filesUploaded, filesToUpload, retryable = !cellularLimitHit.get())
             }
         } catch (t: CancellationException) {
-            Log.i("BackupOrchestrator: cancelled (uploaded=$filesUploaded/$filesToUpload)")
+            val uploadedNow = maxOf(filesUploaded, completedCounter.get())
+            val bytesNow = maxOf(bytesUploadedTotal, bytesUploadedCounter.get())
+            val syncDirty = anyMetadataChanged || metadataDirty.get()
+            Log.i("BackupOrchestrator: cancelled (uploaded=$uploadedNow/$filesToUpload)")
             withContext(NonCancellable) {
                 try {
                     finalize(
                         jobId = jobId,
                         startedAt = startedAt,
                         scanned = filesScanned,
-                        uploaded = filesUploaded,
+                        uploaded = uploadedNow,
                         skipped = filesSkipped,
                         status = "CANCELLED",
                         errMsg = "Cancelled",
                         failedCount = failures.size,
                         failedDetailsJson = BackupFailureRecord.encode(failures),
-                        bytesUploaded = bytesUploadedTotal,
+                        bytesUploaded = bytesNow,
+                        triggerCloudSync = syncDirty,
                     )
                 } catch (e: Throwable) {
                     Log.w("BackupOrchestrator: finalize failed during cancellation", e)
@@ -1130,16 +1135,19 @@ class BackupOrchestrator @Inject constructor(
             runCatching {
                 notifier.showResult(
                     jobId = jobId,
-                    uploaded = filesUploaded,
+                    uploaded = uploadedNow,
                     skipped = filesSkipped,
-                    partial = filesUploaded > 0,
+                    partial = uploadedNow > 0,
                     failed = false,
                     failedCount = failures.size,
                 )
             }
-            registry.updatePhase(BackupPhase.Cancelled(filesUploaded, filesToUpload))
+            registry.updatePhase(BackupPhase.Cancelled(uploadedNow, filesToUpload))
             throw t
         } catch (t: Throwable) {
+            val uploadedNow = maxOf(filesUploaded, completedCounter.get())
+            val bytesNow = maxOf(bytesUploadedTotal, bytesUploadedCounter.get())
+            val syncDirty = anyMetadataChanged || metadataDirty.get()
             Log.e("BackupOrchestrator: fatal error", t)
             withContext(NonCancellable) {
                 try {
@@ -1147,22 +1155,30 @@ class BackupOrchestrator @Inject constructor(
                         jobId = jobId,
                         startedAt = startedAt,
                         scanned = filesScanned,
-                        uploaded = filesUploaded,
+                        uploaded = uploadedNow,
                         skipped = filesSkipped,
                         status = "FAILURE",
                         errMsg = t.message,
                         failedCount = failures.size.coerceAtLeast(1),
                         failedDetailsJson = BackupFailureRecord.encode(failures),
-                        bytesUploaded = bytesUploadedTotal,
+                        bytesUploaded = bytesNow,
+                        triggerCloudSync = syncDirty,
                     )
                 } catch (e: Throwable) {
                     Log.w("BackupOrchestrator: finalize failed during error recovery", e)
                 }
             }
             runCatching {
-                notifier.showResult(jobId, filesUploaded, filesSkipped, partial = false, failed = true, failedCount = failures.size)
+                notifier.showResult(
+                    jobId = jobId,
+                    uploaded = uploadedNow,
+                    skipped = filesSkipped,
+                    partial = false,
+                    failed = true,
+                    failedCount = failures.size,
+                )
             }
-            registry.updatePhase(BackupPhase.Failed(t.message ?: "Unexpected error", filesUploaded, filesToUpload))
+            registry.updatePhase(BackupPhase.Failed(t.message ?: "Unexpected error", uploadedNow, filesToUpload))
             return RunOutcome.Failed(t.message ?: "Unexpected error", filesUploaded, filesToUpload)
         } finally {
             withContext(NonCancellable) {

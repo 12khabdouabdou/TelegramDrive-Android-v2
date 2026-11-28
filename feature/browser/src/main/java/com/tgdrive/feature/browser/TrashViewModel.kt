@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
+import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -57,6 +59,9 @@ class TrashViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             _busy.value = true
             try {
+                val restoredVpath = runCatching {
+                    cloudSyncManager.getCloudVirtualPath(entry.chatId, entry.messageId)
+                }.getOrNull().orEmpty()
                 fileCacheDao.upsertAll(
                     listOf(
                         FileCacheEntity(
@@ -65,10 +70,13 @@ class TrashViewModel @Inject constructor(
                             fileName = entry.fileName,
                             fileSize = entry.fileSize,
                             mimeType = entry.mimeType,
+                            bucket = classifyFile(entry.mimeType, entry.fileName),
                             thumbnailPath = entry.thumbnailPath,
                             remoteId = entry.remoteId,
                             date = entry.originalDate,
                             isStarred = entry.isStarred,
+                            virtualPath = restoredVpath,
+                            isEncryptedVault = BackupCrypto.isEncryptedFileName(entry.fileName),
                         ),
                     ),
                 )

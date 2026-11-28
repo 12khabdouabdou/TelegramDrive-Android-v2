@@ -932,6 +932,7 @@ class ZipBrowserViewModel
             try {
                 File(appContext.cacheDir, "split_stage").deleteRecursively()
                 File(appContext.cacheDir, "split_merged").deleteRecursively()
+                File(appContext.cacheDir, "zip_extracts").deleteRecursively()
             } catch (_: Throwable) {}
         }
     }

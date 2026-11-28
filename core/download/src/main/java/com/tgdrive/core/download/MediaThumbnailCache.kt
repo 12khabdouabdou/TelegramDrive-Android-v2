@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
@@ -297,15 +298,27 @@ class MediaThumbnailCache @Inject constructor(
         originalFileName: String,
         zipPassword: String? = null,
     ): ByteArray? = withContext(dispatchers.io) {
-        val src = File(localPath)
-        if (!src.isFile || src.length() <= 0L) return@withContext null
+        val isContentUri = localPath.startsWith("content://", ignoreCase = true)
+        val uri = if (isContentUri) runCatching { Uri.parse(localPath) }.getOrNull() else null
+        if (!isContentUri) {
+            val src = File(localPath)
+            if (!src.isFile || src.length() <= 0L) return@withContext null
+        } else if (uri == null) {
+            return@withContext null
+        }
         val bucket = classifyFile(mimeType, originalFileName)
         val rawBmp: Bitmap? = when {
-            bucket == FileBucket.IMAGES -> decodeSampledImageFile(localPath)
-            bucket == FileBucket.VIDEOS -> decodeVideoFrame(localPath)
-            bucket == FileBucket.PDF -> decodePdfFirstPage(localPath)
+            bucket == FileBucket.IMAGES -> {
+                if (uri != null) decodeSampledImageUri(uri) else decodeSampledImageFile(localPath)
+            }
+            bucket == FileBucket.VIDEOS -> {
+                if (uri != null) decodeVideoFrameUri(uri) else decodeVideoFrame(localPath)
+            }
+            bucket == FileBucket.PDF -> {
+                if (uri != null) decodePdfFirstPageUri(uri) else decodePdfFirstPage(localPath)
+            }
             bucket == FileBucket.ARCHIVES && originalFileName.endsWith(".zip", ignoreCase = true) -> {
-                decodeZipPreviewCollage(localPath, password = zipPassword)
+                if (uri == null) decodeZipPreviewCollage(localPath, password = zipPassword) else null
             }
             else -> null
         }
@@ -810,12 +823,21 @@ class MediaThumbnailCache @Inject constructor(
         }
     }
 
-    private fun decodePdfFirstPage(path: String): Bitmap? = synchronized(PDF_RENDER_LOCK) {
+    private fun decodePdfFirstPage(path: String): Bitmap? {
         val srcFile = File(path)
-        if (!srcFile.isFile || srcFile.length() < 5L) return@synchronized null
+        if (!srcFile.isFile || srcFile.length() < 5L) return null
         val pfd = runCatching {
             ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        }.getOrNull() ?: return@synchronized null
+        }.getOrNull() ?: return null
+        return renderPdfPageZero(pfd, srcFile.name)
+    }
+
+    private fun decodePdfFirstPageUri(uri: Uri): Bitmap? {
+        val pfd = runCatching { ctx.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return null
+        return renderPdfPageZero(pfd, uri.lastPathSegment ?: "pdf")
+    }
+
+    private fun renderPdfPageZero(pfd: ParcelFileDescriptor, label: String): Bitmap? = synchronized(PDF_RENDER_LOCK) {
         pfd.use { fd ->
             runCatching {
                 PdfRenderer(fd).use { renderer ->
@@ -829,8 +851,39 @@ class MediaThumbnailCache @Inject constructor(
                     }
                 }
             }.onFailure { t ->
-                Log.w("MediaThumbnailCache: failed rendering PDF thumb for ${srcFile.name}", t)
+                Log.w("MediaThumbnailCache: failed rendering PDF thumb for $label", t)
             }.getOrNull()
+        }
+    }
+
+    private fun decodeSampledImageUri(uri: Uri): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
+        val bmp = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(
+                stream,
+                null,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            )
+        } ?: return null
+        bmp
+    }.getOrNull()
+
+    private fun decodeVideoFrameUri(uri: Uri): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(ctx, uri)
+            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 

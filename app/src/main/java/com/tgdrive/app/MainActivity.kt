@@ -55,6 +55,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.app.nav.RootNavHost
 import com.tgdrive.core.datastore.ThemeMode
+import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BiometricHelper
 import com.tgdrive.designsystem.components.OfflineBanner
 import com.tgdrive.designsystem.theme.TelegramDriveTheme
@@ -66,6 +67,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    @Inject lateinit var accessLockManager: AccessLockManager
     @Inject lateinit var biometricHelper: BiometricHelper
     @Inject lateinit var pipController: com.tgdrive.core.common.pip.PipController
 
@@ -89,8 +91,7 @@ class MainActivity : FragmentActivity() {
                 currentIntent?.let { rootVm.handleAppIntent(it) }
             }
 
-            val shouldSecureWindow =
-                state.blockScreenshotsEverywhere || (state.biometricRequired && !state.biometricUnlocked)
+            val shouldSecureWindow = state.blockScreenshotsEverywhere || state.biometricRequired
             LaunchedEffect(shouldSecureWindow) {
                 if (shouldSecureWindow) {
                     window.setFlags(
@@ -99,6 +100,9 @@ class MainActivity : FragmentActivity() {
                     )
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    setRecentsScreenshotEnabled(!shouldSecureWindow)
                 }
             }
 
@@ -189,7 +193,11 @@ class MainActivity : FragmentActivity() {
                     BiometricHelper.Availability.NO_HARDWARE,
                     BiometricHelper.Availability.NOT_ENROLLED,
                     -> {
-                        onUnlock()
+                        if (!accessLockManager.hasPassword()) {
+                            onUnlock()
+                        } else {
+                            error = unavailableMsg
+                        }
                         return@LaunchedEffect
                     }
                     BiometricHelper.Availability.UNAVAILABLE -> {

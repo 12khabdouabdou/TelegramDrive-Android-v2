@@ -49,4 +49,13 @@ class AccessLockManagerTest {
         assertThat(manager.hasPassword()).isFalse()
         assertThat(manager.verifyPassword("9876")).isFalse()
     }
+
+    @Test
+    fun `setPassword returns false when keystore write fails`() {
+        val failingKeystore = object : KeystoreHelper(object : ContextWrapper(null) {}) {
+            override fun putString(key: String, value: String): Boolean = false
+        }
+        val manager = AccessLockManager(failingKeystore)
+        assertThat(manager.setPassword("valid123")).isFalse()
+    }
 }

@@ -45,5 +45,7 @@ class SafVisibilityFilterTest {
         assertThat(filter.isHiddenFile(sampleFile(chatId = 555L), emptySet(), setOf(555L))).isTrue()
         assertThat(filter.isHiddenFolder(555L, setOf(555L))).isTrue()
         assertThat(filter.isHiddenFolder(100L, setOf(555L))).isFalse()
+        assertThat(filter.isHiddenFolder(200L, emptySet(), setOf(200L))).isTrue()
+        assertThat(filter.isHiddenFile(sampleFile(chatId = 200L), emptySet(), emptySet(), setOf(200L))).isTrue()
     }
 }

@@ -25,6 +25,7 @@ import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadFileItem
 import com.tgdrive.core.download.UploadManager
@@ -117,6 +118,7 @@ class HomeViewModel
         private val cloudSyncManager: CloudSyncManager,
         private val downloadManager: DownloadManager,
         private val uploadManager: UploadManager,
+        private val offlinePinStore: OfflinePinStore,
         private val mediaThumbnailCache: MediaThumbnailCache,
         private val backupCrypto: BackupCrypto,
         private val accessLockManager: AccessLockManager,
@@ -423,56 +425,62 @@ class HomeViewModel
             onOpenText: (Long, Long) -> Unit,
             onOpenFolder: (Long, String) -> Unit,
         ) {
-            viewModelScope.launch(dispatchers.io) {
-                try {
-                    fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {}
-            }
-            val bucket = classifyFile(file.mimeType, file.fileName)
-            val needsDownload = run {
-                val item = downloadManager.findItem(file.chatId, file.messageId)
-                    ?.takeIf { it.status == DownloadStatus.DONE }
-                val path = item?.localPath
-                path == null || !File(path).exists()
-            }
-            fun enqueueIfNeeded() {
-                if (needsDownload && file.remoteId.isNotEmpty()) {
-                    downloadManager.enqueue(
-                        DownloadItem(
-                            id = file.messageId,
-                            chatId = file.chatId,
-                            remoteId = file.remoteId,
-                            fileName = file.fileName,
-                            totalBytes = file.fileSize,
-                        ),
-                    )
+            val isEncrypted = file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName)
+            val folderTitle = state.value.folders.find { it.channelId == file.chatId }?.title ?: "Saved Messages"
+            viewModelScope.launch {
+                val needsDownload = kotlinx.coroutines.withContext(dispatchers.io) {
+                    runCatching {
+                        fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis())
+                    }
+                    if (isEncrypted) return@withContext false
+                    val pinned = offlinePinStore.getPinnedFilePathSync(file.chatId, file.messageId)
+                    if (pinned != null && File(pinned).isFile) return@withContext false
+                    val item = downloadManager.findItem(file.chatId, file.messageId)
+                        ?.takeIf { it.status == DownloadStatus.DONE }
+                    val path = item?.localPath
+                    path == null || !File(path).exists()
                 }
-            }
-            when {
-                bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                    enqueueIfNeeded()
-                    onOpenZip(file.messageId)
+                if (isEncrypted) {
+                    onOpenFolder(file.chatId, folderTitle)
+                    return@launch
                 }
-                bucket == FileBucket.VIDEOS -> {
-                    onOpenVideo(file.chatId, file.messageId)
+                val bucket = classifyFile(file.mimeType, file.fileName)
+                fun enqueueIfNeeded() {
+                    if (needsDownload && file.remoteId.isNotEmpty()) {
+                        downloadManager.enqueue(
+                            DownloadItem(
+                                id = file.messageId,
+                                chatId = file.chatId,
+                                remoteId = file.remoteId,
+                                fileName = file.fileName,
+                                totalBytes = file.fileSize,
+                            ),
+                        )
+                    }
                 }
-                bucket == FileBucket.IMAGES -> {
-                    enqueueIfNeeded()
-                    onOpenImage(file.chatId, file.messageId)
-                }
-                bucket == FileBucket.PDF -> {
-                    enqueueIfNeeded()
-                    onOpenPdf(file.chatId, file.messageId)
-                }
-                isTextPreviewable(file.mimeType, file.fileName) -> {
-                    enqueueIfNeeded()
-                    onOpenText(file.chatId, file.messageId)
-                }
-                else -> {
-                    val title = state.value.folders.find { it.channelId == file.chatId }?.title ?: "Saved Messages"
-                    onOpenFolder(file.chatId, title)
+                when {
+                    bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
+                        enqueueIfNeeded()
+                        onOpenZip(file.messageId)
+                    }
+                    bucket == FileBucket.VIDEOS -> {
+                        onOpenVideo(file.chatId, file.messageId)
+                    }
+                    bucket == FileBucket.IMAGES -> {
+                        enqueueIfNeeded()
+                        onOpenImage(file.chatId, file.messageId)
+                    }
+                    bucket == FileBucket.PDF -> {
+                        enqueueIfNeeded()
+                        onOpenPdf(file.chatId, file.messageId)
+                    }
+                    isTextPreviewable(file.mimeType, file.fileName) -> {
+                        enqueueIfNeeded()
+                        onOpenText(file.chatId, file.messageId)
+                    }
+                    else -> {
+                        onOpenFolder(file.chatId, folderTitle)
+                    }
                 }
             }
         }

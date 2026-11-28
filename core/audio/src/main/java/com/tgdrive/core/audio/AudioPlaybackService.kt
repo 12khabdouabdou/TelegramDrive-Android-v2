@@ -39,11 +39,12 @@ class AudioPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        val removeNotification = controller.state.value.path == null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } else {
             @Suppress("DEPRECATION")
-            stopForeground(true)
+            stopForeground(removeNotification)
         }
         super.onDestroy()
     }

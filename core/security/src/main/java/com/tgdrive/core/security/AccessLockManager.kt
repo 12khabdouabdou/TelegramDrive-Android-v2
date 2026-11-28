@@ -35,8 +35,7 @@ class AccessLockManager @Inject constructor(
             salt.fill(0)
             hash.fill(0)
         }
-        keystoreHelper.putString(KEY_ACCESS_LOCK_HASH, encoded)
-        return true
+        return keystoreHelper.putString(KEY_ACCESS_LOCK_HASH, encoded)
     }
 
     fun clearPassword() {

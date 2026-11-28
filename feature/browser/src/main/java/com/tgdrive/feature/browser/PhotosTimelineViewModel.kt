@@ -34,6 +34,7 @@ import com.tgdrive.core.telegram.TelegramFolder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -152,8 +153,11 @@ class PhotosTimelineViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val attemptedThumbKeys = Collections.synchronizedSet(HashSet<Pair<Long, Long>>())
-    private val thumbChannel = Channel<FileCacheEntity>(capacity = 64)
-    private val thumbSemaphore = Semaphore(2)
+    private val thumbChannel = Channel<FileCacheEntity>(
+        capacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val thumbSemaphore = Semaphore(4)
     private val attemptedDurationKeys = HashSet<Pair<Long, Long>>()
 
     private val _viewMode = MutableStateFlow(PhotosViewMode.TIMELINE)
@@ -190,8 +194,11 @@ class PhotosTimelineViewModel @Inject constructor(
 
     fun requestThumbnail(entity: FileCacheEntity) {
         if (!mediaThumbnailCache.needsThumbnailUpgrade(entity.thumbnailPath)) return
-        if (attemptedThumbKeys.add(entity.chatId to entity.messageId)) {
-            thumbChannel.trySend(entity)
+        val key = entity.chatId to entity.messageId
+        if (attemptedThumbKeys.add(key)) {
+            if (!thumbChannel.trySend(entity).isSuccess) {
+                attemptedThumbKeys.remove(key)
+            }
         }
     }
 

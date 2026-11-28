@@ -467,6 +467,7 @@ fun PhotosTimelineScreen(
                         columns = state.columns,
                         selectedIds = state.selectedIds,
                         videoDurations = state.videoDurations,
+                        onRequestThumb = vm::requestThumbnail,
                         onRequestVideoDuration = vm::ensureVideoDuration,
                         onItemClick = { item ->
                             if (selectionMode) {
@@ -487,6 +488,7 @@ fun PhotosTimelineScreen(
                         columns = state.columns,
                         selectedIds = state.selectedIds,
                         videoDurations = state.videoDurations,
+                        onRequestThumb = vm::requestThumbnail,
                         onRequestVideoDuration = vm::ensureVideoDuration,
                         onItemClick = { item ->
                             if (selectionMode) {
@@ -735,6 +737,7 @@ fun PhotosTimelineScreen(
                                                 item = item,
                                                 isSelected = isSelected,
                                                 durationLabel = state.videoDurations[key],
+                                                onRequestThumb = { vm.requestThumbnail(item) },
                                                 onClick = {
                                                     if (selectionMode) {
                                                         vm.toggleSelect(item.chatId, item.messageId)
@@ -966,6 +969,7 @@ private fun SimpleMediaGrid(
     columns: Int,
     selectedIds: Set<Pair<Long, Long>>,
     videoDurations: Map<Pair<Long, Long>, String>,
+    onRequestThumb: (FileCacheEntity) -> Unit = {},
     onRequestVideoDuration: (FileCacheEntity) -> Unit,
     onItemClick: (FileCacheEntity) -> Unit,
     onItemLongClick: (FileCacheEntity) -> Unit,
@@ -997,6 +1001,7 @@ private fun SimpleMediaGrid(
                 item = item,
                 isSelected = key in selectedIds,
                 durationLabel = videoDurations[key],
+                onRequestThumb = { onRequestThumb(item) },
                 onClick = { onItemClick(item) },
                 onLongClick = { onItemLongClick(item) },
             )
@@ -1095,12 +1100,16 @@ private fun MediaGridTile(
     item: FileCacheEntity,
     isSelected: Boolean,
     durationLabel: String? = null,
+    onRequestThumb: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val isVideo = classifyFile(item.mimeType, item.fileName) == FileBucket.VIDEOS
     var loadFailed by remember(item.thumbnailPath) { mutableStateOf(false) }
+    LaunchedEffect(item.chatId, item.messageId, item.thumbnailPath) {
+        onRequestThumb()
+    }
     val thumbRequest = remember(item.thumbnailPath, context) {
         item.thumbnailPath
             ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
@@ -1131,7 +1140,10 @@ private fun MediaGridTile(
                 model = thumbRequest,
                 contentDescription = item.fileName,
                 contentScale = ContentScale.Crop,
-                onError = { loadFailed = true },
+                onError = {
+                    loadFailed = true
+                    onRequestThumb()
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(if (isSelected) 4.dp else 0.dp),

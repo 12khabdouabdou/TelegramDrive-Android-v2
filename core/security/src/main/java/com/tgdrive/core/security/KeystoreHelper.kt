@@ -124,10 +124,18 @@ open class KeystoreHelper @Inject constructor(
 
     private fun currentGeneration(): Int = synchronized(this) { generation }
 
-    private fun <T> safeRead(block: (SharedPreferences) -> T?): T? {
+    private fun <T> safeRead(
+        sensitive: Boolean = false,
+        block: (SharedPreferences) -> T?,
+    ): T? {
         val genBefore = currentGeneration()
         return try {
-            block(openEncryptedPrefs(force = false))
+            val prefs = openEncryptedPrefs(force = false)
+            if (sensitive && !_encryptionAvailable) {
+                Log.e("KeystoreHelper: refusing plaintext fallback read")
+                return null
+            }
+            block(prefs)
         } catch (t: Throwable) {
             if (!isCryptoOrKeystoreError(t)) {
                 Log.w("KeystoreHelper: read failed (non-crypto error; preserving keys)", t)
@@ -136,6 +144,10 @@ open class KeystoreHelper @Inject constructor(
             Log.w("KeystoreHelper: crypto read failed — attempting recovery", t)
             try {
                 val recovered = openEncryptedPrefs(force = true, expectedGeneration = genBefore)
+                if (sensitive && !_encryptionAvailable) {
+                    Log.e("KeystoreHelper: refusing plaintext fallback read after recovery")
+                    return null
+                }
                 block(recovered)
             } catch (t2: Throwable) {
                 Log.e("KeystoreHelper: read failed even after recovery", t2)
@@ -144,10 +156,18 @@ open class KeystoreHelper @Inject constructor(
         }
     }
 
-    private fun safeWrite(block: (SharedPreferences.Editor) -> Unit): Boolean {
+    private fun safeWrite(
+        sensitive: Boolean = false,
+        block: (SharedPreferences.Editor) -> Unit,
+    ): Boolean {
         val genBefore = currentGeneration()
         return try {
-            val editor = openEncryptedPrefs(force = false).edit()
+            val prefs = openEncryptedPrefs(force = false)
+            if (sensitive && !_encryptionAvailable) {
+                Log.e("KeystoreHelper: refusing plaintext fallback write")
+                return false
+            }
+            val editor = prefs.edit()
             block(editor)
             editor.commit()
         } catch (t: Throwable) {
@@ -158,6 +178,10 @@ open class KeystoreHelper @Inject constructor(
             Log.w("KeystoreHelper: crypto write failed — attempting recovery", t)
             try {
                 val recovered = openEncryptedPrefs(force = true, expectedGeneration = genBefore)
+                if (sensitive && !_encryptionAvailable) {
+                    Log.e("KeystoreHelper: refusing plaintext fallback write after recovery")
+                    return false
+                }
                 val editor = recovered.edit()
                 block(editor)
                 editor.commit()
@@ -169,30 +193,21 @@ open class KeystoreHelper @Inject constructor(
     }
 
     open fun getString(key: String, default: String? = null): String? {
-        val result = safeRead { it.getString(key, default) }
-        if (!_encryptionAvailable && key in SENSITIVE_KEYS) {
-            Log.e("KeystoreHelper: refusing plaintext fallback read for sensitive key '$key'")
-            return default
-        }
+        val sensitive = key in SENSITIVE_KEYS
+        val result = safeRead(sensitive = sensitive) { it.getString(key, default) }
         return result ?: default
     }
 
     open fun putString(key: String, value: String): Boolean {
-        if (!_encryptionAvailable && key in SENSITIVE_KEYS) {
-            openEncryptedPrefs(force = false)
-            if (!_encryptionAvailable) {
-                Log.e("KeystoreHelper: refusing plaintext fallback write for sensitive key '$key'")
-                return false
-            }
-        }
-        return safeWrite { it.putString(key, value) }
+        val sensitive = key in SENSITIVE_KEYS
+        return safeWrite(sensitive = sensitive) { it.putString(key, value) }
     }
 
     open fun remove(key: String): Boolean =
         safeWrite { it.remove(key) }
 
     fun getApiCreds(): ApiCredentials? =
-        safeRead { prefs ->
+        safeRead(sensitive = true) { prefs ->
             val id = prefs.getString(KEY_API_ID, null)?.trim()
             val hash = prefs.getString(KEY_API_HASH, null)?.trim()
             if (!id.isNullOrEmpty() && !hash.isNullOrEmpty()) {
@@ -205,7 +220,7 @@ open class KeystoreHelper @Inject constructor(
     fun saveApiCreds(apiId: String, apiHash: String): Boolean {
         val id = apiId.trim()
         val hash = apiHash.trim()
-        return safeWrite { editor ->
+        return safeWrite(sensitive = true) { editor ->
             editor.putString(KEY_API_ID, id)
             editor.putString(KEY_API_HASH, hash)
         }
@@ -227,7 +242,7 @@ open class KeystoreHelper @Inject constructor(
         prefKey: String,
         label: String,
     ): ByteArray {
-        val existing = safeRead { it.getString(prefKey, null) }
+        val existing = safeRead(sensitive = true) { it.getString(prefKey, null) }
         if (existing != null) {
             try {
                 val decoded = Base64.decode(existing, Base64.NO_WRAP)
@@ -247,7 +262,7 @@ open class KeystoreHelper @Inject constructor(
         label: String = "TDLib session key",
     ): ByteArray {
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val ok = safeWrite { it.putString(prefKey, Base64.encodeToString(key, Base64.NO_WRAP)) }
+        val ok = safeWrite(sensitive = true) { it.putString(prefKey, Base64.encodeToString(key, Base64.NO_WRAP)) }
         if (!ok) {
             Log.e("KeystoreHelper: failed to persist $label — key is in-memory only, will be lost on process death")
         }
@@ -309,7 +324,10 @@ open class KeystoreHelper @Inject constructor(
         private const val KEY_LOCAL_QUEUE_KEY = "tgdrive_local_queue_key_v1"
         private val SENSITIVE_KEYS = setOf(
             KEY_LOCAL_QUEUE_KEY,
+            KEY_TDLIB_SESSION_KEY,
+            KEY_API_HASH,
             "tgdrive_backup_custom_passphrase_v1",
+            "tgdrive_access_lock_hash_v1",
         )
     }
 }

@@ -12,6 +12,8 @@ import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.DownloadManager
+import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import dagger.hilt.EntryPoint
@@ -42,6 +44,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         fun trashEntryDao(): TrashEntryDao
         fun appPreferences(): AppPreferences
         fun offlinePinStore(): OfflinePinStore
+        fun downloadManager(): DownloadManager
     }
 
     /**
@@ -52,14 +55,16 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         fun isHiddenFolder(
             chatId: Long,
             vaultChatIds: Set<Long>,
-        ): Boolean = chatId in vaultChatIds
+            lockedChatIds: Set<Long> = emptySet(),
+        ): Boolean = chatId in vaultChatIds || chatId in lockedChatIds
 
         fun isHiddenFile(
             file: FileCacheEntity,
             trashedIds: Set<Pair<Long, Long>>,
             vaultChatIds: Set<Long> = emptySet(),
+            lockedChatIds: Set<Long> = emptySet(),
         ): Boolean {
-            if (file.chatId in vaultChatIds) return true
+            if (file.chatId in vaultChatIds || file.chatId in lockedChatIds) return true
             if (file.isLocked || file.isEncryptedVault) return true
             val lower = file.fileName.lowercase()
             if (lower.endsWith(".tgenc") || lower.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT)) {
@@ -134,11 +139,13 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val ep = entryPoint() ?: return cursor
         runBlocking {
             try {
-                if (isBiometricLocked(ep)) return@runBlocking
+                val prefs = ep.appPreferences().data.first()
+                if (prefs.biometricLockEnabled) return@runBlocking
+                val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 if (documentId.startsWith("chat_")) {
                     val chatId = documentId.removePrefix("chat_").toLongOrNull() ?: return@runBlocking
                     val folder = ep.folderDao().getByChannelId(chatId)
-                    if (folder?.isVault == true) return@runBlocking
+                    if (folder?.isVault == true || chatId in lockedChatIds) return@runBlocking
                     val title = if (chatId == 0L) {
                         "Saved Messages"
                     } else {
@@ -156,7 +163,9 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val vaultChatIds = ep.folderDao().getAll()
                             .filter { it.isVault }
                             .mapTo(HashSet()) { it.channelId }
-                        if (file != null && !SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds)) {
+                        val hidden = file == null ||
+                            SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds, lockedChatIds)
+                        if (!hidden && file != null) {
                             addFileRow(cursor, documentId, file)
                         }
                     }
@@ -177,7 +186,9 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val ep = entryPoint() ?: return cursor
         runBlocking {
             try {
-                if (isBiometricLocked(ep)) return@runBlocking
+                val prefs = ep.appPreferences().data.first()
+                if (prefs.biometricLockEnabled) return@runBlocking
+                val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 when {
                     parentDocumentId == ROOT_ID -> {
                         val chatIds = ep.fileCacheDao().getAllChatIds()
@@ -186,7 +197,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                             .filter { it.isVault }
                             .mapTo(HashSet()) { it.channelId }
                         for (chatId in chatIds) {
-                            if (SafVisibilityFilter.isHiddenFolder(chatId, vaultChatIds)) continue
+                            if (SafVisibilityFilter.isHiddenFolder(chatId, vaultChatIds, lockedChatIds)) continue
                             val title = if (chatId == 0L) {
                                 "Saved Messages"
                             } else {
@@ -200,12 +211,12 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val vaultChatIds = ep.folderDao().getAll()
                             .filter { it.isVault }
                             .mapTo(HashSet()) { it.channelId }
-                        if (chatId in vaultChatIds) return@runBlocking
+                        if (SafVisibilityFilter.isHiddenFolder(chatId, vaultChatIds, lockedChatIds)) return@runBlocking
                         val trashedIds = ep.trashEntryDao().getAll()
                             .mapTo(HashSet()) { it.chatId to it.messageId }
                         val files = ep.fileCacheDao().forChat(chatId)
                         for (file in files) {
-                            if (!SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds)) {
+                            if (!SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds, lockedChatIds)) {
                                 addFileRow(cursor, "file_${chatId}_${file.messageId}", file)
                             }
                         }
@@ -240,9 +251,11 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val ep = entryPoint() ?: throw FileNotFoundException("Application graph unavailable")
 
         val file = runBlocking {
-            if (isBiometricLocked(ep)) {
+            val prefs = ep.appPreferences().data.first()
+            if (prefs.biometricLockEnabled) {
                 throw FileNotFoundException("TelegramDrive is locked")
             }
+            val lockedChatIds = prefs.lockedFolderIdsAsLong()
             val candidate = ep.fileCacheDao().getById(chatId, messageId)
                 ?: return@runBlocking null
             val trashedIds = ep.trashEntryDao().getAll()
@@ -250,7 +263,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             val vaultChatIds = ep.folderDao().getAll()
                 .filter { it.isVault }
                 .mapTo(HashSet()) { it.channelId }
-            if (SafVisibilityFilter.isHiddenFile(candidate, trashedIds, vaultChatIds)) {
+            if (SafVisibilityFilter.isHiddenFile(candidate, trashedIds, vaultChatIds, lockedChatIds)) {
                 throw FileNotFoundException("Document is private or trashed: $documentId")
             }
             candidate
@@ -271,6 +284,16 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 return ParcelFileDescriptor.open(pinnedFile, ParcelFileDescriptor.MODE_READ_ONLY)
             }
         }
+
+        ep.downloadManager().findItem(chatId, messageId)
+            ?.takeIf { it.status == DownloadStatus.DONE }
+            ?.localPath
+            ?.let { dlPath ->
+                val dlFile = File(dlPath)
+                if (dlFile.isFile) {
+                    return ParcelFileDescriptor.open(dlFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+            }
 
         val downloadsRoot = File(ctx.cacheDir, "downloads")
         findContainedFile(downloadsRoot, "", safeName)?.let { safeFile ->

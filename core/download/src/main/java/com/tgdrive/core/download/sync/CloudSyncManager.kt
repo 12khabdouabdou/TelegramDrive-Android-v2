@@ -384,6 +384,7 @@ class CloudSyncManager @Inject constructor(
         data object NoRemote : SnapshotPull<Nothing>()
         data class Unchanged(val messageId: Long) : SnapshotPull<Nothing>()
         data class Loaded<T>(val messageId: Long, val value: T) : SnapshotPull<T>()
+        data class Error(val cause: Throwable? = null) : SnapshotPull<Nothing>()
     }
 
     /**
@@ -415,6 +416,7 @@ class CloudSyncManager @Inject constructor(
                     }
                     is SnapshotPull.Unchanged -> newMetaId = metaPull.messageId
                     SnapshotPull.NoRemote -> {}
+                    is SnapshotPull.Error -> Log.w("CloudSyncManager: meta pull error", metaPull.cause)
                 }
 
                 when (
@@ -432,6 +434,7 @@ class CloudSyncManager @Inject constructor(
                     }
                     is SnapshotPull.Unchanged -> newSearchId = searchPull.messageId
                     SnapshotPull.NoRemote -> {}
+                    is SnapshotPull.Error -> Log.w("CloudSyncManager: search pull error", searchPull.cause)
                 }
 
                 if (backupCrypto.hasVaultPassphrase()) {
@@ -452,6 +455,7 @@ class CloudSyncManager @Inject constructor(
                         }
                         is SnapshotPull.Unchanged -> newVaultId = vaultPull.messageId
                         SnapshotPull.NoRemote -> {}
+                        is SnapshotPull.Error -> Log.w("CloudSyncManager: vault pull error", vaultPull.cause)
                     }
                 }
 
@@ -486,9 +490,14 @@ class CloudSyncManager @Inject constructor(
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return@withLock false
 
-                val remoteMeta = downloadSnapshot(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE) {
+                val metaPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
+                if (metaPull is SnapshotPull.Error) {
+                    Log.w("CloudSyncManager: syncNow aborted — meta pull failed", metaPull.cause)
+                    return@withLock false
+                }
+                val remoteMeta = (metaPull as? SnapshotPull.Loaded)?.value
                 val mergedMeta = CloudSyncCodec.mergeMeta(
                     buildLocalMetaSnapshot(),
                     remoteMeta ?: CloudSyncCodec.CloudMetaSnapshot(),
@@ -501,9 +510,14 @@ class CloudSyncManager @Inject constructor(
                     bytes = CloudSyncCodec.encodeMetaGzip(buildLocalMetaSnapshot()),
                 )
 
-                val remoteSearch = downloadSnapshot(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE) {
+                val searchPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
+                if (searchPull is SnapshotPull.Error) {
+                    Log.w("CloudSyncManager: syncNow aborted — search pull failed", searchPull.cause)
+                    return@withLock false
+                }
+                val remoteSearch = (searchPull as? SnapshotPull.Loaded)?.value
                 val mergedSearch = CloudSyncCodec.mergeSearchIndex(
                     buildLocalSearchSnapshot(),
                     remoteSearch ?: CloudSyncCodec.CloudSearchIndexSnapshot(),
@@ -517,9 +531,14 @@ class CloudSyncManager @Inject constructor(
 
                 var uploadedVaultId: Long? = null
                 if (backupCrypto.hasVaultPassphrase()) {
-                    val remoteVault = downloadSnapshot(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE) { enc ->
+                    val vaultPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
                         backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                     }
+                    if (vaultPull is SnapshotPull.Error) {
+                        Log.w("CloudSyncManager: syncNow aborted — vault pull failed", vaultPull.cause)
+                        return@withLock false
+                    }
+                    val remoteVault = (vaultPull as? SnapshotPull.Loaded)?.value
                     val mergedVault = CloudSyncCodec.mergeVaultIndex(
                         buildLocalVaultIndexSnapshot(),
                         remoteVault ?: CloudSyncCodec.CloudVaultIndexSnapshot(),
@@ -562,9 +581,14 @@ class CloudSyncManager @Inject constructor(
             _syncing.value = true
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
-                val remote = downloadSnapshot(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE) {
+                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
+                if (pull is SnapshotPull.Error) {
+                    Log.w("CloudSyncManager: aborting pushMetadataOnly due to pull failure", pull.cause)
+                    return
+                }
+                val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeMeta(
                     buildLocalMetaSnapshot(),
                     remote ?: CloudSyncCodec.CloudMetaSnapshot(),
@@ -593,9 +617,14 @@ class CloudSyncManager @Inject constructor(
             _syncing.value = true
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
-                val remote = downloadSnapshot(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE) {
+                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
+                if (pull is SnapshotPull.Error) {
+                    Log.w("CloudSyncManager: aborting pushSearchIndexOnly due to pull failure", pull.cause)
+                    return
+                }
+                val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeSearchIndex(
                     buildLocalSearchSnapshot(),
                     remote ?: CloudSyncCodec.CloudSearchIndexSnapshot(),
@@ -624,9 +653,14 @@ class CloudSyncManager @Inject constructor(
             _syncing.value = true
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
-                val remote = downloadSnapshot(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE) { enc ->
+                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
                     backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                 }
+                if (pull is SnapshotPull.Error) {
+                    Log.w("CloudSyncManager: aborting pushVaultIndexOnly due to pull failure", pull.cause)
+                    return
+                }
+                val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeVaultIndex(
                     buildLocalVaultIndexSnapshot(),
                     remote ?: CloudSyncCodec.CloudVaultIndexSnapshot(),
@@ -1083,12 +1117,16 @@ class CloudSyncManager @Inject constructor(
         maxPages: Int = 10,
         pageSize: Int = 100,
     ): List<TelegramMessage> {
+        val searched = runCatching {
+            telegramClient.searchMessages(systemChatId, fileName, 20)
+                .filter { it.fileName == fileName }
+        }.getOrNull()
+        if (!searched.isNullOrEmpty()) return searched
+
         val matches = mutableListOf<TelegramMessage>()
         var fromMessageId = 0L
         repeat(maxPages) {
-            val page = runCatching {
-                telegramClient.fetchMessages(systemChatId, fromMessageId, pageSize)
-            }.getOrDefault(emptyList())
+            val page = telegramClient.fetchMessages(systemChatId, fromMessageId, pageSize)
             if (page.isEmpty()) return matches
             matches += page.filter { it.fileName == fileName }
             if (stopOnFirstPageMatch && matches.isNotEmpty()) return matches
@@ -1147,32 +1185,36 @@ class CloudSyncManager @Inject constructor(
         fileName: String,
         lastSeenMessageId: Long,
         decode: (ByteArray) -> T?,
-    ): SnapshotPull<T> {
+    ): SnapshotPull<T> = try {
         val match = findSystemMessages(systemChatId, fileName, stopOnFirstPageMatch = true)
             .filter { it.fileRemoteId.isNotEmpty() }
             .maxByOrNull { it.date } ?: return SnapshotPull.NoRemote
         if (lastSeenMessageId != 0L && match.id == lastSeenMessageId) {
-            return SnapshotPull.Unchanged(match.id)
+            SnapshotPull.Unchanged(match.id)
+        } else {
+            val terminal = telegramClient.downloadFile(match.fileRemoteId, "")
+                .filter { it is DownloadUpdate.Done || it is DownloadUpdate.Failed }
+                .first()
+            if (terminal !is DownloadUpdate.Done) {
+                SnapshotPull.Error(IllegalStateException("Download failed for $fileName"))
+            } else {
+                val file = File(terminal.localPath)
+                if (!file.isFile) {
+                    SnapshotPull.Error(IllegalStateException("Downloaded snapshot missing for $fileName"))
+                } else {
+                    val decoded = decode(file.readBytes())
+                    if (decoded == null) {
+                        SnapshotPull.Error(IllegalStateException("Snapshot decode returned null for $fileName"))
+                    } else {
+                        SnapshotPull.Loaded(match.id, decoded)
+                    }
+                }
+            }
         }
-        val terminal = telegramClient.downloadFile(match.fileRemoteId, "")
-            .filter { it is DownloadUpdate.Done || it is DownloadUpdate.Failed }
-            .first()
-        if (terminal !is DownloadUpdate.Done) return SnapshotPull.NoRemote
-        val file = File(terminal.localPath)
-        if (!file.isFile) return SnapshotPull.NoRemote
-        val decoded = decode(file.readBytes()) ?: return SnapshotPull.NoRemote
-        return SnapshotPull.Loaded(match.id, decoded)
-    }
-
-    private suspend fun <T> downloadSnapshot(
-        systemChatId: Long,
-        fileName: String,
-        decode: (ByteArray) -> T?,
-    ): T? {
-        return when (val res = downloadSnapshotIfChanged(systemChatId, fileName, 0L, decode)) {
-            is SnapshotPull.Loaded -> res.value
-            else -> null
-        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        SnapshotPull.Error(t)
     }
 
     private suspend fun uploadSnapshot(
