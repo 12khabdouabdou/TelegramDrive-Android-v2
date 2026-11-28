@@ -766,4 +766,8 @@ class HomeViewModel
             _zipPreviewSummary.value = null
             _zipPreviewLoading.value = false
         }
+
+        fun cancelBulkDelete(jobId: Long) {
+            bulkDeleteManager.cancelJob(jobId)
+        }
     }

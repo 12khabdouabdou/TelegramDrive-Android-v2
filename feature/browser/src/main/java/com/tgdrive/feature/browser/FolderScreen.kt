@@ -815,13 +815,30 @@ fun FolderScreen(
                                 R.string.bulk_delete_verb_trash
                             },
                         )
-                        Text(
-                            text = "$verb \"${job.label}\": ${job.completed} / ${job.total}",
-                            style = TgTypography.Display.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "$verb \"${job.label}\": ${job.completed} / ${job.total}",
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { vm.cancelBulkDelete(job.id) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.browser_upload_stop),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         val frac = (job.completed.toFloat() / job.total.coerceAtLeast(1)).coerceIn(0f, 1f)
                         LinearProgressIndicator(
                             progress = { frac },

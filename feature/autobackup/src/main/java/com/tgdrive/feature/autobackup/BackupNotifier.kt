@@ -86,7 +86,12 @@ class BackupNotifier @Inject constructor(
             .setOnlyAlertOnce(true)
             .setProgress(total.coerceAtLeast(0), count.coerceAtLeast(0), total <= 0)
             .addAction(android.R.drawable.ic_media_pause, ctx.getString(R.string.action_pause), pauseIntent(jobId))
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, ctx.getString(R.string.action_cancel), cancelIntent(jobId))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                ctx.getString(R.string.action_cancel),
+                cancelIntent(jobId),
+            )
+        openAppIntent()?.let { builder.setContentIntent(it) }
         if (!subText.isNullOrBlank()) {
             builder.setContentText(subText)
         }
@@ -110,23 +115,39 @@ class BackupNotifier @Inject constructor(
     ) {
         try {
             NotificationManagerCompat.from(ctx).cancel(NOTIF_ID_FOREGROUND)
-            val (title, intent) = when {
-                failed -> ctx.getString(R.string.notif_backup_failed) to retryIntent(jobId)
-                partial -> ctx.getString(R.string.notif_backup_partial, uploaded, failedCount) to retryIntent(jobId)
-                else -> ctx.getString(R.string.notif_backup_success, uploaded, skipped) to null
+            val title = when {
+                failed -> ctx.getString(R.string.notif_backup_failed)
+                partial -> ctx.getString(R.string.notif_backup_partial, uploaded, failedCount)
+                else -> ctx.getString(R.string.notif_backup_success, uploaded, skipped)
             }
             val builder = NotificationCompat.Builder(ctx, channelResult)
                 .setContentTitle(title)
                 .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                 .setAutoCancel(true)
-            intent?.let { builder.setContentIntent(it) }
+            openAppIntent()?.let { builder.setContentIntent(it) }
             if (failed || partial) {
-                builder.addAction(android.R.drawable.ic_menu_rotate, ctx.getString(R.string.action_retry), retryIntent(jobId))
+                builder.addAction(
+                    android.R.drawable.ic_menu_rotate,
+                    ctx.getString(R.string.action_retry),
+                    retryIntent(jobId),
+                )
             }
             NotificationManagerCompat.from(ctx).notify(NOTIF_ID_RESULT, builder.build())
         } catch (t: Throwable) {
             com.tgdrive.core.common.Log.w("BackupNotifier: showResult failed", t)
         }
+    }
+
+    private fun openAppIntent(): PendingIntent? {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } ?: return null
+        return PendingIntent.getActivity(
+            ctx,
+            3,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun pauseIntent(jobId: String): PendingIntent {

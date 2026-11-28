@@ -7,13 +7,17 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,14 +49,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,10 +87,11 @@ fun DocumentScannerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pages = remember { mutableStateListOf<Uri>() }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var enhanceContrast by remember { mutableStateOf(true) }
-    var pdfName by remember {
+    var pageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val pages = remember(pageUriStrings) { pageUriStrings.map(Uri::parse) }
+    var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    var enhanceContrast by rememberSaveable { mutableStateOf(true) }
+    var pdfName by rememberSaveable {
         mutableStateOf("scan_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}")
     }
     var generating by remember { mutableStateOf(false) }
@@ -95,9 +103,9 @@ fun DocumentScannerDialog(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { saved ->
-        val captured = pendingCameraUri
+        val captured = pendingCameraUriStr
         if (saved && captured != null) {
-            pages.add(captured)
+            pageUriStrings = pageUriStrings + captured
             errorMsg = null
         }
     }
@@ -106,7 +114,7 @@ fun DocumentScannerDialog(
         contract = ActivityResultContracts.GetMultipleContents(),
     ) { picked ->
         if (picked.isNotEmpty()) {
-            pages.addAll(picked)
+            pageUriStrings = pageUriStrings + picked.map { it.toString() }
             errorMsg = null
         }
     }
@@ -150,7 +158,7 @@ fun DocumentScannerDialog(
                                     "${context.packageName}.fileprovider",
                                     outFile,
                                 )
-                                pendingCameraUri = uri
+                                pendingCameraUriStr = uri.toString()
                                 cameraLauncher.launch(uri)
                             }.onFailure {
                                 errorMsg = noCameraMsg
@@ -192,13 +200,43 @@ fun DocumentScannerDialog(
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(vertical = 4.dp),
                     ) {
-                        itemsIndexed(pages) { idx, _ ->
+                        itemsIndexed(pages, key = { idx, uri -> "${idx}_$uri" }) { idx, pageUri ->
+                            val thumbBitmap by produceState<Bitmap?>(initialValue = null, pageUri) {
+                                value = withContext(Dispatchers.IO) {
+                                    decodeBoundedScanBitmap(context, pageUri, 120)
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val bmp = thumbBitmap
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Filled.PhotoLibrary,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = stringResource(R.string.upload_scan_page_label, idx + 1),
                                     style = TgTypography.Display.bodySmall,
@@ -208,29 +246,44 @@ fun DocumentScannerDialog(
                                 IconButton(
                                     enabled = idx > 0 && !generating,
                                     onClick = {
-                                        val moved = pages.removeAt(idx)
-                                        pages.add(idx - 1, moved)
+                                        pageUriStrings = pageUriStrings.toMutableList().apply {
+                                            val moved = removeAt(idx)
+                                            add(idx - 1, moved)
+                                        }
                                     },
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(44.dp),
                                 ) {
-                                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null)
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = stringResource(R.string.upload_scan_move_up),
+                                    )
                                 }
                                 IconButton(
                                     enabled = idx < pages.lastIndex && !generating,
                                     onClick = {
-                                        val moved = pages.removeAt(idx)
-                                        pages.add(idx + 1, moved)
+                                        pageUriStrings = pageUriStrings.toMutableList().apply {
+                                            val moved = removeAt(idx)
+                                            add(idx + 1, moved)
+                                        }
                                     },
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(44.dp),
                                 ) {
-                                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = stringResource(R.string.upload_scan_move_down),
+                                    )
                                 }
                                 IconButton(
                                     enabled = !generating,
-                                    onClick = { pages.removeAt(idx) },
-                                    modifier = Modifier.size(30.dp),
+                                    onClick = {
+                                        pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
+                                    },
+                                    modifier = Modifier.size(44.dp),
                                 ) {
-                                    Icon(Icons.Filled.Close, contentDescription = null)
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.upload_scan_remove),
+                                    )
                                 }
                             }
                         }
@@ -389,6 +442,17 @@ private fun buildPdfFromPages(
     }
 }.getOrNull()
 
+internal fun exifRotationDegrees(orientation: Int): Pair<Float, Boolean> = when (orientation) {
+    ExifInterface.ORIENTATION_ROTATE_90 -> 90f to false
+    ExifInterface.ORIENTATION_ROTATE_180 -> 180f to false
+    ExifInterface.ORIENTATION_ROTATE_270 -> 270f to false
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 0f to true
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f to true
+    ExifInterface.ORIENTATION_TRANSPOSE -> 90f to true
+    ExifInterface.ORIENTATION_TRANSVERSE -> 270f to true
+    else -> 0f to false
+}
+
 private fun decodeBoundedScanBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = runCatching {
     val openStream: () -> java.io.InputStream? = {
         if (uri.scheme == "file") uri.path?.let { File(it).inputStream() } else context.contentResolver.openInputStream(uri)
@@ -401,5 +465,24 @@ private fun decodeBoundedScanBitmap(context: Context, uri: Uri, maxSide: Int): B
         sample *= 2
     }
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-    openStream()?.use { BitmapFactory.decodeStream(it, null, opts) }
+    val raw = openStream()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+    val orientation = runCatching {
+        openStream()?.use { stream ->
+            ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }
+    }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+    val (degrees, flipH) = exifRotationDegrees(orientation)
+    if (degrees == 0f && !flipH) return@runCatching raw
+    val matrix = Matrix().apply {
+        if (flipH) postScale(-1f, 1f)
+        if (degrees != 0f) postRotate(degrees)
+    }
+    val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+    if (rotated !== raw) {
+        raw.recycle()
+    }
+    rotated
 }.getOrNull()

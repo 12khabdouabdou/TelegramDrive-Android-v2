@@ -77,4 +77,7 @@
     <string name="upload_scan_creating">Building PDF…</string>
     <string name="upload_scan_no_camera">No camera app available on this device</string>
     <string name="upload_scan_failed">Could not generate PDF</string>
+    <string name="upload_scan_move_up">Move page up</string>
+    <string name="upload_scan_move_down">Move page down</string>
+    <string name="upload_scan_remove">Remove page</string>
 </resources>

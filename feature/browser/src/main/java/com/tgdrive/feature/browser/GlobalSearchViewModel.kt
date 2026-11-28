@@ -398,8 +398,7 @@ class GlobalSearchViewModel
                     !parsed.hasNaturalIntents &&
                     !hasConceptExpansion &&
                     activeScope == SearchScopeFilter.ALL &&
-                    !activeCriteria.hasUiFilters &&
-                    cachedFiles.isEmpty()
+                    !activeCriteria.hasUiFilters
 
                 val ftsQuery = if (canTryFts) buildFtsPrefixQuery(parsed.textQuery) else null
                 var ftsZips: List<ZipEntryEntity>? = null
@@ -411,7 +410,7 @@ class GlobalSearchViewModel
                     val fileMatches = runCatching { fileCacheDao.searchFts(ftsQuery, limit = 500) }
                         .getOrNull()
                         ?.filterNot { (it.chatId to it.messageId) in trashed }
-                    if (fileMatches != null && fileMatches.size >= 10) {
+                    if (fileMatches != null && fileMatches.isNotEmpty()) {
                         ftsZips = runCatching { zipEntryDao.searchFts(ftsQuery, limit = 500) }
                             .getOrNull()
                             ?.filterNot { (it.chatId to it.zipMessageId) in trashed }

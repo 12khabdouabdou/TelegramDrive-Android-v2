@@ -28,12 +28,15 @@ import com.tgdrive.feature.autobackup.diff.DiffEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -85,11 +88,12 @@ class AutoBackupViewModel @Inject constructor(
     private val _scanningPending = MutableStateFlow(false)
     private val _hasVaultPassphrase = MutableStateFlow(backupCrypto.hasVaultPassphrase())
 
+    @OptIn(FlowPreview::class)
     val state: StateFlow<AutoBackupUiState> = combine(
         preferences.data,
         folderDao.observeAll(),
         syncLogDao.observeRecent(),
-        syncedFileDao.observeAll(),
+        syncedFileDao.observeStatsProjection().debounce(300L),
         combine(_pendingPreviews, _scanningPending, _hasVaultPassphrase) { previews, scanning, hasPass ->
             Triple(previews, scanning, hasPass)
         },
@@ -104,7 +108,8 @@ class AutoBackupViewModel @Inject constructor(
             scanningPending = scanning,
             hasVaultPassphrase = hasPass,
         )
-    }.catch { t -> Log.w("AutoBackupViewModel: state flow error", t) }
+    }.flowOn(dispatchers.io)
+        .catch { t -> Log.w("AutoBackupViewModel: state flow error", t) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AutoBackupUiState())
 
     /** Live progress of the active backup job (or null if idle). Survives navigation. */
@@ -112,7 +117,7 @@ class AutoBackupViewModel @Inject constructor(
 
     private fun buildFolderSummaries(
         folderUris: Set<String>,
-        syncedFiles: List<SyncedFileEntity>,
+        syncedFiles: List<SyncedFileDao.SyncedFileStatRow>,
         previews: Map<String, PendingPreview>,
     ): Map<String, FolderBackupSummary> {
         if (folderUris.isEmpty()) return emptyMap()

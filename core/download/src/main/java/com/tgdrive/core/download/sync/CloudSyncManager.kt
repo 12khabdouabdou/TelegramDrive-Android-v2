@@ -902,15 +902,17 @@ class CloudSyncManager @Inject constructor(
             }
         }
 
+        val foldersByChannel = folderDao.getAll().associateBy { it.channelId }
         merged.folderColors.forEach { fc ->
             localColorTimestamps[fc.channelId] = fc
-            val folder = folderDao.getByChannelId(fc.channelId)
+            val folder = foldersByChannel[fc.channelId]
             if (folder != null && folder.color != fc.color) {
                 runCatching { folderDao.updateColor(folder.id, fc.color) }
             }
         }
 
         val activeTrash = mutableListOf<TrashEntryEntity>()
+        val trashedIdsByChat = HashMap<Long, MutableList<Long>>()
         merged.trash.forEach { tr ->
             if (tr.purged || tr.fileName.isBlank()) {
                 localTrashTombstones[tr.chatId to tr.messageId] = tr.deletedAt
@@ -928,15 +930,20 @@ class CloudSyncManager @Inject constructor(
                     isStarred = tr.isStarred,
                     deletedAt = tr.deletedAt,
                 )
-                runCatching { fileCacheDao.deleteById(tr.chatId, tr.messageId) }
+                trashedIdsByChat.getOrPut(tr.chatId) { ArrayList() }.add(tr.messageId)
             }
         }
         if (activeTrash.isNotEmpty()) {
             runCatching { trashEntryDao.upsertAll(activeTrash) }
         }
+        for ((trashChatId, ids) in trashedIdsByChat) {
+            for (chunk in ids.chunked(250)) {
+                runCatching { fileCacheDao.deleteByIds(trashChatId, chunk) }
+            }
+        }
 
         merged.syncedFiles.forEach { sf ->
-            val folderDbId = sf.channelId?.let { folderDao.getByChannelId(it)?.id }
+            val folderDbId = sf.channelId?.let { foldersByChannel[it]?.id }
             runCatching {
                 val existing = syncedFileDao.findByPathAndSize(sf.localPath, sf.size)
                 if (existing == null) {

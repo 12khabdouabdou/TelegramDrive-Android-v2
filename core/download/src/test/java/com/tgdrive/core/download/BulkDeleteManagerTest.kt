@@ -168,4 +168,51 @@ class BulkDeleteManagerTest {
             assertThat(completion?.error).isEqualTo("perm denied")
             collectJob.cancel()
         }
+
+    @Test
+    fun `parseBulkDeleteFloodWaitSec parses flood wait and retry after messages`() {
+        assertThat(BulkDeleteManager.parseBulkDeleteFloodWaitSec("FLOOD_WAIT_12")).isEqualTo(12)
+        assertThat(BulkDeleteManager.parseBulkDeleteFloodWaitSec("retry after 7")).isEqualTo(7)
+        assertThat(BulkDeleteManager.parseBulkDeleteFloodWaitSec("bad request")).isNull()
+    }
+
+    @Test
+    fun `cancelJob removes active job cleanly`() =
+        runTest(testDispatcher) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            coEvery { telegramClient.deleteMessages(chatId, any()) } coAnswers {
+                gate.await()
+            }
+            val targets = listOf(entity(1L), entity(2L))
+            val jobId = manager.enqueueDelete(chatId, "SlowFolder", targets, permanent = true)
+            assertThat(manager.activeJobs.value.map { it.id }).contains(jobId)
+
+            manager.cancelJob(jobId)
+            advanceUntilIdle()
+
+            assertThat(manager.activeJobs.value).isEmpty()
+        }
+
+    @Test
+    fun `batch flood wait delays and retries chunk before falling back`() =
+        runTest(testDispatcher) {
+            val targets = (1L..5L).map { entity(it) }
+            var calls = 0
+            coEvery { telegramClient.deleteMessages(chatId, any()) } coAnswers {
+                calls++
+                if (calls == 1) {
+                    throw IllegalStateException("FLOOD_WAIT_1")
+                }
+            }
+            var completion: BulkDeleteCompletion? = null
+            val collectJob = backgroundScope.launch { completion = manager.completions.first() }
+
+            manager.enqueueDelete(chatId, "Flooded", targets, permanent = true)
+            advanceUntilIdle()
+
+            assertThat(calls).isEqualTo(2)
+            assertThat(completion?.deletedCount).isEqualTo(5)
+            coVerify(exactly = 0) { telegramClient.deleteMessage(any(), any()) }
+            collectJob.cancel()
+        }
 }

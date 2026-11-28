@@ -46,6 +46,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 import com.tgdrive.core.common.CrashLogStore
@@ -71,6 +72,8 @@ class TdLibTelegramClient(
     @Volatile private var myUserIsPremiumCache: Boolean? = null
     @Volatile private var systemChannelIdCache: Long? = null
     @Volatile private var tdlibFilesDir: File? = null
+    @Volatile private var floodWaitUntilMs: Long = 0L
+    private val miniThumbWriteCounter = AtomicInteger(0)
 
     private val _authState = MutableStateFlow<AuthorizationState>(AuthorizationState.WaitInitialization)
     override val authState: StateFlow<AuthorizationState> = _authState.asStateFlow()
@@ -422,6 +425,17 @@ class TdLibTelegramClient(
         }
     }
 
+    internal fun recordFloodWaitUntil(waitSec: Int, nowMs: Long = System.currentTimeMillis()) {
+        if (waitSec <= 0) return
+        val target = nowMs + (waitSec + 1L) * 1000L
+        if (target > floodWaitUntilMs) {
+            floodWaitUntilMs = target
+        }
+    }
+
+    internal fun pendingFloodWaitDelayMs(nowMs: Long = System.currentTimeMillis()): Long =
+        (floodWaitUntilMs - nowMs).coerceAtLeast(0L)
+
     internal suspend fun <T : TdApi.Object> send(function: TdApi.Function<*>): T =
         withContext<T>(dispatchers.io) {
             val bypassGate = function is TdApi.Close || function is TdApi.LogOut
@@ -437,6 +451,7 @@ class TdLibTelegramClient(
                         attempt < MAX_FLOOD_WAIT_RETRIES &&
                         retrySafe
                     ) {
+                        recordFloodWaitUntil(waitSec)
                         Log.w(
                             "TDLib: FLOOD_WAIT_${waitSec}s on ${function.javaClass.simpleName} " +
                                 "(retry ${attempt + 1}/$MAX_FLOOD_WAIT_RETRIES)",
@@ -461,6 +476,10 @@ class TdLibTelegramClient(
         function: TdApi.Function<*>,
     ): TdApi.Object {
         if (bypassGate) return sendOnce(function)
+        val barrierDelay = pendingFloodWaitDelayMs()
+        if (barrierDelay > 0L) {
+            delay(barrierDelay)
+        }
         requestSemaphore.acquire()
         try {
             return sendOnce(function)
@@ -650,6 +669,9 @@ class TdLibTelegramClient(
                         if (!tmp.renameTo(miniFile)) {
                             tmp.copyTo(miniFile, overwrite = true)
                             tmp.delete()
+                        }
+                        if (miniThumbWriteCounter.incrementAndGet() % 100 == 0) {
+                            trimMiniThumbsDir(miniDir)
                         }
                     }
                 }
@@ -1435,6 +1457,9 @@ class TdLibTelegramClient(
                         tmp.copyTo(miniFile, overwrite = true)
                         tmp.delete()
                     }
+                    if (miniThumbWriteCounter.incrementAndGet() % 100 == 0) {
+                        trimMiniThumbsDir(miniDir)
+                    }
                 }
                 if (miniFile.isFile && miniFile.length() > 0L) {
                     return@withContext miniFile.absolutePath
@@ -1854,6 +1879,27 @@ class TdLibTelegramClient(
                 }
             }
             return null
+        }
+
+        internal fun trimMiniThumbsDir(
+            dir: File,
+            maxFiles: Int = 1500,
+            maxBytes: Long = 25L * 1024 * 1024,
+        ) {
+            if (!dir.isDirectory) return
+            val files = dir.listFiles()?.filter { it.isFile } ?: return
+            var totalBytes = files.sumOf { it.length().coerceAtLeast(0L) }
+            var remaining = files.size
+            if (remaining <= maxFiles && totalBytes <= maxBytes) return
+            val sorted = files.sortedBy { it.lastModified() }
+            for (f in sorted) {
+                if (remaining <= maxFiles && totalBytes <= maxBytes) break
+                val len = f.length().coerceAtLeast(0L)
+                if (f.delete()) {
+                    remaining--
+                    totalBytes = (totalBytes - len).coerceAtLeast(0L)
+                }
+            }
         }
     }
 }

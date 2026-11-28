@@ -696,38 +696,32 @@ class BackupOrchestrator @Inject constructor(
             }
 
             coroutineScope {
-                for ((i, file) in eligibleToUpload.withIndex()) {
-                    ensureNotCancelled(jobId)
-                    if (shouldStopForPause()) {
-                        abortedMidLoop.set(true)
-                        break
-                    }
-                    val curPrefs = currentLivePrefs()
-                    if (isMetered && curPrefs.backupCellularDailyLimitMb > 0 &&
-                        usedCellularCounter.get() >= cellularLimitBytes
-                    ) {
-                        cellularLimitHit.set(true)
-                        break
-                    }
-
+                val workerCount = minOf(4, eligibleToUpload.size)
+                val nextIndex = AtomicInteger(0)
+                repeat(workerCount) {
                     launch(dispatchers.io) {
-                        if (shouldStopForPause()) {
-                            abortedMidLoop.set(true)
-                            return@launch
-                        }
-                        val liveAtStart = currentLivePrefs()
-                        if (isMetered && liveAtStart.backupCellularDailyLimitMb > 0 &&
-                            usedCellularCounter.get() >= cellularLimitBytes
-                        ) {
-                            cellularLimitHit.set(true)
-                            return@launch
-                        }
+                        while (true) {
+                            val i = nextIndex.getAndIncrement()
+                            if (i >= eligibleToUpload.size) break
+                            val file = eligibleToUpload[i]
+                            ensureNotCancelled(jobId)
+                            if (shouldStopForPause()) {
+                                abortedMidLoop.set(true)
+                                break
+                            }
+                            val liveAtStart = currentLivePrefs()
+                            if (isMetered && liveAtStart.backupCellularDailyLimitMb > 0 &&
+                                usedCellularCounter.get() >= cellularLimitBytes
+                            ) {
+                                cellularLimitHit.set(true)
+                                break
+                            }
 
-                        val sourceUri = sourceUriByPath[file.absolutePath].orEmpty()
-                        var stagedPathToRelease: String? = null
-                        val isLarge = file.size >= LARGE_BACKUP_FILE_BYTES
-                        val diskSlotSem = if (isLarge) largeNetworkSemaphore else smallDiskSlotSemaphore
-                        diskSlotSem.withPermit {
+                            val sourceUri = sourceUriByPath[file.absolutePath].orEmpty()
+                            var stagedPathToRelease: String? = null
+                            val isLarge = file.size >= LARGE_BACKUP_FILE_BYTES
+                            val diskSlotSem = if (isLarge) largeNetworkSemaphore else smallDiskSlotSemaphore
+                            diskSlotSem.withPermit {
                             try {
                                 val stageOutcome = stagingSemaphore.withPermit {
                                     ensureNotCancelled(jobId)
@@ -1034,6 +1028,7 @@ class BackupOrchestrator @Inject constructor(
                                     stagingManager.release(stagedPathToRelease)
                                 }
                             }
+                        }
                         }
                     }
                 }

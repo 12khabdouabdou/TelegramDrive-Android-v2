@@ -162,16 +162,48 @@ class BulkDeleteManager
                                 throw e
                             } catch (t: Throwable) {
                                 lastErr = t.message
-                                Log.w("BulkDeleteManager: batch delete failed (${chunk.size}), trying itemwise", t)
-                                for (item in chunk) {
+                                val waitSec = parseBulkDeleteFloodWaitSec(t.message)
+                                val recoveredBatch = if (waitSec != null && waitSec in 1..60) {
+                                    delay((waitSec + 1L) * 1000L)
                                     try {
-                                        telegramClient.deleteMessage(chatId, item.messageId)
-                                        succeeded.add(item)
-                                    } catch (e2: CancellationException) {
-                                        throw e2
-                                    } catch (t2: Throwable) {
-                                        lastErr = t2.message
-                                        Log.w("BulkDeleteManager: failed msg=${item.messageId}", t2)
+                                        telegramClient.deleteMessages(chatId, chunk.map { it.messageId })
+                                        succeeded.addAll(chunk)
+                                        true
+                                    } catch (eRetry: CancellationException) {
+                                        throw eRetry
+                                    } catch (tRetry: Throwable) {
+                                        lastErr = tRetry.message
+                                        false
+                                    }
+                                } else {
+                                    false
+                                }
+                                if (!recoveredBatch) {
+                                    Log.w("BulkDeleteManager: batch delete failed (${chunk.size}), trying itemwise", t)
+                                    for (item in chunk) {
+                                        try {
+                                            telegramClient.deleteMessage(chatId, item.messageId)
+                                            succeeded.add(item)
+                                        } catch (e2: CancellationException) {
+                                            throw e2
+                                        } catch (t2: Throwable) {
+                                            lastErr = t2.message
+                                            val itemWait = parseBulkDeleteFloodWaitSec(t2.message)
+                                            if (itemWait != null && itemWait in 1..60) {
+                                                delay((itemWait + 1L) * 1000L)
+                                                try {
+                                                    telegramClient.deleteMessage(chatId, item.messageId)
+                                                    succeeded.add(item)
+                                                } catch (e3: CancellationException) {
+                                                    throw e3
+                                                } catch (t3: Throwable) {
+                                                    lastErr = t3.message
+                                                    Log.w("BulkDeleteManager: failed msg=${item.messageId}", t3)
+                                                }
+                                            } else {
+                                                Log.w("BulkDeleteManager: failed msg=${item.messageId}", t2)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -251,6 +283,11 @@ class BulkDeleteManager
             }
         }
 
+        fun cancelJob(jobId: Long) {
+            runningJobs.remove(jobId)?.cancel()
+            _activeJobs.update { current -> current.filterNot { it.id == jobId } }
+        }
+
         fun cancelAll() {
             val jobs = runningJobs.values.toList()
             runningJobs.clear()
@@ -263,6 +300,22 @@ class BulkDeleteManager
                 current.map { item ->
                     if (item.id == jobId) item.copy(completed = completed) else item
                 }
+            }
+        }
+
+        companion object {
+            private val FLOOD_WAIT_REGEX = Regex("""FLOOD_WAIT_(\d+)""", RegexOption.IGNORE_CASE)
+            private val RETRY_AFTER_REGEX = Regex("""retry[\s_-]*after[\s:=]*(\d+)""", RegexOption.IGNORE_CASE)
+
+            internal fun parseBulkDeleteFloodWaitSec(message: String?): Int? {
+                if (message.isNullOrBlank()) return null
+                FLOOD_WAIT_REGEX.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { sec ->
+                    if (sec > 0) return sec
+                }
+                RETRY_AFTER_REGEX.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { sec ->
+                    if (sec > 0) return sec
+                }
+                return null
             }
         }
     }

@@ -148,6 +148,27 @@ class TransferKeepAliveWorker @AssistedInject constructor(
         private const val REQ_PAUSE = 50011
         private const val REQ_STOP = 50012
 
+        internal fun formatSpeedAndEta(
+            speedBytesPerSec: Long,
+            remainingBytes: Long,
+        ): String? {
+            if (speedBytesPerSec <= 0L) return null
+            val speedStr = when {
+                speedBytesPerSec >= 1024L * 1024L ->
+                    String.format(java.util.Locale.US, "%.1f MB/s", speedBytesPerSec / (1024.0 * 1024.0))
+                speedBytesPerSec >= 1024L -> "${speedBytesPerSec / 1024L} KB/s"
+                else -> "$speedBytesPerSec B/s"
+            }
+            if (remainingBytes <= 0L) return speedStr
+            val etaSec = (remainingBytes / speedBytesPerSec).coerceAtLeast(1L)
+            val etaStr = when {
+                etaSec >= 3600L -> "~${etaSec / 3600L}h ${(etaSec % 3600L) / 60L}m"
+                etaSec >= 60L -> "~${etaSec / 60L}m ${etaSec % 60L}s"
+                else -> "~${etaSec}s"
+            }
+            return "$speedStr · $etaStr"
+        }
+
         internal fun formatTransferSummary(
             activeUploads: List<UploadItem>,
             activeDownloads: List<DownloadItem>,
@@ -159,7 +180,9 @@ class TransferKeepAliveWorker @AssistedInject constructor(
             var weightedDoneBytes = 0.0
             var fallbackSum = 0f
             var fallbackCount = 0
+            var totalSpeed = 0L
             for (ul in activeUploads) {
+                totalSpeed += ul.speedBytesPerSec.coerceAtLeast(0L)
                 val p = ul.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
                 if (ul.totalBytes > 0L) {
                     weightedKnownBytes += ul.totalBytes
@@ -170,6 +193,7 @@ class TransferKeepAliveWorker @AssistedInject constructor(
                 }
             }
             for (dl in activeDownloads) {
+                totalSpeed += dl.speedBytesPerSec.coerceAtLeast(0L)
                 val p = dl.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
                 if (dl.totalBytes > 0L) {
                     weightedKnownBytes += dl.totalBytes
@@ -187,7 +211,7 @@ class TransferKeepAliveWorker @AssistedInject constructor(
                 else -> 0
             }
 
-            val label = when {
+            val baseLabel = when {
                 activeCount == 1 && activeUploads.size == 1 -> {
                     val ul = activeUploads.first()
                     val verb = when (ul.status) {
@@ -213,6 +237,9 @@ class TransferKeepAliveWorker @AssistedInject constructor(
                     "Downloading ${activeDownloads.size} file(s) ($pct%)"
                 }
             }
+            val remainingBytes = (weightedKnownBytes - weightedDoneBytes.toLong()).coerceAtLeast(0L)
+            val suffix = formatSpeedAndEta(totalSpeed, remainingBytes)
+            val label = if (suffix != null) "$baseLabel · $suffix" else baseLabel
             return label to pct
         }
 

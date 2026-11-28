@@ -2549,6 +2549,10 @@ class FolderViewModel
             viewModelScope.launch(dispatchers.io) { preferences.update { it.copy(fileSort = sort) } }
         }
 
+        fun cancelBulkDelete(jobId: Long) {
+            bulkDeleteManager.cancelJob(jobId)
+        }
+
         private fun hasThumbnailableKind(entity: FileCacheEntity): Boolean {
             val ext = entity.fileName.substringAfterLast('.', "").lowercase()
             return ext in THUMBNAILABLE_EXTS ||

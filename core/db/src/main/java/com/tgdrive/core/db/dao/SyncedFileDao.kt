@@ -105,4 +105,13 @@ interface SyncedFileDao {
         val totalBytes: Long,
         val lastSyncMs: Long,
     )
+
+    data class SyncedFileStatRow(
+        val localPath: String,
+        val size: Long,
+        val syncedAt: Long,
+    )
+
+    @Query("SELECT local_path AS localPath, size, synced_at AS syncedAt FROM synced_files")
+    fun observeStatsProjection(): Flow<List<SyncedFileStatRow>>
 }
