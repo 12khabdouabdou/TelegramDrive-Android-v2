@@ -51,9 +51,10 @@ class CloudSyncSafetyTest {
             fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
             fileSize = 128L,
             mimeType = "application/gzip",
-            fileRemoteId = "rem_meta_55",
             date = 1_700_000_000L,
-            isPhoto = false,
+            thumbnailPath = null,
+            fileRemoteId = "rem_meta_55",
+            isImage = false,
             isVideo = false,
             isAudio = false,
             isDocument = true,
@@ -61,7 +62,7 @@ class CloudSyncSafetyTest {
         val tg = mockk<TelegramClient>(relaxed = true) {
             coEvery { getOrCreateSystemChannel() } returns 999L
             coEvery { searchMessages(999L, CloudSyncCodec.META_SNAPSHOT_FILE, 20) } returns listOf(remoteSnapshotMsg)
-            every { downloadFile("rem_meta_55", "") } returns flowOf(DownloadUpdate.Failed("rem_meta_55", "timeout"))
+            every { downloadFile("rem_meta_55", "") } returns flowOf(DownloadUpdate.Failed("timeout"))
         }
         val prefs = mockk<AppPreferences>(relaxed = true) {
             every { data } returns MutableStateFlow(AppPreferencesData())

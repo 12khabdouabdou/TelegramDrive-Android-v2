@@ -531,7 +531,11 @@ class CloudSyncManager @Inject constructor(
 
                 var uploadedVaultId: Long? = null
                 if (backupCrypto.hasVaultPassphrase()) {
-                    val vaultPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
+                    val vaultPull = downloadSnapshotIfChanged(
+                        systemChatId = systemChatId,
+                        fileName = CloudSyncCodec.VAULT_INDEX_FILE,
+                        lastSeenMessageId = 0L,
+                    ) { enc ->
                         backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                     }
                     if (vaultPull is SnapshotPull.Error) {
