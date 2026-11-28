@@ -70,7 +70,7 @@ class TrashViewModel @Inject constructor(
                             fileName = entry.fileName,
                             fileSize = entry.fileSize,
                             mimeType = entry.mimeType,
-                            bucket = classifyFile(entry.mimeType, entry.fileName),
+                            bucket = classifyFile(entry.mimeType, entry.fileName).name,
                             thumbnailPath = entry.thumbnailPath,
                             remoteId = entry.remoteId,
                             date = entry.originalDate,
