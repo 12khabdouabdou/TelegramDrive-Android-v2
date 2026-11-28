@@ -1,9 +1,11 @@
 package com.tgdrive.feature.player
 
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import com.google.common.truth.Truth.assertThat
-import com.tgdrive.core.telegram.StreamFileState
+import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.TelegramClient
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
+@OptIn(UnstableApi::class)
 class TdLibVideoDataSourceTest {
 
     @Test
@@ -19,11 +22,10 @@ class TdLibVideoDataSourceTest {
             writeBytes("0123456789moov_atom_payload".toByteArray())
         }
         val tg = mockk<TelegramClient>(relaxed = true) {
-            coEvery { openStreamFile("rem_seek") } returns StreamFileState(
+            coEvery { openStreamFile("rem_seek") } returns StreamFileInfo(
                 fileId = 77,
                 size = videoFile.length(),
                 localPath = videoFile.absolutePath,
-                downloadedPrefixSize = videoFile.length(),
                 isCompleted = true,
             )
         }
