@@ -542,15 +542,13 @@ class VaultViewModel @Inject constructor(
         decryptFlow.clearOpenEvent()
     }
 
-    fun getLocalPath(chatId: Long, messageId: Long): String? {
-        offlinePinStore.getPinnedFilePathSync(chatId, messageId)?.let { pinned ->
-            if (File(pinned).isFile) return pinned
-        }
-        val dl = downloadManager.findItem(chatId, messageId)
-            ?.takeIf { it.status == DownloadStatus.DONE }
-            ?.localPath
-        return dl?.takeIf { File(it).isFile }
-    }
+    fun getLocalPath(chatId: Long, messageId: Long): String? =
+        com.tgdrive.core.download.LocalFileResolver.resolve(
+            offlinePinStore = offlinePinStore,
+            downloadManager = downloadManager,
+            chatId = chatId,
+            messageId = messageId,
+        )
 
     @OptIn(ExperimentalCoilApi::class)
     fun saveVaultPassphraseQuietly(passphrase: String) {

@@ -180,18 +180,13 @@ class VideoPlayerViewModel @Inject constructor(
 
     private val persistScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
-    fun getLocalPath(messageId: Long, chatId: Long = 0L): String? {
-        if (chatId != 0L) {
-            offlinePinStore.getPinnedFilePathSync(chatId, messageId)?.let { pinned ->
-                if (File(pinned).exists()) return pinned
-            }
-        }
-        val path = downloadManager.findItem(chatId, messageId)
-            ?.takeIf { it.status == DownloadStatus.DONE }
-            ?.localPath ?: return null
-        if (!File(path).exists()) return null
-        return path
-    }
+    fun getLocalPath(messageId: Long, chatId: Long = 0L): String? =
+        com.tgdrive.core.download.LocalFileResolver.resolve(
+            offlinePinStore = offlinePinStore,
+            downloadManager = downloadManager,
+            chatId = chatId,
+            messageId = messageId,
+        )
 
     fun getDownloadProgress(messageId: Long, chatId: Long = 0L): Float? {
         val item = downloadManager.findItem(chatId, messageId) ?: return null

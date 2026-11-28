@@ -2425,23 +2425,13 @@ class FolderViewModel
                 }
         }
 
-        fun getLocalPath(messageId: Long): String? {
-            val chatId = currentChatId ?: 0L
-            if (chatId != 0L) {
-                offlinePinStore.getPinnedFilePathSync(chatId, messageId)?.let { pinned ->
-                    if (File(pinned).exists()) return pinned
-                }
-            }
-            val path =
-                downloadManager.findItem(chatId, messageId)
-                    ?.takeIf { it.status == DownloadStatus.DONE }
-                    ?.localPath ?: return null
-            if (!File(path).exists()) {
-                Log.w("getLocalPath: file evicted from cache -> $path")
-                return null
-            }
-            return path
-        }
+        fun getLocalPath(messageId: Long): String? =
+            com.tgdrive.core.download.LocalFileResolver.resolve(
+                offlinePinStore = offlinePinStore,
+                downloadManager = downloadManager,
+                chatId = currentChatId ?: 0L,
+                messageId = messageId,
+            )
 
         fun copyToDownloads(messageId: Long) {
             val item = _items.value.find { it.messageId == messageId } ?: return

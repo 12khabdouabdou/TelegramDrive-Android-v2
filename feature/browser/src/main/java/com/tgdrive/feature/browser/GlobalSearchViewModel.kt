@@ -527,14 +527,13 @@ class GlobalSearchViewModel
             }
         }
 
-        private fun resolveLocalPath(file: FileCacheEntity): String? {
-            offlinePinStore.getPinnedFilePathSync(file.chatId, file.messageId)?.let { pinned ->
-                if (File(pinned).isFile) return pinned
-            }
-            val item = downloadManager.findItem(file.chatId, file.messageId)
-                ?.takeIf { it.status == DownloadStatus.DONE }
-            return item?.localPath?.takeIf { File(it).isFile }
-        }
+        private fun resolveLocalPath(file: FileCacheEntity): String? =
+            com.tgdrive.core.download.LocalFileResolver.resolve(
+                offlinePinStore = offlinePinStore,
+                downloadManager = downloadManager,
+                chatId = file.chatId,
+                messageId = file.messageId,
+            )
 
         fun openCloudFile(
             file: FileCacheEntity,

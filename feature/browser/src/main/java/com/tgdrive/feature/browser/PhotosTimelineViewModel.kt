@@ -1008,15 +1008,13 @@ class PhotosTimelineViewModel @Inject constructor(
         }
     }
 
-    private fun resolveLocalFilePath(item: FileCacheEntity): String? {
-        offlinePinStore.getPinnedFilePathSync(item.chatId, item.messageId)?.let { p ->
-            if (File(p).isFile) return p
-        }
-        return downloadManager.findItem(item.chatId, item.messageId)
-            ?.takeIf { it.status == DownloadStatus.DONE }
-            ?.localPath
-            ?.takeIf { File(it).isFile }
-    }
+    private fun resolveLocalFilePath(item: FileCacheEntity): String? =
+        com.tgdrive.core.download.LocalFileResolver.resolve(
+            offlinePinStore = offlinePinStore,
+            downloadManager = downloadManager,
+            chatId = item.chatId,
+            messageId = item.messageId,
+        )
 
     private fun copyFileToDownloads(source: File, fileName: String, mimeType: String?): Boolean =
         PublicDownloadsExporter.saveToPublicDownloads(
