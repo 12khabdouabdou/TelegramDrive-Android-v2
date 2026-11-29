@@ -72,6 +72,8 @@ class CloudSyncManager @Inject constructor(
     @Volatile private var pushMetaJob: Job? = null
     @Volatile private var pushSearchJob: Job? = null
     @Volatile private var pushVaultJob: Job? = null
+    @Volatile private var lastSessionSyncMs: Long = 0L
+    @Volatile private var lastSessionVaultSynced: Boolean = false
 
     private val localStarTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudStarRecord>()
     private val localRenameTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudRenameRecord>()
@@ -95,6 +97,10 @@ class CloudSyncManager @Inject constructor(
         ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
     private val localEncryptedThumbTimestamps =
         ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudEncryptedThumbRecord>()
+    private val localContentHashTimestamps =
+        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
+    private val localVaultContentHashTimestamps =
+        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
 
     private val syncDir: File
         get() = File(ctx.cacheDir, "cloud_sync").apply { mkdirs() }
@@ -277,6 +283,44 @@ class CloudSyncManager @Inject constructor(
         localEncryptedThumbTimestamps.values.toList()
 
     /**
+     * Records a file's plaintext content hash (plus original unencrypted byte size).
+     * Encrypted/locked files are routed strictly to the AES-256-GCM encrypted vault index;
+     * plaintext files go to the standard metadata snapshot.
+     */
+    fun noteContentHashRecorded(
+        chatId: Long,
+        messageId: Long,
+        sha256: String,
+        originalSize: Long,
+        isPrivateOrEncrypted: Boolean,
+        schedulePush: Boolean = false,
+    ) {
+        val clean = sha256.trim().lowercase(java.util.Locale.US)
+        if (clean.isEmpty()) return
+        val rec = CloudSyncCodec.CloudContentHashRecord(
+            chatId = chatId,
+            messageId = messageId,
+            sha256 = clean,
+            originalSize = originalSize.coerceAtLeast(0L),
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        if (isPrivateOrEncrypted) {
+            localVaultContentHashTimestamps[chatId to messageId] = rec
+            if (schedulePush) schedulePushVaultIndex()
+        } else {
+            localContentHashTimestamps[chatId to messageId] = rec
+            if (schedulePush) schedulePushMetadata()
+        }
+    }
+
+    fun getCloudContentHash(chatId: Long, messageId: Long): Pair<String, Long>? {
+        val rec = localVaultContentHashTimestamps[chatId to messageId]
+            ?: localContentHashTimestamps[chatId to messageId]
+            ?: return null
+        return rec.sha256 to rec.originalSize
+    }
+
+    /**
      * Uploads an encrypted `.tgethumb` blob to `"TelegramDrive System"` and indexes its
      * `remoteId` in the LWW metadata snapshot so thumbnails follow across installs/devices.
      */
@@ -387,6 +431,15 @@ class CloudSyncManager @Inject constructor(
         data class Error(val cause: Throwable? = null) : SnapshotPull<Nothing>()
     }
 
+    suspend fun syncFromCloudIfNeeded(maxAgeMs: Long = 60_000L): Boolean {
+        val now = System.currentTimeMillis()
+        val vaultSatisfied = !backupCrypto.hasVaultPassphrase() || lastSessionVaultSynced
+        if (lastSessionSyncMs > 0L && now - lastSessionSyncMs < maxAgeMs && vaultSatisfied) {
+            return true
+        }
+        return syncFromCloud()
+    }
+
     /**
      * Pull remote snapshots from `"TelegramDrive System"`, merge with local DB using LWW,
      * apply updates into Room, and auto-purge Trash entries older than 30 days.
@@ -468,6 +521,8 @@ class CloudSyncManager @Inject constructor(
                         lastSyncedVaultIndexMessageId = newVaultId,
                     )
                 }
+                lastSessionSyncMs = System.currentTimeMillis()
+                lastSessionVaultSynced = backupCrypto.hasVaultPassphrase()
                 Log.i("CloudSyncManager: syncFromCloud complete")
                 true
             } catch (e: CancellationException) {
@@ -822,6 +877,26 @@ class CloudSyncManager @Inject constructor(
         }
         localAlbumItemTimestamps.forEach { (key, rec) -> albumItemsMap[key] = rec }
 
+        val privateKeys = files
+            .filter { isPrivateOrEncryptedForSync(it) }
+            .mapTo(HashSet()) { it.chatId to it.messageId }
+        val publicContentHashes = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
+        filterPublicContentHashFiles(files).forEach { f ->
+            val sha = f.contentSha256?.takeIf { it.isNotBlank() } ?: return@forEach
+            val key = f.chatId to f.messageId
+            publicContentHashes[key] = localContentHashTimestamps[key]
+                ?: CloudSyncCodec.CloudContentHashRecord(
+                    chatId = f.chatId,
+                    messageId = f.messageId,
+                    sha256 = sha,
+                    originalSize = f.originalSize.takeIf { it > 0L } ?: f.fileSize,
+                    updatedAtMs = maxOf(f.date, f.lastAccessed),
+                )
+        }
+        localContentHashTimestamps.forEach { (key, rec) ->
+            if (key !in privateKeys) publicContentHashes[key] = rec
+        }
+
         return CloudSyncCodec.CloudMetaSnapshot(
             version = 1,
             updatedAtMs = System.currentTimeMillis(),
@@ -837,6 +912,7 @@ class CloudSyncManager @Inject constructor(
             albums = albumsMap.values.toList(),
             albumItems = albumItemsMap.values.toList(),
             encryptedThumbs = localEncryptedThumbTimestamps.values.toList(),
+            contentHashes = publicContentHashes.values.toList(),
         )
     }
 
@@ -1053,6 +1129,28 @@ class CloudSyncManager @Inject constructor(
         merged.encryptedThumbs.forEach { rec ->
             localEncryptedThumbTimestamps[rec.chatId to rec.messageId] = rec
         }
+
+        val contentHashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
+        merged.contentHashes.forEach { rec ->
+            localContentHashTimestamps[rec.chatId to rec.messageId] = rec
+            val local = existingByKey[rec.chatId to rec.messageId]
+            if (local != null &&
+                !isPrivateOrEncryptedForSync(local) &&
+                (local.contentSha256.isNullOrBlank() || (rec.originalSize > 0L && local.originalSize <= 0L))
+            ) {
+                contentHashUpdates.add(
+                    FileCacheDao.ContentHashUpdate(
+                        chatId = rec.chatId,
+                        messageId = rec.messageId,
+                        contentSha256 = rec.sha256,
+                        originalSize = rec.originalSize,
+                    ),
+                )
+            }
+        }
+        if (contentHashUpdates.isNotEmpty()) {
+            runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
+        }
         _cloudMetaVersion.value += 1
     }
 
@@ -1150,13 +1248,13 @@ class CloudSyncManager @Inject constructor(
 
     private suspend fun buildLocalVaultIndexSnapshot(): CloudSyncCodec.CloudVaultIndexSnapshot {
         val entries = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
+        val contentHashes = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
         val allFiles = fileCacheDao.getAll()
-        val privateKeys = allFiles
-            .filter { isPrivateOrEncryptedForSync(it) }
-            .mapTo(HashSet()) { it.chatId to it.messageId }
-        allFiles.filter { isPrivateOrEncryptedForSync(it) }.forEach { f ->
+        val privateFiles = allFiles.filter { isPrivateOrEncryptedForSync(it) }
+        val privateKeys = privateFiles.mapTo(HashSet()) { it.chatId to it.messageId }
+        privateFiles.forEach { f ->
+            val key = f.chatId to f.messageId
             if (f.ocrText != null || f.aiTags != null) {
-                val key = f.chatId to f.messageId
                 entries[key] = localVaultAiTimestamps[key]
                     ?: CloudSyncCodec.CloudAiIndexRecord(
                         chatId = f.chatId,
@@ -1166,21 +1264,38 @@ class CloudSyncManager @Inject constructor(
                         updatedAtMs = maxOf(f.date, f.lastAccessed),
                     )
             }
+            val sha = f.contentSha256?.takeIf { it.isNotBlank() }
+            if (sha != null) {
+                contentHashes[key] = localVaultContentHashTimestamps[key]
+                    ?: CloudSyncCodec.CloudContentHashRecord(
+                        chatId = f.chatId,
+                        messageId = f.messageId,
+                        sha256 = sha,
+                        originalSize = f.originalSize,
+                        updatedAtMs = maxOf(f.date, f.lastAccessed),
+                    )
+            }
         }
         localVaultAiTimestamps.forEach { (key, rec) ->
             if (key in privateKeys || !localAiTimestamps.containsKey(key)) {
                 entries[key] = rec
             }
         }
+        localVaultContentHashTimestamps.forEach { (key, rec) ->
+            if (key in privateKeys || !localContentHashTimestamps.containsKey(key)) {
+                contentHashes[key] = rec
+            }
+        }
         return CloudSyncCodec.CloudVaultIndexSnapshot(
             version = 1,
             updatedAtMs = System.currentTimeMillis(),
             entries = entries.values.toList(),
+            contentHashes = contentHashes.values.toList(),
         )
     }
 
     private suspend fun applyMergedVaultIndex(merged: CloudSyncCodec.CloudVaultIndexSnapshot) {
-        if (merged.entries.isEmpty()) return
+        if (merged.entries.isEmpty() && merged.contentHashes.isEmpty()) return
         val existingByKey = fileCacheDao.getAll().associateBy { it.chatId to it.messageId }
         merged.entries.forEach { ai ->
             localVaultAiTimestamps[ai.chatId to ai.messageId] = ai
@@ -1188,6 +1303,28 @@ class CloudSyncManager @Inject constructor(
             if (local != null && (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags)) {
                 runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
             }
+        }
+        val hashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
+        merged.contentHashes.forEach { rec ->
+            localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
+            val local = existingByKey[rec.chatId to rec.messageId]
+            if (local != null &&
+                (local.contentSha256.isNullOrBlank() ||
+                    local.contentSha256.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) ||
+                    (rec.originalSize > 0L && local.originalSize <= 0L))
+            ) {
+                hashUpdates.add(
+                    FileCacheDao.ContentHashUpdate(
+                        chatId = rec.chatId,
+                        messageId = rec.messageId,
+                        contentSha256 = rec.sha256,
+                        originalSize = rec.originalSize,
+                    ),
+                )
+            }
+        }
+        if (hashUpdates.isNotEmpty()) {
+            runCatching { fileCacheDao.updateContentHashes(hashUpdates) }
         }
     }
 
@@ -1275,6 +1412,10 @@ class CloudSyncManager @Inject constructor(
         localAiTimestamps.clear()
         localVaultAiTimestamps.clear()
         localEncryptedThumbTimestamps.clear()
+        localContentHashTimestamps.clear()
+        localVaultContentHashTimestamps.clear()
+        lastSessionSyncMs = 0L
+        lastSessionVaultSynced = false
         runCatching { virtualPathOverlayFile.delete() }
     }
 
@@ -1358,6 +1499,9 @@ class CloudSyncManager @Inject constructor(
             file.isLocked || file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName)
 
         internal fun filterPublicAiFiles(files: List<FileCacheEntity>): List<FileCacheEntity> =
+            files.filterNot(::isPrivateOrEncryptedForSync)
+
+        internal fun filterPublicContentHashFiles(files: List<FileCacheEntity>): List<FileCacheEntity> =
             files.filterNot(::isPrivateOrEncryptedForSync)
 
         internal fun filterRenamedFilesForSync(files: List<FileCacheEntity>): List<FileCacheEntity> =

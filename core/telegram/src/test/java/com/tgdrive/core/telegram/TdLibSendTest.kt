@@ -200,4 +200,53 @@ class TdLibSendTest {
         assertThat(domain).isNotNull()
         assertThat(domain!!.virtualPathFromCaption).isEqualTo("Work/2026/Taxes")
     }
+
+    @Test
+    fun `TelegramPathTag formatMetadataCaption separates plaintext vs encrypted blinded metadata`() {
+        val sha = "a".repeat(64)
+        val plainCaption = TelegramPathTag.formatMetadataCaption(
+            virtualPath = "/Photos/Trips/",
+            plaintextSha256 = sha,
+            isEncrypted = false,
+        )
+        assertThat(plainCaption).isEqualTo("tgdrive:path=Photos/Trips\ntgdrive:sha=$sha")
+        assertThat(TelegramPathTag.parseVirtualPath(plainCaption)).isEqualTo("Photos/Trips")
+        assertThat(TelegramPathTag.parseContentHash(plainCaption)).isEqualTo(sha)
+        assertThat(TelegramPathTag.parseBlindedPathHash(plainCaption)).isEmpty()
+
+        val encCaption = TelegramPathTag.formatMetadataCaption(
+            virtualPath = "Photos/Secret",
+            plaintextSha256 = sha,
+            isEncrypted = true,
+            blindedPathTag = "00112233445566778899aabbccddeeff",
+            blindedShaTag = "ffeeddccbbaa99887766554433221100",
+        )
+        assertThat(encCaption).doesNotContain("Photos/Secret")
+        assertThat(encCaption).doesNotContain(sha)
+        assertThat(TelegramPathTag.parseVirtualPath(encCaption)).isEmpty()
+        assertThat(TelegramPathTag.parseBlindedPathHash(encCaption)).isEqualTo("00112233445566778899aabbccddeeff")
+        assertThat(TelegramPathTag.parseContentHash(encCaption)).isEqualTo("hmac:ffeeddccbbaa99887766554433221100")
+
+        val tdEncMsg = TdApi.Message().apply {
+            id = 88L
+            chatId = 100L
+            date = 1_700_000_000
+            content = TdApi.MessageDocument().apply {
+                this.caption = TdApi.FormattedText(encCaption, emptyArray())
+                document = TdApi.Document().apply {
+                    fileName = "secret.pdf.tgenc"
+                    mimeType = "application/octet-stream"
+                    document = TdApi.File().apply {
+                        id = 12
+                        size = 128L
+                        remote = TdApi.RemoteFile().apply { id = "rem_88" }
+                    }
+                }
+            }
+        }
+        val parsed = tdEncMsg.toDomainFile()!!
+        assertThat(parsed.virtualPathFromCaption).isEmpty()
+        assertThat(parsed.blindedPathHashFromCaption).isEqualTo("00112233445566778899aabbccddeeff")
+        assertThat(parsed.contentHashFromCaption).isEqualTo("hmac:ffeeddccbbaa99887766554433221100")
+    }
 }

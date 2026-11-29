@@ -192,4 +192,43 @@ class CloudSyncCodecTest {
         assertThat(mergedVault.entries).hasSize(2)
         assertThat(mergedVault.entries.first { it.messageId == 1L }.ocrText).isEqualTo("PASSPORT 2026")
     }
+
+    @Test
+    fun `contentHashes round trip and merge by LWW in both meta and encrypted vault snapshots`() {
+        val m1 = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 100L,
+            contentHashes = listOf(
+                CloudSyncCodec.CloudContentHashRecord(10L, 1L, "aaa", 100L, updatedAtMs = 100L),
+            ),
+        )
+        val m2 = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 200L,
+            contentHashes = listOf(
+                CloudSyncCodec.CloudContentHashRecord(10L, 1L, "bbb", 120L, updatedAtMs = 200L),
+                CloudSyncCodec.CloudContentHashRecord(10L, 2L, "ccc", 200L, updatedAtMs = 200L),
+            ),
+        )
+        val decodedMeta = CloudSyncCodec.decodeMetaGzip(CloudSyncCodec.encodeMetaGzip(m2))!!
+        assertThat(decodedMeta.contentHashes).hasSize(2)
+        val mergedMeta = CloudSyncCodec.mergeMeta(m1, m2)
+        assertThat(mergedMeta.contentHashes).hasSize(2)
+        assertThat(mergedMeta.contentHashes.first { it.messageId == 1L }.sha256).isEqualTo("bbb")
+
+        val v1 = CloudSyncCodec.CloudVaultIndexSnapshot(
+            updatedAtMs = 100L,
+            contentHashes = listOf(
+                CloudSyncCodec.CloudContentHashRecord(20L, 5L, "v_old", 500L, updatedAtMs = 100L),
+            ),
+        )
+        val v2 = CloudSyncCodec.CloudVaultIndexSnapshot(
+            updatedAtMs = 300L,
+            contentHashes = listOf(
+                CloudSyncCodec.CloudContentHashRecord(20L, 5L, "v_new", 512L, updatedAtMs = 300L),
+            ),
+        )
+        val decodedVault = CloudSyncCodec.decodeVaultIndexGzip(CloudSyncCodec.encodeVaultIndexGzip(v2))!!
+        assertThat(decodedVault.contentHashes.single().sha256).isEqualTo("v_new")
+        val mergedVault = CloudSyncCodec.mergeVaultIndex(v1, v2)
+        assertThat(mergedVault.contentHashes.single().sha256).isEqualTo("v_new")
+    }
 }

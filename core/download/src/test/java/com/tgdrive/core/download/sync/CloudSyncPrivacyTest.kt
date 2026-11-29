@@ -61,6 +61,11 @@ class CloudSyncPrivacyTest {
         assertThat(CloudSyncManager.isPrivateOrEncryptedForSync(vaultFlagged)).isTrue()
         assertThat(CloudSyncManager.isPrivateOrEncryptedForSync(tgencNamed)).isTrue()
         assertThat(CloudSyncManager.isPrivateOrEncryptedForSync(hiddenLocked)).isTrue()
+
+        val hashFiltered = CloudSyncManager.filterPublicContentHashFiles(
+            listOf(publicPhoto, vaultFlagged, tgencNamed, hiddenLocked),
+        )
+        assertThat(hashFiltered.map { it.messageId }).containsExactly(1L)
     }
 
     @Test

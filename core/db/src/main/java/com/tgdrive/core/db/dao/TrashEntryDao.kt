@@ -22,6 +22,9 @@ interface TrashEntryDao {
     @Query("SELECT * FROM trash_entries WHERE chat_id = :chatId AND message_id = :messageId LIMIT 1")
     suspend fun getById(chatId: Long, messageId: Long): TrashEntryEntity?
 
+    @Query("SELECT message_id FROM trash_entries WHERE chat_id = :chatId")
+    suspend fun getMessageIdsForChat(chatId: Long): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: TrashEntryEntity)
 

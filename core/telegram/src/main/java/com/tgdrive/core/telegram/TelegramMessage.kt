@@ -19,11 +19,16 @@ data class TelegramMessage(
     val minithumbnailBytes: ByteArray? = null,
     val caption: String = "",
     val virtualPathFromCaption: String = "",
+    val contentHashFromCaption: String = "",
+    val blindedPathHashFromCaption: String = "",
 )
 
-/** Encodes/decodes normalized subfolder paths inside Telegram message captions as self-describing fallback metadata. */
+/** Encodes/decodes normalized subfolder paths and privacy-safe dedup tags inside Telegram captions. */
 object TelegramPathTag {
     const val PREFIX = "tgdrive:path="
+    const val SHA_PREFIX = "tgdrive:sha="
+    const val BLINDED_SHA_PREFIX = "tgdrive:hsha="
+    const val BLINDED_PATH_PREFIX = "tgdrive:hpath="
 
     fun normalize(raw: String?): String =
         raw.orEmpty()
@@ -39,12 +44,65 @@ object TelegramPathTag {
         return if (clean.isEmpty()) "" else "$PREFIX$clean"
     }
 
+    /**
+     * Builds caption metadata lines for an uploaded file. When [isEncrypted] is true,
+     * plaintext paths and plaintext SHA-256 digests are NEVER emitted; only optional
+     * zero-knowledge blinded HMAC tags ([blindedPathTag], [blindedShaTag]) are written.
+     */
+    fun formatMetadataCaption(
+        virtualPath: String = "",
+        plaintextSha256: String? = null,
+        isEncrypted: Boolean = false,
+        blindedPathTag: String? = null,
+        blindedShaTag: String? = null,
+    ): String {
+        val lines = ArrayList<String>(2)
+        if (!isEncrypted) {
+            val cleanPath = normalize(virtualPath)
+            if (cleanPath.isNotEmpty()) lines += "$PREFIX$cleanPath"
+            val cleanSha = plaintextSha256?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            if (cleanSha.length == 64) lines += "$SHA_PREFIX$cleanSha"
+        } else {
+            val hPath = blindedPathTag?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            if (hPath.isNotEmpty()) lines += "$BLINDED_PATH_PREFIX$hPath"
+            val hSha = blindedShaTag?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            if (hSha.isNotEmpty()) lines += "$BLINDED_SHA_PREFIX$hSha"
+        }
+        return lines.joinToString("\n")
+    }
+
     fun parseVirtualPath(caption: String?): String {
         if (caption.isNullOrBlank()) return ""
         for (line in caption.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.startsWith(PREFIX, ignoreCase = true)) {
                 return normalize(trimmed.substring(PREFIX.length))
+            }
+        }
+        return ""
+    }
+
+    fun parseContentHash(caption: String?): String {
+        if (caption.isNullOrBlank()) return ""
+        for (line in caption.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith(SHA_PREFIX, ignoreCase = true)) {
+                return trimmed.substring(SHA_PREFIX.length).trim().lowercase(java.util.Locale.US)
+            }
+            if (trimmed.startsWith(BLINDED_SHA_PREFIX, ignoreCase = true)) {
+                val tag = trimmed.substring(BLINDED_SHA_PREFIX.length).trim().lowercase(java.util.Locale.US)
+                if (tag.isNotEmpty()) return "hmac:$tag"
+            }
+        }
+        return ""
+    }
+
+    fun parseBlindedPathHash(caption: String?): String {
+        if (caption.isNullOrBlank()) return ""
+        for (line in caption.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith(BLINDED_PATH_PREFIX, ignoreCase = true)) {
+                return trimmed.substring(BLINDED_PATH_PREFIX.length).trim().lowercase(java.util.Locale.US)
             }
         }
         return ""
@@ -87,6 +145,8 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
                 minithumbnailBytes = doc.minithumbnail?.data,
                 caption = cap,
                 virtualPathFromCaption = TelegramPathTag.parseVirtualPath(cap),
+                contentHashFromCaption = TelegramPathTag.parseContentHash(cap),
+                blindedPathHashFromCaption = TelegramPathTag.parseBlindedPathHash(cap),
             )
         }
         is TdApi.MessagePhoto -> {
@@ -110,6 +170,8 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
                 minithumbnailBytes = c.photo.minithumbnail?.data,
                 caption = cap,
                 virtualPathFromCaption = TelegramPathTag.parseVirtualPath(cap),
+                contentHashFromCaption = TelegramPathTag.parseContentHash(cap),
+                blindedPathHashFromCaption = TelegramPathTag.parseBlindedPathHash(cap),
             )
         }
         is TdApi.MessageVideo -> {
@@ -132,6 +194,8 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
                 minithumbnailBytes = v.minithumbnail?.data,
                 caption = cap,
                 virtualPathFromCaption = TelegramPathTag.parseVirtualPath(cap),
+                contentHashFromCaption = TelegramPathTag.parseContentHash(cap),
+                blindedPathHashFromCaption = TelegramPathTag.parseBlindedPathHash(cap),
             )
         }
         is TdApi.MessageAudio -> {
@@ -153,6 +217,8 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
                 isDocument = false,
                 caption = cap,
                 virtualPathFromCaption = TelegramPathTag.parseVirtualPath(cap),
+                contentHashFromCaption = TelegramPathTag.parseContentHash(cap),
+                blindedPathHashFromCaption = TelegramPathTag.parseBlindedPathHash(cap),
             )
         }
         is TdApi.MessageAnimation -> {
@@ -175,6 +241,8 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
                 minithumbnailBytes = anim.minithumbnail?.data,
                 caption = cap,
                 virtualPathFromCaption = TelegramPathTag.parseVirtualPath(cap),
+                contentHashFromCaption = TelegramPathTag.parseContentHash(cap),
+                blindedPathHashFromCaption = TelegramPathTag.parseBlindedPathHash(cap),
             )
         }
         else -> null

@@ -121,6 +121,14 @@ object CloudSyncCodec {
         val updatedAtMs: Long,
     )
 
+    data class CloudContentHashRecord(
+        val chatId: Long,
+        val messageId: Long,
+        val sha256: String,
+        val originalSize: Long = 0L,
+        val updatedAtMs: Long,
+    )
+
     data class CloudMetaSnapshot(
         val version: Int = 1,
         val updatedAtMs: Long = 0L,
@@ -136,6 +144,7 @@ object CloudSyncCodec {
         val albums: List<CloudAlbumRecord> = emptyList(),
         val albumItems: List<CloudAlbumItemRecord> = emptyList(),
         val encryptedThumbs: List<CloudEncryptedThumbRecord> = emptyList(),
+        val contentHashes: List<CloudContentHashRecord> = emptyList(),
     )
 
     data class CloudZipEntryRecord(
@@ -160,6 +169,7 @@ object CloudSyncCodec {
         val version: Int = 1,
         val updatedAtMs: Long = 0L,
         val entries: List<CloudAiIndexRecord> = emptyList(),
+        val contentHashes: List<CloudContentHashRecord> = emptyList(),
     )
 
     fun encodeMetaGzip(snapshot: CloudMetaSnapshot): ByteArray =
@@ -288,6 +298,7 @@ object CloudSyncCodec {
                 updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
             )
         }
+        val contentHashes = parseContentHashesArray(root.optArray("contentHashes"))
         CloudMetaSnapshot(
             version = root.longVal("version")?.toInt() ?: 1,
             updatedAtMs = root.longVal("updatedAtMs") ?: 0L,
@@ -303,8 +314,22 @@ object CloudSyncCodec {
             albums = albums,
             albumItems = albumItems,
             encryptedThumbs = encryptedThumbs,
+            contentHashes = contentHashes,
         )
     }.getOrNull()
+
+    private fun parseContentHashesArray(raw: List<Any?>): List<CloudContentHashRecord> =
+        raw.mapNotNull { el ->
+            val o = el as? Map<*, *> ?: return@mapNotNull null
+            val sha = o.strVal("sha256")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            CloudContentHashRecord(
+                chatId = o.longVal("chatId") ?: return@mapNotNull null,
+                messageId = o.longVal("messageId") ?: return@mapNotNull null,
+                sha256 = sha,
+                originalSize = o.longVal("originalSize") ?: 0L,
+                updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
+            )
+        }
 
     fun encodeSearchIndexGzip(snapshot: CloudSearchIndexSnapshot): ByteArray =
         gzip(buildSearchJson(snapshot).toByteArray(Charsets.UTF_8))
@@ -363,10 +388,12 @@ object CloudSyncCodec {
                 updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
             )
         }
+        val contentHashes = parseContentHashesArray(root.optArray("contentHashes"))
         CloudVaultIndexSnapshot(
             version = root.longVal("version")?.toInt() ?: 1,
             updatedAtMs = root.longVal("updatedAtMs") ?: 0L,
             entries = entries,
+            contentHashes = contentHashes,
         )
     }.getOrNull()
 
@@ -380,10 +407,17 @@ object CloudSyncCodec {
             val cur = merged[key]
             if (cur == null || e.updatedAtMs >= cur.updatedAtMs) merged[key] = e
         }
+        val mergedHashes = LinkedHashMap<Pair<Long, Long>, CloudContentHashRecord>()
+        (local.contentHashes + remote.contentHashes).forEach { h ->
+            val key = h.chatId to h.messageId
+            val cur = mergedHashes[key]
+            if (cur == null || h.updatedAtMs >= cur.updatedAtMs) mergedHashes[key] = h
+        }
         return CloudVaultIndexSnapshot(
             version = 1,
             updatedAtMs = maxOf(local.updatedAtMs, remote.updatedAtMs, System.currentTimeMillis()),
             entries = merged.values.toList(),
+            contentHashes = mergedHashes.values.toList(),
         )
     }
 
@@ -478,6 +512,15 @@ object CloudSyncCodec {
             }
         }
 
+        val contentHashMap = LinkedHashMap<Pair<Long, Long>, CloudContentHashRecord>()
+        (local.contentHashes + remote.contentHashes).forEach { r ->
+            val key = r.chatId to r.messageId
+            val cur = contentHashMap[key]
+            if (cur == null || r.updatedAtMs >= cur.updatedAtMs) {
+                contentHashMap[key] = r
+            }
+        }
+
         return CloudMetaSnapshot(
             version = 1,
             updatedAtMs = maxOf(local.updatedAtMs, remote.updatedAtMs, System.currentTimeMillis()),
@@ -493,6 +536,7 @@ object CloudSyncCodec {
             albums = albumMap.values.toList(),
             albumItems = albumItemMap.values.toList(),
             encryptedThumbs = encThumbMap.values.toList(),
+            contentHashes = contentHashMap.values.toList(),
         )
     }
 
@@ -643,6 +687,12 @@ object CloudSyncCodec {
                 .append(",\"thumbRemoteId\":").append(jsonStr(r.thumbRemoteId))
                 .append(",\"updatedAtMs\":").append(r.updatedAtMs).append("}")
         }
+        append("],\n")
+        append("  \"contentHashes\": [")
+        s.contentHashes.forEachIndexed { i, r ->
+            if (i > 0) append(",")
+            appendContentHashRecord(r)
+        }
         append("]\n}\n")
     }
 
@@ -680,7 +730,21 @@ object CloudSyncCodec {
             if (i > 0) append(",")
             appendAiIndexRecord(e)
         }
+        append("],\n")
+        append("  \"contentHashes\": [")
+        s.contentHashes.forEachIndexed { i, h ->
+            if (i > 0) append(",")
+            appendContentHashRecord(h)
+        }
         append("]\n}\n")
+    }
+
+    private fun StringBuilder.appendContentHashRecord(h: CloudContentHashRecord) {
+        append("{\"chatId\":").append(h.chatId)
+            .append(",\"messageId\":").append(h.messageId)
+            .append(",\"sha256\":").append(jsonStr(h.sha256))
+            .append(",\"originalSize\":").append(h.originalSize)
+            .append(",\"updatedAtMs\":").append(h.updatedAtMs).append("}")
     }
 
     private fun StringBuilder.appendAiIndexRecord(a: CloudAiIndexRecord) {

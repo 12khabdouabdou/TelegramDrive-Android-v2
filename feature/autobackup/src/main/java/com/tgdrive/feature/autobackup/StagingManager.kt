@@ -14,6 +14,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.FileOutputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
@@ -38,6 +40,7 @@ class StagingManager @Inject constructor(
             val effectiveSize: Long,
             val wasCompressed: Boolean = false,
             val wasEncrypted: Boolean = false,
+            val plaintextSha256: String? = null,
         ) : StageOutcome()
 
         data class Failed(
@@ -62,17 +65,29 @@ class StagingManager @Inject constructor(
         }
     }
 
+    private fun sanitizeStagingFileName(displayName: String): String =
+        displayName.substringAfterLast('/').substringAfterLast('\\')
+            .replace('\u0000', '_')
+            .trim()
+            .ifBlank { "file_${System.currentTimeMillis()}" }
+
+    private fun allocateTaskDir(): File =
+        File(stagingDir, "${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}")
+            .apply { mkdirs() }
+
     /**
-     * Copy a SAF document to a unique staging file. Returns the absolute
-     * path, or null on failure (e.g. URI no longer accessible).
+     * Copy a SAF document to a clean filename inside a unique staging subdirectory.
+     * Returns the absolute path, or null on failure (e.g. URI no longer accessible).
      */
     fun stage(uriStr: String, displayName: String): String? {
         val uri = try { Uri.parse(uriStr) } catch (_: Throwable) { return null }
-        val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
-        val target = File(stagingDir, "${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}_$safeName")
+        val cleanName = sanitizeStagingFileName(displayName)
+        val taskDir = allocateTaskDir()
+        val target = File(taskDir, cleanName)
         return try {
             val input = ctx.contentResolver.openInputStream(uri) ?: run {
                 Log.w("StagingManager: openInputStream returned null for '$displayName'")
+                runCatching { taskDir.deleteRecursively() }
                 return null
             }
             input.use { src ->
@@ -80,10 +95,11 @@ class StagingManager @Inject constructor(
             }
             target.absolutePath
         } catch (e: CancellationException) {
+            runCatching { taskDir.deleteRecursively() }
             throw e
         } catch (t: Throwable) {
             Log.w("StagingManager: stage failed for '$displayName'", t)
-            runCatching { target.delete() }
+            runCatching { taskDir.deleteRecursively() }
             null
         }
     }
@@ -96,20 +112,20 @@ class StagingManager @Inject constructor(
         quality: BackupQuality,
         encrypt: Boolean,
     ): StageOutcome {
+        val cleanName = sanitizeStagingFileName(displayName)
         val willCompress = quality == BackupQuality.STORAGE_SAVER &&
-            shouldTryStorageSaver(displayName, mimeType, expectedSize)
+            shouldTryStorageSaver(cleanName, mimeType, expectedSize)
 
         if (encrypt && !willCompress) {
             val neededBytes = expectedSize + (expectedSize / 50L) + 65_536L
             if (!hasEnoughDiskSpace(neededBytes)) {
                 return StageOutcome.Failed("Not enough free cache storage to stage file", retryable = false)
             }
-            val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
-            val encFile = File(
-                stagingDir,
-                "${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}_$safeName.tgenc",
-            )
+            val encName = if (BackupCrypto.isEncryptedFileName(cleanName)) cleanName else "$cleanName${BackupCrypto.ENCRYPTED_EXT}"
+            val taskDir = allocateTaskDir()
+            val encFile = File(taskDir, encName)
             val uri = try { Uri.parse(uriStr) } catch (_: Throwable) {
+                runCatching { taskDir.deleteRecursively() }
                 return StageOutcome.Failed("Could not read file from device storage", retryable = true)
             }
             val input = try {
@@ -117,28 +133,33 @@ class StagingManager @Inject constructor(
             } catch (t: Throwable) {
                 Log.w("StagingManager: openInputStream failed for '$displayName'", t)
                 null
-            } ?: return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+            } ?: run {
+                runCatching { taskDir.deleteRecursively() }
+                return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+            }
             return try {
-                input.use { src ->
+                val md = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(input, md).use { digestIn ->
                     backupCrypto.encryptInputStreamWithBackupSettings(
-                        input = src,
+                        input = digestIn,
                         outputFile = encFile,
                         totalBytes = expectedSize,
                     )
                 }
                 StageOutcome.Ready(
                     path = encFile.absolutePath,
-                    effectiveName = "$displayName.tgenc",
+                    effectiveName = encName,
                     effectiveMime = "application/octet-stream",
                     effectiveSize = encFile.length(),
                     wasCompressed = false,
                     wasEncrypted = true,
+                    plaintextSha256 = toHex(md.digest()),
                 )
             } catch (e: CancellationException) {
-                runCatching { encFile.delete() }
+                runCatching { taskDir.deleteRecursively() }
                 throw e
             } catch (t: Throwable) {
-                runCatching { encFile.delete() }
+                runCatching { taskDir.deleteRecursively() }
                 StageOutcome.Failed("Encryption failed: ${t.message ?: t.javaClass.simpleName}", retryable = false)
             }
         }
@@ -148,20 +169,55 @@ class StagingManager @Inject constructor(
             return StageOutcome.Failed("Not enough free cache storage to stage file", retryable = false)
         }
 
-        val stagedPath = stage(uriStr, displayName)
-            ?: return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+        val uri = try { Uri.parse(uriStr) } catch (_: Throwable) {
+            return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+        }
+        val taskDir = allocateTaskDir()
+        var currentFile = File(taskDir, cleanName)
+        val input = try {
+            ctx.contentResolver.openInputStream(uri)
+        } catch (t: Throwable) {
+            Log.w("StagingManager: openInputStream failed for '$displayName'", t)
+            null
+        } ?: run {
+            runCatching { taskDir.deleteRecursively() }
+            return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+        }
+        val plaintextSha = try {
+            val md = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(input, md).use { src ->
+                FileOutputStream(currentFile).use { dst ->
+                    src.copyTo(dst, bufferSize = STAGE_COPY_BUFFER_BYTES)
+                }
+            }
+            toHex(md.digest())
+        } catch (e: CancellationException) {
+            runCatching { taskDir.deleteRecursively() }
+            throw e
+        } catch (t: Throwable) {
+            Log.w("StagingManager: stage copy failed for '$displayName'", t)
+            runCatching { taskDir.deleteRecursively() }
+            return StageOutcome.Failed("Could not read file from device storage", retryable = true)
+        }
 
-        var currentFile = File(stagedPath)
-        var effectiveName = displayName
+        var effectiveName = cleanName
         var effectiveMime = mimeType.ifBlank { "application/octet-stream" }
         var wasCompressed = false
 
-        if (quality == BackupQuality.STORAGE_SAVER && shouldTryStorageSaver(displayName, mimeType, currentFile.length())) {
+        if (quality == BackupQuality.STORAGE_SAVER && shouldTryStorageSaver(cleanName, mimeType, currentFile.length())) {
             val compressed = runCatching { compressImageFile(currentFile) }.getOrNull()
             if (compressed != null && compressed.length() in 1L until currentFile.length()) {
                 currentFile.delete()
-                currentFile = compressed
-                effectiveName = "${displayName.substringBeforeLast('.')}.jpg"
+                effectiveName = "${cleanName.substringBeforeLast('.')}.jpg"
+                val finalCompressed = File(taskDir, effectiveName)
+                if (finalCompressed.exists()) finalCompressed.delete()
+                if (compressed.renameTo(finalCompressed)) {
+                    currentFile = finalCompressed
+                } else {
+                    compressed.copyTo(finalCompressed, overwrite = true)
+                    compressed.delete()
+                    currentFile = finalCompressed
+                }
                 effectiveMime = "image/jpeg"
                 wasCompressed = true
             } else {
@@ -170,24 +226,25 @@ class StagingManager @Inject constructor(
         }
 
         if (encrypt) {
-            val encFile = File(stagingDir, "${currentFile.name}.tgenc")
+            val encName = if (BackupCrypto.isEncryptedFileName(effectiveName)) effectiveName else "$effectiveName${BackupCrypto.ENCRYPTED_EXT}"
+            val encFile = File(taskDir, encName)
             return try {
                 backupCrypto.encryptFileWithBackupSettings(currentFile, encFile)
                 currentFile.delete()
                 StageOutcome.Ready(
                     path = encFile.absolutePath,
-                    effectiveName = "$effectiveName.tgenc",
+                    effectiveName = encName,
                     effectiveMime = "application/octet-stream",
                     effectiveSize = encFile.length(),
                     wasCompressed = wasCompressed,
                     wasEncrypted = true,
+                    plaintextSha256 = plaintextSha,
                 )
             } catch (e: CancellationException) {
-                runCatching { encFile.delete() }
+                runCatching { taskDir.deleteRecursively() }
                 throw e
             } catch (t: Throwable) {
-                runCatching { currentFile.delete() }
-                runCatching { encFile.delete() }
+                runCatching { taskDir.deleteRecursively() }
                 StageOutcome.Failed("Encryption failed: ${t.message ?: t.javaClass.simpleName}", retryable = false)
             }
         }
@@ -199,6 +256,7 @@ class StagingManager @Inject constructor(
             effectiveSize = currentFile.length(),
             wasCompressed = wasCompressed,
             wasEncrypted = false,
+            plaintextSha256 = plaintextSha,
         )
     }
 
@@ -228,14 +286,22 @@ class StagingManager @Inject constructor(
         return if (fallbackLastModified > 0L) fallbackLastModified else System.currentTimeMillis()
     }
 
-    /** Delete a staging file. Safe to call with null or non-existent path. */
+    /** Delete a staging file (and its per-file staging parent directory if inside [stagingDir]). */
     fun release(path: String?) {
         if (path == null) return
-        runCatching { File(path).delete() }
+        runCatching {
+            val f = File(path)
+            val parent = f.parentFile
+            if (parent != null && parent.parentFile == stagingDir) {
+                parent.deleteRecursively()
+            } else {
+                f.delete()
+            }
+        }
     }
 
     /**
-     * Delete all staging files older than [maxAgeMs]. Called at the start
+     * Delete all staging files/subdirs older than [maxAgeMs]. Called at the start
      * of every backup run to clean up files left behind by crashed runs.
      */
     fun purgeStale(maxAgeMs: Long = 60L * 60 * 1000) {
@@ -243,21 +309,21 @@ class StagingManager @Inject constructor(
         val cutoff = System.currentTimeMillis() - maxAgeMs
         var purged = 0
         stagingDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.lastModified() < cutoff) {
-                if (f.delete()) purged++
+            if (f.lastModified() < cutoff) {
+                if (f.deleteRecursively()) purged++
             }
         }
-        if (purged > 0) Log.i("StagingManager: purged $purged stale staging file(s)")
+        if (purged > 0) Log.i("StagingManager: purged $purged stale staging entry(s)")
     }
 
-    /** Delete every staging file. Called when the user disables AutoBackup. */
+    /** Delete every staging file/subdir. Called when the user disables AutoBackup. */
     fun purgeAll() {
         if (!stagingDir.exists()) return
         var purged = 0
         stagingDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.delete()) purged++
+            if (f.deleteRecursively()) purged++
         }
-        if (purged > 0) Log.i("StagingManager: purged all ($purged) staging file(s)")
+        if (purged > 0) Log.i("StagingManager: purged all ($purged) staging entry(s)")
     }
 
     private fun shouldTryStorageSaver(name: String, mime: String, sizeBytes: Long): Boolean {
@@ -326,11 +392,22 @@ class StagingManager @Inject constructor(
         }
     }
 
+    private fun toHex(bytes: ByteArray): String {
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val i = b.toInt() and 0xFF
+            sb.append(HEX[(i ushr 4) and 0x0F])
+            sb.append(HEX[i and 0x0F])
+        }
+        return sb.toString()
+    }
+
     private companion object {
         const val STAGE_COPY_BUFFER_BYTES = 256 * 1024
         const val FREE_SPACE_SAFETY_BUFFER_BYTES = 50L * 1024 * 1024
         const val STORAGE_SAVER_MIN_BYTES = 350_000L
         const val STORAGE_SAVER_MAX_DIM = 3840
         const val STORAGE_SAVER_JPEG_QUALITY = 85
+        val HEX = "0123456789abcdef".toCharArray()
     }
 }

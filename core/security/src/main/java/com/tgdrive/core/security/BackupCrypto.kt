@@ -18,12 +18,14 @@ import java.security.SecureRandom
 import java.util.concurrent.CancellationException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.Locale
 
 enum class EncryptedFileFormat {
     VAULT_TGE1,
@@ -52,6 +54,8 @@ class BackupCrypto @Inject constructor(
 ) {
     private var cachedThumbPassSha: ByteArray? = null
     private var cachedThumbKey: ByteArray? = null
+    private var cachedDedupPassSha: ByteArray? = null
+    private var cachedDedupKey: ByteArray? = null
 
     fun getVaultPassphrase(): String? =
         keystoreHelper.getString(KEY_BACKUP_PASSPHRASE_V1)?.takeIf { it.isNotBlank() }
@@ -81,6 +85,10 @@ class BackupCrypto @Inject constructor(
         cachedThumbKey = null
         cachedThumbPassSha?.fill(0)
         cachedThumbPassSha = null
+        cachedDedupKey?.fill(0)
+        cachedDedupKey = null
+        cachedDedupPassSha?.fill(0)
+        cachedDedupPassSha = null
     }
 
     /**
@@ -89,7 +97,49 @@ class BackupCrypto @Inject constructor(
      * portable across devices and reinstalls. Returns `null` when no passphrase is saved.
      */
     @Synchronized
-    fun deriveThumbnailKey(): ByteArray? {
+    fun deriveThumbnailKey(): ByteArray? =
+        deriveCachedDomainKeyLocked(
+            salt = THUMB_DOMAIN_SALT,
+            getCachedSha = { cachedThumbPassSha },
+            getCachedKey = { cachedThumbKey },
+            setCached = { sha, key ->
+                cachedThumbPassSha?.fill(0)
+                cachedThumbKey?.fill(0)
+                cachedThumbPassSha = sha
+                cachedThumbKey = key
+            },
+        )
+
+    @Synchronized
+    fun deriveDedupKey(customPassphrase: String? = null): ByteArray? {
+        val explicit = customPassphrase?.trim()?.takeIf { it.isNotEmpty() }
+        if (explicit != null) {
+            val passChars = explicit.toCharArray()
+            return try {
+                deriveKeyFromPassphrase(passChars, DEDUP_DOMAIN_SALT, PBKDF2_ITERATIONS)
+            } finally {
+                passChars.fill('\u0000')
+            }
+        }
+        return deriveCachedDomainKeyLocked(
+            salt = DEDUP_DOMAIN_SALT,
+            getCachedSha = { cachedDedupPassSha },
+            getCachedKey = { cachedDedupKey },
+            setCached = { sha, key ->
+                cachedDedupPassSha?.fill(0)
+                cachedDedupKey?.fill(0)
+                cachedDedupPassSha = sha
+                cachedDedupKey = key
+            },
+        )
+    }
+
+    private fun deriveCachedDomainKeyLocked(
+        salt: ByteArray,
+        getCachedSha: () -> ByteArray?,
+        getCachedKey: () -> ByteArray?,
+        setCached: (ByteArray, ByteArray) -> Unit,
+    ): ByteArray? {
         val pass = getVaultPassphrase() ?: run {
             clearThumbKeyCacheLocked()
             return null
@@ -100,22 +150,70 @@ class BackupCrypto @Inject constructor(
         } finally {
             passBytes.fill(0)
         }
-        val existingKey = cachedThumbKey
-        val existingSha = cachedThumbPassSha
+        val existingKey = getCachedKey()
+        val existingSha = getCachedSha()
         if (existingKey != null && existingSha != null && existingSha.contentEquals(passSha)) {
             passSha.fill(0)
             return existingKey.copyOf()
         }
         val passChars = pass.toCharArray()
         val derived = try {
-            deriveKeyFromPassphrase(passChars, THUMB_DOMAIN_SALT, PBKDF2_ITERATIONS)
+            deriveKeyFromPassphrase(passChars, salt, PBKDF2_ITERATIONS)
         } finally {
             passChars.fill('\u0000')
         }
-        clearThumbKeyCacheLocked()
-        cachedThumbPassSha = passSha
-        cachedThumbKey = derived
+        setCached(passSha, derived)
         return derived.copyOf()
+    }
+
+    /**
+     * Computes a zero-knowledge 128-bit blinded HMAC tag (32 lowercase hex chars) over a
+     * plaintext SHA-256 digest using the domain-separated dedup key. Safe to store on Telegram
+     * because it reveals nothing about the plaintext without the PassVault passphrase.
+     */
+    fun computeBlindedContentTag(
+        plaintextSha256: String,
+        customPassphrase: String? = null,
+    ): String? {
+        val normalized = plaintextSha256.trim().lowercase(Locale.US)
+        if (normalized.isEmpty()) return null
+        val key = deriveDedupKey(customPassphrase) ?: return null
+        return try {
+            hmacTagHex16(key, "sha:$normalized")
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    /**
+     * Computes a zero-knowledge 128-bit blinded HMAC tag (32 lowercase hex chars) over a
+     * normalized virtual folder path for encrypted uploads.
+     */
+    fun computeBlindedPathTag(
+        normalizedVirtualPath: String,
+        customPassphrase: String? = null,
+    ): String? {
+        val clean = normalizedVirtualPath.trim().trim('/').lowercase(Locale.US)
+        if (clean.isEmpty()) return null
+        val key = deriveDedupKey(customPassphrase) ?: return null
+        return try {
+            hmacTagHex16(key, "path:$clean")
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    private fun hmacTagHex16(keyBytes: ByteArray, message: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
+        val digest = mac.doFinal(message.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(32)
+        for (i in 0 until 16) {
+            val b = digest[i].toInt() and 0xFF
+            sb.append(HEX_CHARS[(b ushr 4) and 0x0F])
+            sb.append(HEX_CHARS[b and 0x0F])
+        }
+        return sb.toString()
     }
 
     /** Short verification fingerprint (e.g. `A1B2-C3D4`) derived deterministically from the PassVault passphrase. */
@@ -431,8 +529,11 @@ class BackupCrypto @Inject constructor(
 
     companion object {
         const val ENCRYPTED_EXT = ".tgenc"
+        const val BLINDED_HASH_PREFIX = "hmac:"
         private const val KEY_BACKUP_PASSPHRASE_V1 = "tgdrive_backup_custom_passphrase_v1"
         private val THUMB_DOMAIN_SALT = "tgdrive-thumb-v1".toByteArray(Charsets.UTF_8)
+        private val DEDUP_DOMAIN_SALT = "tgdrive-dedup-v1".toByteArray(Charsets.UTF_8)
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
         private val VERIFIER_PAYLOAD = "TGDRIVE_PASSVAULT_VERIFIER_V1".toByteArray(Charsets.UTF_8)
         private const val KEY_BYTES = 32
         private const val IV_BYTES = 12
@@ -445,6 +546,9 @@ class BackupCrypto @Inject constructor(
         private val MAGIC_V2 = byteArrayOf('T'.code.toByte(), 'G'.code.toByte(), 'E'.code.toByte(), '2'.code.toByte())
         private const val FLAG_DATA: Byte = 0
         private const val FLAG_EOF: Byte = 1
+
+        fun formatBlindedContentHash(tag: String): String =
+            "$BLINDED_HASH_PREFIX${tag.trim().lowercase(Locale.US)}"
 
         fun isEncryptedFileName(fileName: String): Boolean =
             fileName.endsWith(ENCRYPTED_EXT, ignoreCase = true)

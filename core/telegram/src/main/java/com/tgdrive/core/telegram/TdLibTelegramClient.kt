@@ -908,6 +908,47 @@ class TdLibTelegramClient(
 
         pruneStaleUploadThumbs()
         val meta = pendingUploadMeta.remove(localPath)
+        val cleanFileName = fileName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace('\u0000', '_')
+            .trim()
+            .ifBlank { src.name }
+        var uploadAliasDir: File? = null
+        val tdlibUploadPath = if (src.name != cleanFileName) {
+            val baseCache = appContext.cacheDir?.takeIf { it.path.isNotBlank() } ?: src.parentFile
+            val createdAlias = baseCache?.let { parent ->
+                runCatching {
+                    val dir = File(
+                        File(parent, "tdlib_upload_names"),
+                        java.util.UUID.randomUUID().toString().take(12),
+                    )
+                    if (dir.mkdirs() || dir.isDirectory) {
+                        val alias = File(dir, cleanFileName)
+                        val linked = runCatching {
+                            android.system.Os.link(src.absolutePath, alias.absolutePath)
+                            true
+                        }.getOrDefault(false)
+                        if (!linked) {
+                            src.copyTo(alias, overwrite = true)
+                        }
+                        if (alias.isFile) {
+                            uploadAliasDir = dir
+                            alias.absolutePath
+                        } else {
+                            dir.deleteRecursively()
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            }
+            createdAlias ?: localPath
+        } else {
+            localPath
+        }
+
         val prebuiltThumbFile = meta?.prebuiltThumbnailPath
             ?.let(::File)
             ?.takeIf { it.isFile && it.length() > 0L }
@@ -918,7 +959,7 @@ class TdLibTelegramClient(
             val h = if (bounds.outHeight > 0) bounds.outHeight.coerceIn(1, 320) else 320
             Triple(prebuiltThumbFile, w, h)
         } else {
-            buildUploadThumbnail(localPath, fileName, mimeType)
+            buildUploadThumbnail(localPath, cleanFileName, mimeType)
         }
         val uploadThumbFile = thumbTriple?.first
         val createdByClient = prebuiltThumbFile == null && uploadThumbFile != null
@@ -928,7 +969,7 @@ class TdLibTelegramClient(
         }
         val captionText = meta?.caption.orEmpty()
         val inputContent = TdApi.InputMessageDocument(
-            TdApi.InputDocument(TdApi.InputFileLocal(localPath), inputThumb, false),
+            TdApi.InputDocument(TdApi.InputFileLocal(tdlibUploadPath), inputThumb, false),
             TdApi.FormattedText(captionText, emptyArray()),
         )
 
@@ -1126,6 +1167,7 @@ class TdLibTelegramClient(
             if (createdByClient && !keepGeneratedThumb) {
                 runCatching { uploadThumbFile?.delete() }
             }
+            runCatching { uploadAliasDir?.deleteRecursively() }
         }
     }
 
@@ -1134,11 +1176,21 @@ class TdLibTelegramClient(
         val prev = lastUploadThumbPruneMs.get()
         if (now - prev < 30L * 60 * 1000L || !lastUploadThumbPruneMs.compareAndSet(prev, now)) return
         val dir = File(appContext.cacheDir, "upload_thumbs")
-        if (!dir.isDirectory) return
-        val cutoff = now - 60L * 60 * 1000L
-        dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.lastModified() < cutoff) {
-                runCatching { f.delete() }
+        if (dir.isDirectory) {
+            val cutoff = now - 60L * 60 * 1000L
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+        val aliasRoot = File(appContext.cacheDir, "tdlib_upload_names")
+        if (aliasRoot.isDirectory) {
+            val aliasCutoff = now - 6L * 60 * 60 * 1000L
+            aliasRoot.listFiles()?.forEach { f ->
+                if (f.lastModified() < aliasCutoff) {
+                    runCatching { f.deleteRecursively() }
+                }
             }
         }
     }

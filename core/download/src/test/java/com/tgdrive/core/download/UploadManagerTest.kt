@@ -9,6 +9,7 @@ import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.AppPreferencesData
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.PendingUploadDao
+import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.dao.ZipEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.PendingUploadEntity
@@ -104,9 +105,19 @@ class UploadManagerTest {
         val tracker = UploadTracker(ctx)
         val crypto = BackupCrypto(fakeKeystoreHelper())
         val zipEntryDao = mockk<ZipEntryDao>(relaxed = true)
+        val trashEntryDao = mockk<TrashEntryDao>(relaxed = true)
         val thumbCache = mockk<MediaThumbnailCache>(relaxed = true) {
             coEvery { generateFromLocalFile(any(), any(), any(), any(), any()) } returns null
         }
+        val detector = DuplicateDetector(
+            ctx = ctx,
+            telegramClient = telegramClient,
+            fileCacheDao = fileCacheDao,
+            trashEntryDao = trashEntryDao,
+            cloudSyncManager = cloudSyncManager,
+            backupCrypto = crypto,
+            dispatchers = testDispatchers(dispatcher),
+        )
         val manager = UploadManager(
             ctx = ctx,
             telegramClient = telegramClient,
@@ -117,6 +128,7 @@ class UploadManagerTest {
             uploadTracker = tracker,
             backupCrypto = crypto,
             cloudSyncManager = cloudSyncManager,
+            duplicateDetector = detector,
             appPreferences = appPreferences,
             networkMonitor = networkMonitor,
             dispatchers = testDispatchers(dispatcher),
@@ -627,7 +639,13 @@ class UploadManagerTest {
         assertThat(tracker.state.value.items.single().status).isEqualTo(UploadStatus.DONE)
         assertThat(uploadedLocalPath).isEqualTo(src.absolutePath)
         assertThat(src.exists()).isTrue()
-        coVerify { tg.registerUploadMetadata(src.absolutePath, caption = "tgdrive:path=Docs/2026", prebuiltThumbnailPath = null) }
+        coVerify {
+            tg.registerUploadMetadata(
+                src.absolutePath,
+                caption = match { it.contains("tgdrive:path=Docs/2026") && it.contains("tgdrive:sha=") },
+                prebuiltThumbnailPath = null,
+            )
+        }
         coVerify { cloudSync.noteVirtualPathChanged(33L, 808L, "Docs/2026", schedulePush = false) }
         coVerify(exactly = 1) { cloudSync.schedulePushMetadata() }
     }
@@ -650,7 +668,6 @@ class UploadManagerTest {
     fun `enqueueFiles bounds concurrent staged files while uploads are in flight`(@TempDir tmp: File) = runTest {
         val d = StandardTestDispatcher(testScheduler)
         val gate = CompletableDeferred<Unit>()
-        val payload = "sample-content".toByteArray()
         val stagingDir = File(tmp, "cache/upload_staging")
         val nextId = java.util.concurrent.atomic.AtomicLong(100L)
         var maxObservedStaged = 0
@@ -658,7 +675,7 @@ class UploadManagerTest {
         val tg = mockk<TelegramClient>(relaxed = true) {
             coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
             coEvery { uploadFile(any(), any(), any(), any(), any()) } coAnswers {
-                val count = stagingDir.listFiles()?.count { it.isFile } ?: 0
+                val count = stagingDir.walkTopDown().count { it.isFile }
                 if (count > maxObservedStaged) maxObservedStaged = count
                 gate.await()
                 val msgId = nextId.incrementAndGet()
@@ -673,21 +690,22 @@ class UploadManagerTest {
             dispatcher = d,
             telegramClient = tg,
             fileCacheDao = dao,
-            contentStreamBytes = { payload },
+            contentStreamBytes = { uri -> "sample-content-${uri.lastPathSegment}".toByteArray() },
         )
         runCurrent()
 
         val items = (1..10).map { idx ->
+            val name = "photo_$idx.bin"
             val uri = mockk<Uri>(relaxed = true) {
                 every { scheme } returns "content"
-                every { lastPathSegment } returns "photo_$idx.bin"
+                every { lastPathSegment } returns name
             }
-            UploadFileItem(uri, "photo_$idx.bin", "application/octet-stream", payload.size.toLong())
+            UploadFileItem(uri, name, "application/octet-stream", "sample-content-$name".length.toLong())
         }
         manager.enqueueFiles(chatId = 99L, files = items)
         runCurrent()
 
-        val activeStaged = stagingDir.listFiles()?.count { it.isFile } ?: 0
+        val activeStaged = stagingDir.walkTopDown().count { it.isFile }
         assertThat(activeStaged).isAtMost(5)
         assertThat(maxObservedStaged).isAtMost(5)
 
@@ -696,7 +714,7 @@ class UploadManagerTest {
 
         assertThat(tracker.state.value.items).hasSize(10)
         assertThat(tracker.state.value.items.all { it.status == UploadStatus.DONE }).isTrue()
-        assertThat(stagingDir.listFiles()?.count { it.isFile } ?: 0).isEqualTo(0)
+        assertThat(stagingDir.walkTopDown().count { it.isFile }).isEqualTo(0)
     }
 
     @Test
@@ -815,5 +833,95 @@ class UploadManagerTest {
         coVerify(exactly = 0) { tg.uploadFile(81L, any(), "vault.jpg.tgenc", any(), any()) }
         coVerify(exactly = 1) { tg.uploadFile(81L, any(), "photo.jpg", any(), any()) }
         coVerify(exactly = 1) { tg.uploadFile(81L, any(), "fresh.txt", any(), any()) }
+    }
+
+    @Test
+    fun `encrypted upload uses clean filename, blinded tags, records hash, and skips same content across subfolders`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val payload = "sensitive-contract-content".toByteArray()
+        val expectedSha = DuplicateDetector.toHex(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
+        val docA = File(tmp, "contract.pdf").apply { writeBytes(payload) }
+        val docB = File(tmp, "contract_copy.pdf").apply { writeBytes(payload) }
+
+        val uploadedPaths = mutableListOf<String>()
+        val upserted = mutableListOf<FileCacheEntity>()
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } answers {
+                uploadedPaths += secondArg<String>()
+                UploadResult(messageId = 901L, remoteId = "rem901")
+            }
+        }
+        val stored = mutableListOf<FileCacheEntity>()
+        val dao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { countForChat(88L) } answers { stored.size }
+            coEvery { forChat(88L) } answers { stored.toList() }
+            coEvery { upsertAll(any()) } answers {
+                val list = firstArg<List<FileCacheEntity>>()
+                stored.addAll(list)
+                upserted.addAll(list)
+            }
+        }
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val (manager, tracker) = createManager(tmp, d, tg, dao, cloudSyncManager = cloudSync)
+        runCurrent()
+
+        val encSpec = UploadEncryptionSpec(
+            enabled = true,
+            useSavedPassphrase = false,
+            customPassphrase = "vault-strong-password",
+        )
+        manager.enqueueFiles(
+            chatId = 88L,
+            files = listOf(UploadFileItem(fileUri(docA), "contract.pdf", "application/pdf", docA.length())),
+            options = NormalUploadOptions(
+                conflictStrategy = UploadConflictStrategy.SKIP,
+                encryption = encSpec,
+                virtualPath = "Work/Q1",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertThat(File(uploadedPaths.single()).name).isEqualTo("contract.pdf.tgenc")
+        coVerify {
+            tg.registerUploadMetadata(
+                any(),
+                caption = match {
+                    !it.contains("Work/Q1") &&
+                        !it.contains(expectedSha) &&
+                        it.contains("tgdrive:hpath=") &&
+                        it.contains("tgdrive:hsha=")
+                },
+                prebuiltThumbnailPath = null,
+            )
+        }
+        assertThat(upserted.single().contentSha256).isEqualTo(expectedSha)
+        assertThat(upserted.single().originalSize).isEqualTo(payload.size.toLong())
+        coVerify {
+            cloudSync.noteContentHashRecorded(
+                chatId = 88L,
+                messageId = 901L,
+                sha256 = expectedSha,
+                originalSize = payload.size.toLong(),
+                isPrivateOrEncrypted = true,
+                schedulePush = false,
+            )
+        }
+
+        // Uploading identical bytes with a different filename into a different subfolder must SKIP
+        manager.enqueueFiles(
+            chatId = 88L,
+            files = listOf(UploadFileItem(fileUri(docB), "contract_copy.pdf", "application/pdf", docB.length())),
+            options = NormalUploadOptions(
+                conflictStrategy = UploadConflictStrategy.SKIP,
+                encryption = encSpec,
+                virtualPath = "Archive/Old",
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { tg.uploadFile(88L, any(), any(), any(), any()) }
+        assertThat(tracker.state.value.items.last().status).isEqualTo(UploadStatus.DONE)
+        assertThat(tracker.state.value.items.last().statusDetail).contains("Skipped")
     }
 }

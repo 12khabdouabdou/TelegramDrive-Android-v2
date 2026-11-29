@@ -18,6 +18,7 @@ import androidx.room.Index
         Index(value = ["chat_id", "virtual_path"]),
         Index("bucket"),
         Index(value = ["is_locked", "is_encrypted_vault", "bucket", "date"]),
+        Index(value = ["chat_id", "content_sha256"]),
     ],
 )
 data class FileCacheEntity(
@@ -43,4 +44,6 @@ data class FileCacheEntity(
     @ColumnInfo(name = "exif_lng") val exifLng: Double? = null,
     @ColumnInfo(name = "bucket") val bucket: String = "",
     @ColumnInfo(name = "is_renamed", defaultValue = "0") val isRenamed: Boolean = false,
+    @ColumnInfo(name = "content_sha256") val contentSha256: String? = null,
+    @ColumnInfo(name = "original_size", defaultValue = "0") val originalSize: Long = 0L,
 )

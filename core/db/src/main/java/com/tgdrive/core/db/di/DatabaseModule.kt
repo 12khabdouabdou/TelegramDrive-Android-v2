@@ -379,6 +379,17 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN content_sha256 TEXT DEFAULT NULL")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN original_size INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_file_cache_chat_id_content_sha256 " +
+                    "ON file_cache(chat_id, content_sha256)",
+            )
+        }
+    }
+
     internal fun installColumnScopedFileCacheFtsTriggers(db: SupportSQLiteDatabase) {
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_BEFORE_UPDATE`")
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_AFTER_UPDATE`")
@@ -405,6 +416,7 @@ object DatabaseModule {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
     )
 
     internal val OPTIMIZATION_CALLBACK = object : RoomDatabase.Callback() {

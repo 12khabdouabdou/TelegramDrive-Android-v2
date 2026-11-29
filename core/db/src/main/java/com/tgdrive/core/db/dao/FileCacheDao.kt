@@ -46,6 +46,14 @@ interface FileCacheDao {
             virtual_path = CASE
                 WHEN virtual_path = '' AND :virtualPath != '' THEN :virtualPath
                 ELSE virtual_path
+            END,
+            content_sha256 = CASE
+                WHEN (content_sha256 IS NULL OR content_sha256 = '') AND :contentSha256 IS NOT NULL AND :contentSha256 != '' THEN :contentSha256
+                ELSE content_sha256
+            END,
+            original_size = CASE
+                WHEN original_size <= 0 AND :originalSize > 0 THEN :originalSize
+                ELSE original_size
             END
         WHERE message_id = :messageId AND chat_id = :chatId
     """)
@@ -59,6 +67,8 @@ interface FileCacheDao {
         date: Long,
         bucket: String,
         virtualPath: String = "",
+        contentSha256: String? = null,
+        originalSize: Long = 0L,
     )
 
     /**
@@ -94,6 +104,8 @@ interface FileCacheDao {
                     date = entry.date,
                     bucket = resolvedBucket,
                     virtualPath = entry.virtualPath,
+                    contentSha256 = entry.contentSha256,
+                    originalSize = entry.originalSize,
                 )
             }
         }
@@ -473,6 +485,38 @@ interface FileCacheDao {
 
     @Query("UPDATE file_cache SET exif_lat = :lat, exif_lng = :lng WHERE chat_id = :chatId AND message_id = :messageId")
     suspend fun updateExifLocation(chatId: Long, messageId: Long, lat: Double?, lng: Double?)
+
+    @Query("SELECT * FROM file_cache WHERE chat_id = :chatId AND content_sha256 IN (:hashes) LIMIT 1")
+    suspend fun findByChatAndContentHashes(chatId: Long, hashes: List<String>): FileCacheEntity?
+
+    @Query(
+        """
+        UPDATE file_cache
+        SET content_sha256 = :contentSha256,
+            original_size = CASE WHEN :originalSize > 0 THEN :originalSize ELSE original_size END
+        WHERE chat_id = :chatId AND message_id = :messageId
+        """,
+    )
+    suspend fun updateContentHash(
+        chatId: Long,
+        messageId: Long,
+        contentSha256: String,
+        originalSize: Long,
+    )
+
+    data class ContentHashUpdate(
+        val chatId: Long,
+        val messageId: Long,
+        val contentSha256: String,
+        val originalSize: Long,
+    )
+
+    @Transaction
+    suspend fun updateContentHashes(updates: List<ContentHashUpdate>) {
+        for (u in updates) {
+            updateContentHash(u.chatId, u.messageId, u.contentSha256, u.originalSize)
+        }
+    }
 
     @Query("SELECT * FROM file_cache WHERE is_locked = 0 ORDER BY date DESC")
     fun observeAllUnlocked(): Flow<List<FileCacheEntity>>

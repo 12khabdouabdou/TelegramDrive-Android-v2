@@ -293,6 +293,18 @@ class FolderViewModel
                     }
                 }
             }
+            viewModelScope.launch(dispatchers.io) {
+                uploadManager.batchSummaryEvents.collect { summary ->
+                    if (summary.chatId == currentChatId && summary.skippedCount > 0) {
+                        val msg = if (summary.uploadedCount > 0) {
+                            "Uploaded ${summary.uploadedCount} · Skipped ${summary.skippedCount} duplicate(s)"
+                        } else {
+                            "Skipped ${summary.skippedCount} already-uploaded file(s)"
+                        }
+                        showSnackbar(msg)
+                    }
+                }
+            }
             repeat(6) {
                 viewModelScope.launch(dispatchers.io) {
                     while (isActive) {
@@ -2561,6 +2573,13 @@ class FolderViewModel
                 } else {
                     tp
                 }
+            val cloudHash = cloudSyncManager.getCloudContentHash(chatId, id)
+            val isEnc = BackupCrypto.isEncryptedFileName(fileName) ||
+                contentHashFromCaption.startsWith(BackupCrypto.BLINDED_HASH_PREFIX)
+            val resolvedSha = cloudHash?.first?.takeIf { it.isNotBlank() }
+                ?: contentHashFromCaption.takeIf { it.isNotBlank() }
+            val resolvedOrigSize = cloudHash?.second?.takeIf { it > 0L }
+                ?: if (isEnc) 0L else fileSize
             return FileCacheEntity(
                 messageId = id,
                 chatId = chatId,
@@ -2571,6 +2590,9 @@ class FolderViewModel
                 remoteId = fileRemoteId,
                 date = date,
                 virtualPath = cloudSyncManager.getCloudVirtualPath(chatId, id) ?: virtualPathFromCaption,
+                isEncryptedVault = isEnc,
+                contentSha256 = resolvedSha,
+                originalSize = resolvedOrigSize,
             )
         }
 

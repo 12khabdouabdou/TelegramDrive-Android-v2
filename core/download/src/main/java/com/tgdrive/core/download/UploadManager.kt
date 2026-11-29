@@ -56,11 +56,14 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -84,10 +87,23 @@ class UploadManager @Inject constructor(
     private val uploadTracker: UploadTracker,
     private val backupCrypto: BackupCrypto,
     private val cloudSyncManager: CloudSyncManager,
+    private val duplicateDetector: DuplicateDetector,
     private val appPreferences: AppPreferences,
     private val networkMonitor: NetworkMonitor,
     private val dispatchers: DispatchersProvider,
 ) {
+    data class UploadBatchSummary(
+        val chatId: Long,
+        val uploadedCount: Int,
+        val skippedCount: Int,
+    )
+
+    private enum class SingleTaskOutcome {
+        UPLOADED,
+        SKIPPED,
+        OTHER,
+    }
+
     private sealed interface RetrySpec {
         data class SingleFile(
             val chatId: Long,
@@ -125,6 +141,9 @@ class UploadManager @Inject constructor(
 
     private val _completedChatEvents = MutableSharedFlow<Long>(extraBufferCapacity = 32)
     val completedChatEvents: SharedFlow<Long> = _completedChatEvents.asSharedFlow()
+
+    private val _batchSummaryEvents = MutableSharedFlow<UploadBatchSummary>(extraBufferCapacity = 32)
+    val batchSummaryEvents: SharedFlow<UploadBatchSummary> = _batchSummaryEvents.asSharedFlow()
 
     init {
         scope.launch {
@@ -206,9 +225,9 @@ class UploadManager @Inject constructor(
                     }
                     return@launch
                 }
-                val existingRows = loadExistingForChat(resolvedChatId)
+                val dupIndex = duplicateDetector.buildIndex(resolvedChatId)
                 val claimedNames = ConcurrentHashMap.newKeySet<String>()
-                existingRows.forEach { claimedNames.add(logicalFolderKey(it.virtualPath, it.fileName)) }
+                dupIndex.allRows.forEach { claimedNames.add(logicalFolderKey(it.virtualPath, it.fileName)) }
 
                 val results = supervisorScope {
                     val jobs = preparedIds.mapNotNull { (id, file) ->
@@ -230,7 +249,7 @@ class UploadManager @Inject constructor(
                         }
                         if (id in cancelledIds || id in pausedIds) return@mapNotNull null
                         val job = async {
-                            executeSingleFileTask(id, spec, claimedNames, existingRows)
+                            executeSingleFileTask(id, spec, claimedNames, dupIndex)
                         }
                         activeJobs[id] = job
                         job
@@ -240,13 +259,21 @@ class UploadManager @Inject constructor(
                             job.await()
                         } catch (e: CancellationException) {
                             currentCoroutineContext().ensureActive()
-                            false
+                            SingleTaskOutcome.OTHER
                         }
                     }
                 }
-                if (results.any { it }) {
+                val uploadedCount = results.count { it == SingleTaskOutcome.UPLOADED }
+                val skippedCount = results.count { it == SingleTaskOutcome.SKIPPED }
+                if (uploadedCount > 0 || skippedCount > 0) {
+                    _batchSummaryEvents.tryEmit(UploadBatchSummary(resolvedChatId, uploadedCount, skippedCount))
+                }
+                if (uploadedCount > 0) {
                     if (options.virtualPath.isNotBlank()) {
                         cloudSyncManager.schedulePushMetadata()
+                    }
+                    if (options.encryption.enabled) {
+                        cloudSyncManager.schedulePushVaultIndex()
                     }
                     _completedChatEvents.tryEmit(resolvedChatId)
                 }
@@ -270,9 +297,9 @@ class UploadManager @Inject constructor(
                 val scanned = scanFolderForNormalUpload(treeUri)
                 if (scanned.isEmpty()) return@launch
 
-                val existingRows = loadExistingForChat(resolvedChatId)
+                val dupIndex = duplicateDetector.buildIndex(resolvedChatId)
                 val claimedNames = ConcurrentHashMap.newKeySet<String>()
-                existingRows.forEach { claimedNames.add(logicalFolderKey(it.virtualPath, it.fileName)) }
+                dupIndex.allRows.forEach { claimedNames.add(logicalFolderKey(it.virtualPath, it.fileName)) }
 
                 val prepared = scanned.mapIndexed { idx, entry ->
                     val id = "ul_dir_${System.currentTimeMillis()}_${idx}_${UUID.randomUUID().toString().take(8)}"
@@ -325,7 +352,7 @@ class UploadManager @Inject constructor(
                         }
                         if (id in cancelledIds || id in pausedIds) return@mapNotNull null
                         val job = async {
-                            executeSingleFileTask(id, spec, claimedNames, existingRows)
+                            executeSingleFileTask(id, spec, claimedNames, dupIndex)
                         }
                         activeJobs[id] = job
                         job
@@ -335,13 +362,21 @@ class UploadManager @Inject constructor(
                             job.await()
                         } catch (e: CancellationException) {
                             currentCoroutineContext().ensureActive()
-                            false
+                            SingleTaskOutcome.OTHER
                         }
                     }
                 }
-                if (results.any { it }) {
+                val uploadedCount = results.count { it == SingleTaskOutcome.UPLOADED }
+                val skippedCount = results.count { it == SingleTaskOutcome.SKIPPED }
+                if (uploadedCount > 0 || skippedCount > 0) {
+                    _batchSummaryEvents.tryEmit(UploadBatchSummary(resolvedChatId, uploadedCount, skippedCount))
+                }
+                if (uploadedCount > 0) {
                     if (prepared.any { it.second.virtualPath.isNotBlank() }) {
                         cloudSyncManager.schedulePushMetadata()
+                    }
+                    if (options.encryption.enabled) {
+                        cloudSyncManager.schedulePushVaultIndex()
                     }
                     _completedChatEvents.tryEmit(resolvedChatId)
                 }
@@ -494,13 +529,17 @@ class UploadManager @Inject constructor(
                     }
                     val resolvedSpec = spec.copy(chatId = targetChat)
                     retrySpecs[uploadId] = resolvedSpec
-                    val existingRows = loadExistingForChat(targetChat)
+                    val dupIndex = duplicateDetector.buildIndex(targetChat)
                     val claimed = ConcurrentHashMap.newKeySet<String>().apply {
-                        existingRows.forEach { add(logicalFolderKey(it.virtualPath, it.fileName)) }
+                        dupIndex.allRows.forEach { add(logicalFolderKey(it.virtualPath, it.fileName)) }
                     }
-                    if (executeSingleFileTask(uploadId, resolvedSpec, claimed, existingRows)) {
+                    val outcome = executeSingleFileTask(uploadId, resolvedSpec, claimed, dupIndex)
+                    if (outcome == SingleTaskOutcome.UPLOADED) {
                         if (resolvedSpec.virtualPath.isNotBlank()) {
                             cloudSyncManager.schedulePushMetadata()
+                        }
+                        if (resolvedSpec.options.encryption.enabled) {
+                            cloudSyncManager.schedulePushVaultIndex()
                         }
                         _completedChatEvents.tryEmit(targetChat)
                     }
@@ -618,12 +657,12 @@ class UploadManager @Inject constructor(
         id: String,
         spec: RetrySpec.SingleFile,
         claimedNames: MutableSet<String>,
-        existingRowsSnapshot: List<FileCacheEntity>,
-    ): Boolean {
+        dupIndex: DuplicateDetector.ChatDuplicateIndex,
+    ): SingleTaskOutcome {
         if (id in cancelledIds) {
             uploadTracker.markCancelled(id)
             withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
-            return false
+            return SingleTaskOutcome.OTHER
         }
         if (id in pausedIds) {
             val isWifiWait = id in waitingForWifiIds
@@ -636,11 +675,11 @@ class UploadManager @Inject constructor(
                     )
                 }
             }
-            return false
+            return SingleTaskOutcome.OTHER
         }
         if (shouldDeferForWifi(spec.options.wifiOnly)) {
             markWaitingForWifi(id)
-            return false
+            return SingleTaskOutcome.OTHER
         }
         val chatId = spec.chatId
         val item = spec.file
@@ -654,34 +693,77 @@ class UploadManager @Inject constructor(
             rawName
         }
         val effectiveMime = if (options.encryption.enabled) "application/octet-stream" else item.mimeType.ifBlank { guessMimeType(rawName) }
+        val customPass = if (options.encryption.enabled && !options.encryption.useSavedPassphrase) {
+            options.encryption.customPassphrase
+        } else {
+            null
+        }
 
         val normVpath = spec.virtualPath.trim('/')
-        val desiredLogical = normalizeLogicalName(desiredName)
-        val existingMatches = existingRowsSnapshot.filter {
-            it.virtualPath.trim('/').equals(normVpath, ignoreCase = true) &&
-                normalizeLogicalName(it.fileName) == desiredLogical
-        }
-        val existingMatch = existingMatches.firstOrNull {
-            it.fileName.equals(desiredName, ignoreCase = true)
-        } ?: existingMatches.firstOrNull()
+        val dupCheck = duplicateDetector.checkDuplicate(
+            index = dupIndex,
+            candidate = DuplicateDetector.Candidate(
+                chatId = chatId,
+                virtualPath = normVpath,
+                displayName = desiredName,
+                plaintextSize = item.sizeBytes,
+                lastModifiedMs = spec.lastModifiedMs,
+                uri = item.uri,
+                isEncrypted = options.encryption.enabled,
+                customPassphrase = customPass,
+                isStorageSaver = false,
+            ),
+        )
         var targetName = desiredName
+        var inFlightReservation: DuplicateDetector.InFlightReservation? = null
+        val precomputedSha = dupCheck.computedSha256
+        val precomputedBlindedSha = dupCheck.computedBlindedHash
+
         when (options.conflictStrategy) {
             UploadConflictStrategy.SKIP -> {
                 val key = logicalFolderKey(normVpath, targetName)
-                if (existingMatch != null || !claimedNames.add(key)) {
-                    uploadTracker.completeUpload(id, detail = "Already exists — skipped")
+                if (dupCheck.isDuplicate || !claimedNames.add(key)) {
+                    uploadTracker.completeUpload(id, detail = "Skipped — already uploaded")
                     waitingForWifiIds.remove(id)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     activeJobs.remove(id)
-                    return false
+                    return SingleTaskOutcome.SKIPPED
+                }
+                inFlightReservation = duplicateDetector.reserveInFlight(
+                    chatId = chatId,
+                    virtualPath = normVpath,
+                    displayName = targetName,
+                    plaintextSha256 = precomputedSha,
+                    blindedHash = precomputedBlindedSha,
+                )
+                if (inFlightReservation == null) {
+                    uploadTracker.completeUpload(id, detail = "Skipped — already uploaded")
+                    waitingForWifiIds.remove(id)
+                    withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
+                    activeJobs.remove(id)
+                    return SingleTaskOutcome.SKIPPED
                 }
             }
             UploadConflictStrategy.KEEP_BOTH -> {
                 targetName = claimUniqueName(normVpath, desiredName, claimedNames)
                 uploadTracker.updatePhase(id, UploadStatus.QUEUED, fileName = targetName)
+                inFlightReservation = duplicateDetector.reserveInFlight(
+                    chatId = chatId,
+                    virtualPath = normVpath,
+                    displayName = targetName,
+                    plaintextSha256 = null,
+                    blindedHash = null,
+                )
             }
             UploadConflictStrategy.REPLACE -> {
                 claimedNames.add(logicalFolderKey(normVpath, targetName))
+                inFlightReservation = duplicateDetector.reserveInFlight(
+                    chatId = chatId,
+                    virtualPath = normVpath,
+                    displayName = targetName,
+                    plaintextSha256 = null,
+                    blindedHash = null,
+                )
             }
         }
 
@@ -695,10 +777,13 @@ class UploadManager @Inject constructor(
             val encryptedThumbBytes: ByteArray? = null,
             val captureDateMs: Long = spec.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
             val oversizedSplitSource: File? = null,
-            val abortResult: Boolean? = null,
+            val plaintextSha256: String? = precomputedSha,
+            val rawPlaintextSize: Long = item.sizeBytes,
+            val abortOutcome: SingleTaskOutcome? = null,
         )
 
         val stagingDir = File(ctx.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
+        val taskDir = File(stagingDir, UUID.randomUUID().toString().take(12)).apply { mkdirs() }
         var stagedFile: File? = null
         var encryptedFile: File? = null
         return diskSlotSemaphore.withPermit {
@@ -707,7 +792,7 @@ class UploadManager @Inject constructor(
                 if (id in cancelledIds) {
                     uploadTracker.markCancelled(id)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
-                    return@withPermit PreparedStage(abortResult = false)
+                    return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                 }
                 if (id in pausedIds) {
                     val isWifiWait = id in waitingForWifiIds
@@ -720,11 +805,11 @@ class UploadManager @Inject constructor(
                             )
                         }
                     }
-                    return@withPermit PreparedStage(abortResult = false)
+                    return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                 }
                 if (shouldDeferForWifi(options.wifiOnly)) {
                     markWaitingForWifi(id)
-                    return@withPermit PreparedStage(abortResult = false)
+                    return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                 }
 
                 currentCoroutineContext().ensureActive()
@@ -732,20 +817,32 @@ class UploadManager @Inject constructor(
                     val direct = item.uri.path?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                     if (direct != null) {
                         val rawSize = direct.length()
+                        val sha = precomputedSha ?: duplicateDetector.computeSha256Cached(
+                            item.uri,
+                            rawSize,
+                            direct.lastModified(),
+                        )
                         if (rawSize > maxLimit) {
                             if (!options.autoSplitOversized) {
                                 val limitGb = maxLimit / (1024L * 1024 * 1024)
                                 uploadTracker.markFailed(id, "File exceeds $limitGb GB limit", canRetry = false)
-                                return@withPermit PreparedStage(abortResult = false)
+                                return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                             }
                             val capMs = extractCaptureTimestampMs(direct, item.mimeType, spec.lastModifiedMs)
-                            return@withPermit PreparedStage(captureDateMs = capMs, oversizedSplitSource = direct)
+                            return@withPermit PreparedStage(
+                                captureDateMs = capMs,
+                                oversizedSplitSource = direct,
+                                plaintextSha256 = sha,
+                                rawPlaintextSize = rawSize,
+                            )
                         }
                         val capMs = extractCaptureTimestampMs(direct, item.mimeType, spec.lastModifiedMs)
                         return@withPermit PreparedStage(
                             fileToUpload = direct,
                             finalMime = effectiveMime,
                             captureDateMs = capMs,
+                            plaintextSha256 = sha,
+                            rawPlaintextSize = rawSize,
                         )
                     }
                 }
@@ -767,7 +864,7 @@ class UploadManager @Inject constructor(
                     val estNeeded = item.sizeBytes + (item.sizeBytes / 50L) + 65_536L
                     if (!hasEnoughDiskSpace(stagingDir, estNeeded)) {
                         uploadTracker.markFailed(id, "Not enough free storage space to stage file", canRetry = false)
-                        return@withPermit PreparedStage(abortResult = false)
+                        return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                     }
                     val captureDateMs = spec.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                     uploadTracker.updatePhase(
@@ -778,12 +875,17 @@ class UploadManager @Inject constructor(
                         fileName = targetName,
                         isEncrypted = true,
                     )
-                    val encOut = File(stagingDir, "${UUID.randomUUID().toString().take(8)}_${rawName}${BackupCrypto.ENCRYPTED_EXT}")
+                    val encOut = File(taskDir, targetName)
                     encryptedFile = encOut
-                    val customPass = if (options.encryption.useSavedPassphrase) null else options.encryption.customPassphrase
                     val stream = openUriStream(item.uri)
                         ?: throw IllegalStateException("Cannot open selected file")
-                    stream.use { input ->
+                    var digestStream: DigestInputStream? = null
+                    stream.use { rawInput ->
+                        val input = if (precomputedSha == null) {
+                            DigestInputStream(rawInput, MessageDigest.getInstance("SHA-256")).also { digestStream = it }
+                        } else {
+                            rawInput
+                        }
                         backupCrypto.encryptInputStream(
                             input = input,
                             outputFile = encOut,
@@ -801,41 +903,54 @@ class UploadManager @Inject constructor(
                             cancelCheck = { id in cancelledIds || id in pausedIds },
                         )
                     }
+                    val stageSha = precomputedSha ?: digestStream?.messageDigest?.digest()?.let(DuplicateDetector::toHex)
                     PreparedStage(
                         fileToUpload = encOut,
                         finalMime = "application/octet-stream",
                         captureDateMs = captureDateMs,
+                        plaintextSha256 = stageSha,
+                        rawPlaintextSize = item.sizeBytes,
                     )
                 } else {
                     val estNeeded = if (options.encryption.enabled) item.sizeBytes * 2L else item.sizeBytes
                     if (!hasEnoughDiskSpace(stagingDir, estNeeded)) {
                         uploadTracker.markFailed(id, "Not enough free storage space to stage file", canRetry = false)
-                        return@withPermit PreparedStage(abortResult = false)
+                        return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                     }
 
+                    val plainStageName = BackupCrypto.stripEncryptedExtension(targetName)
                     uploadTracker.updatePhase(id, UploadStatus.PREPARING, detail = "Copying to staging…", fileName = targetName)
-                    val tempRaw = File(stagingDir, "${UUID.randomUUID().toString().take(8)}_$rawName")
+                    val tempRaw = File(taskDir, plainStageName)
                     stagedFile = tempRaw
                     val stream = openUriStream(item.uri)
                         ?: throw IllegalStateException("Cannot open selected file")
-                    stream.use { input ->
+                    var digestStream: DigestInputStream? = null
+                    stream.use { rawInput ->
+                        val input = if (precomputedSha == null) {
+                            DigestInputStream(rawInput, MessageDigest.getInstance("SHA-256")).also { digestStream = it }
+                        } else {
+                            rawInput
+                        }
                         FileOutputStream(tempRaw).use { out ->
                             copyWithCancel(input, out)
                         }
                     }
 
                     val rawSize = tempRaw.length()
+                    val stageSha = precomputedSha ?: digestStream?.messageDigest?.digest()?.let(DuplicateDetector::toHex)
                     val captureDateMs = extractCaptureTimestampMs(tempRaw, item.mimeType, spec.lastModifiedMs)
 
                     if (rawSize > maxLimit) {
                         if (!options.autoSplitOversized) {
                             val limitGb = maxLimit / (1024L * 1024 * 1024)
                             uploadTracker.markFailed(id, "File exceeds $limitGb GB limit", canRetry = false)
-                            return@withPermit PreparedStage(abortResult = false)
+                            return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                         }
                         return@withPermit PreparedStage(
                             captureDateMs = captureDateMs,
                             oversizedSplitSource = tempRaw,
+                            plaintextSha256 = stageSha,
+                            rawPlaintextSize = rawSize,
                         )
                     }
 
@@ -865,9 +980,8 @@ class UploadManager @Inject constructor(
                             progress = 0f,
                             isEncrypted = true,
                         )
-                        val encOut = File(stagingDir, "${tempRaw.name}${BackupCrypto.ENCRYPTED_EXT}")
+                        val encOut = File(taskDir, targetName)
                         encryptedFile = encOut
-                        val customPass = if (options.encryption.useSavedPassphrase) null else options.encryption.customPassphrase
                         backupCrypto.encryptFile(
                             inputFile = tempRaw,
                             outputFile = encOut,
@@ -892,11 +1006,22 @@ class UploadManager @Inject constructor(
                         finalMime = finalMime,
                         encryptedThumbBytes = encryptedThumbBytes,
                         captureDateMs = captureDateMs,
+                        plaintextSha256 = stageSha,
+                        rawPlaintextSize = rawSize,
                     )
                 }
             }
 
-                prepared.abortResult?.let { return@withPermit it }
+                prepared.abortOutcome?.let { return@withPermit it }
+
+                val finalSha = prepared.plaintextSha256
+                val blindedShaTag = finalSha?.let { backupCrypto.computeBlindedContentTag(it, customPass) }
+                val blindedPathTag = if (options.encryption.enabled && normVpath.isNotEmpty()) {
+                    backupCrypto.computeBlindedPathTag(normVpath, customPass)
+                } else {
+                    null
+                }
+                val blindedShaFormatted = blindedShaTag?.let(BackupCrypto::formatBlindedContentHash)
 
                 val splitSrc = prepared.oversizedSplitSource
                 if (splitSrc != null) {
@@ -911,6 +1036,9 @@ class UploadManager @Inject constructor(
                             virtualPath = spec.virtualPath,
                             captureDateMs = prepared.captureDateMs,
                             stagingDir = stagingDir,
+                            plaintextSha256 = finalSha,
+                            originalSize = prepared.rawPlaintextSize,
+                            dupIndex = dupIndex,
                         )
                     } else {
                         heavyJobSemaphore.withPermit {
@@ -924,6 +1052,9 @@ class UploadManager @Inject constructor(
                                 virtualPath = spec.virtualPath,
                                 captureDateMs = prepared.captureDateMs,
                                 stagingDir = stagingDir,
+                                plaintextSha256 = finalSha,
+                                originalSize = prepared.rawPlaintextSize,
+                                dupIndex = dupIndex,
                             )
                         }
                     }
@@ -932,9 +1063,12 @@ class UploadManager @Inject constructor(
                         if (spec.virtualPath.isNotBlank()) {
                             cloudSyncManager.schedulePushMetadata()
                         }
+                        if (options.encryption.enabled) {
+                            cloudSyncManager.schedulePushVaultIndex()
+                        }
                         withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     }
-                    return@withPermit splitOk
+                    return@withPermit if (splitOk) SingleTaskOutcome.UPLOADED else SingleTaskOutcome.OTHER
                 }
 
                 val fileToUpload = prepared.fileToUpload
@@ -942,11 +1076,11 @@ class UploadManager @Inject constructor(
                 val finalMime = prepared.finalMime
                 val uploadSize = fileToUpload.length()
 
-                suspend fun performSingleUpload(): Boolean {
+                suspend fun performSingleUpload(): SingleTaskOutcome {
                     if (id in cancelledIds) {
                         uploadTracker.markCancelled(id)
                         withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
-                        return false
+                        return SingleTaskOutcome.OTHER
                     }
                     if (id in pausedIds) {
                         val isWifiWait = id in waitingForWifiIds
@@ -959,11 +1093,11 @@ class UploadManager @Inject constructor(
                                 )
                             }
                         }
-                        return false
+                        return SingleTaskOutcome.OTHER
                     }
                     if (shouldDeferForWifi(options.wifiOnly)) {
                         markWaitingForWifi(id)
-                        return false
+                        return SingleTaskOutcome.OTHER
                     }
 
                     uploadTracker.updatePhase(
@@ -976,11 +1110,13 @@ class UploadManager @Inject constructor(
                         isEncrypted = options.encryption.enabled,
                     )
 
-                    val captionTag = if (!options.encryption.enabled && spec.virtualPath.isNotBlank()) {
-                        TelegramPathTag.formatCaption(spec.virtualPath)
-                    } else {
-                        ""
-                    }
+                    val captionTag = TelegramPathTag.formatMetadataCaption(
+                        virtualPath = spec.virtualPath,
+                        plaintextSha256 = finalSha,
+                        isEncrypted = options.encryption.enabled,
+                        blindedPathTag = blindedPathTag,
+                        blindedShaTag = blindedShaTag,
+                    )
                     if (captionTag.isNotEmpty()) {
                         telegramClient.registerUploadMetadata(
                             localPath = fileToUpload.absolutePath,
@@ -1030,22 +1166,28 @@ class UploadManager @Inject constructor(
                         }.getOrNull()
                     }
 
-                    fileCacheDao.upsertAll(
-                        listOf(
-                            FileCacheEntity(
-                                messageId = uploadResult.messageId,
-                                chatId = chatId,
-                                fileName = targetName,
-                                fileSize = uploadSize,
-                                mimeType = finalMime,
-                                thumbnailPath = thumbPath,
-                                remoteId = uploadResult.remoteId,
-                                date = prepared.captureDateMs,
-                                lastAccessed = System.currentTimeMillis(),
-                                virtualPath = spec.virtualPath,
-                                isEncryptedVault = options.encryption.enabled,
-                            ),
-                        ),
+                    val cachedEntity = FileCacheEntity(
+                        messageId = uploadResult.messageId,
+                        chatId = chatId,
+                        fileName = targetName,
+                        fileSize = uploadSize,
+                        mimeType = finalMime,
+                        thumbnailPath = thumbPath,
+                        remoteId = uploadResult.remoteId,
+                        date = prepared.captureDateMs,
+                        lastAccessed = System.currentTimeMillis(),
+                        virtualPath = spec.virtualPath,
+                        isEncryptedVault = options.encryption.enabled,
+                        contentSha256 = finalSha,
+                        originalSize = prepared.rawPlaintextSize.coerceAtLeast(0L),
+                    )
+                    fileCacheDao.upsertAll(listOf(cachedEntity))
+                    duplicateDetector.recordUploaded(
+                        index = dupIndex,
+                        entity = cachedEntity,
+                        plaintextSha256 = finalSha,
+                        blindedHash = blindedShaFormatted,
+                        blindedPathTag = blindedPathTag,
                     )
 
                     if (spec.virtualPath.isNotBlank()) {
@@ -1056,9 +1198,26 @@ class UploadManager @Inject constructor(
                             schedulePush = false,
                         )
                     }
+                    if (!finalSha.isNullOrBlank()) {
+                        cloudSyncManager.noteContentHashRecorded(
+                            chatId = chatId,
+                            messageId = uploadResult.messageId,
+                            sha256 = finalSha,
+                            originalSize = prepared.rawPlaintextSize,
+                            isPrivateOrEncrypted = options.encryption.enabled,
+                            schedulePush = false,
+                        )
+                    }
 
-                    if (options.conflictStrategy == UploadConflictStrategy.REPLACE && existingMatches.isNotEmpty()) {
-                        existingMatches.forEach { old ->
+                    if (options.conflictStrategy == UploadConflictStrategy.REPLACE) {
+                        val replaceTargets = duplicateDetector.findAllMatchesForReplace(
+                            index = dupIndex,
+                            virtualPath = normVpath,
+                            displayName = targetName,
+                            plaintextSha256 = finalSha,
+                            blindedHash = blindedShaFormatted,
+                        ).filter { it.messageId != uploadResult.messageId }
+                        replaceTargets.forEach { old ->
                             runCatching { telegramClient.deleteMessage(chatId, old.messageId) }
                             runCatching { fileCacheDao.deleteById(chatId, old.messageId) }
                         }
@@ -1067,7 +1226,7 @@ class UploadManager @Inject constructor(
                     waitingForWifiIds.remove(id)
                     uploadTracker.completeUpload(id)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
-                    return true
+                    return SingleTaskOutcome.UPLOADED
                 }
 
                 return@withPermit if (isHeavy) {
@@ -1100,11 +1259,13 @@ class UploadManager @Inject constructor(
                 withContext(NonCancellable) {
                     runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
                 }
-                return@withPermit false
+                return@withPermit SingleTaskOutcome.OTHER
             } finally {
                 activeJobs.remove(id)
+                duplicateDetector.releaseInFlight(inFlightReservation)
                 runCatching { stagedFile?.delete() }
                 runCatching { encryptedFile?.delete() }
+                runCatching { taskDir.deleteRecursively() }
             }
         }
     }
@@ -1119,9 +1280,27 @@ class UploadManager @Inject constructor(
         virtualPath: String,
         captureDateMs: Long,
         stagingDir: File,
+        plaintextSha256: String? = null,
+        originalSize: Long = sourceFile.length(),
+        dupIndex: DuplicateDetector.ChatDuplicateIndex? = null,
     ): Boolean {
         val password = resolveEncryptionPassphrase(options.encryption)
         val isEncrypted = password != null
+        val customPass = if (isEncrypted && !options.encryption.useSavedPassphrase) {
+            options.encryption.customPassphrase
+        } else {
+            null
+        }
+        val blindedPathTag = if (isEncrypted && virtualPath.isNotBlank()) {
+            backupCrypto.computeBlindedPathTag(virtualPath, customPass)
+        } else {
+            null
+        }
+        val blindedShaTag = if (isEncrypted && !plaintextSha256.isNullOrBlank()) {
+            backupCrypto.computeBlindedContentTag(plaintextSha256, customPass)
+        } else {
+            null
+        }
         uploadTracker.updatePhase(
             id = id,
             status = UploadStatus.PACKING,
@@ -1140,6 +1319,7 @@ class UploadManager @Inject constructor(
             ) { part ->
                 val partName = part.partFile.name
                 val partSize = part.partFile.length()
+                val isFirstPart = part.partIndex == 1
                 uploadTracker.updatePhase(
                     id = id,
                     status = UploadStatus.UPLOADING,
@@ -1149,6 +1329,16 @@ class UploadManager @Inject constructor(
                     fileName = partName,
                     isEncrypted = isEncrypted,
                 )
+                val partCaption = TelegramPathTag.formatMetadataCaption(
+                    virtualPath = virtualPath,
+                    plaintextSha256 = if (isFirstPart) plaintextSha256 else null,
+                    isEncrypted = isEncrypted,
+                    blindedPathTag = blindedPathTag,
+                    blindedShaTag = if (isFirstPart) blindedShaTag else null,
+                )
+                if (partCaption.isNotEmpty()) {
+                    telegramClient.registerUploadMetadata(part.partFile.absolutePath, caption = partCaption)
+                }
                 val res = uploadWithRetry(
                     id = id,
                     chatId = chatId,
@@ -1156,23 +1346,40 @@ class UploadManager @Inject constructor(
                     fileName = partName,
                     mimeType = "application/zip",
                 )
-                fileCacheDao.upsertAll(
-                    listOf(
-                        FileCacheEntity(
-                            messageId = res.messageId,
-                            chatId = chatId,
-                            fileName = partName,
-                            fileSize = partSize,
-                            mimeType = "application/zip",
-                            thumbnailPath = null,
-                            remoteId = res.remoteId,
-                            date = captureDateMs,
-                            lastAccessed = System.currentTimeMillis(),
-                            virtualPath = virtualPath,
-                            isEncryptedVault = isEncrypted,
-                        ),
-                    ),
+                val partSha = if (isFirstPart) plaintextSha256 else null
+                val partOrigSize = if (isFirstPart) originalSize else 0L
+                val entity = FileCacheEntity(
+                    messageId = res.messageId,
+                    chatId = chatId,
+                    fileName = partName,
+                    fileSize = partSize,
+                    mimeType = "application/zip",
+                    thumbnailPath = null,
+                    remoteId = res.remoteId,
+                    date = captureDateMs,
+                    lastAccessed = System.currentTimeMillis(),
+                    virtualPath = virtualPath,
+                    isEncryptedVault = isEncrypted,
+                    contentSha256 = partSha,
+                    originalSize = partOrigSize,
                 )
+                fileCacheDao.upsertAll(listOf(entity))
+                if (dupIndex != null) {
+                    duplicateDetector.recordUploaded(dupIndex, entity, plaintextSha256 = partSha)
+                }
+                if (virtualPath.isNotBlank()) {
+                    cloudSyncManager.noteVirtualPathChanged(chatId, res.messageId, virtualPath, schedulePush = false)
+                }
+                if (!partSha.isNullOrBlank()) {
+                    cloudSyncManager.noteContentHashRecorded(
+                        chatId = chatId,
+                        messageId = res.messageId,
+                        sha256 = partSha,
+                        originalSize = partOrigSize,
+                        isPrivateOrEncrypted = isEncrypted,
+                        schedulePush = false,
+                    )
+                }
                 if (part.entries.isNotEmpty()) {
                     indexZipEntries(chatId, res.messageId, partName, part.entries, isEncrypted)
                 }
@@ -1649,20 +1856,6 @@ class UploadManager @Inject constructor(
             dir.usableSpace
         }
         return available >= requiredBytes + FREE_SPACE_SAFETY_BYTES
-    }
-
-    private suspend fun loadExistingForChat(resolvedChatId: Long): List<FileCacheEntity> {
-        val rows = runCatching { fileCacheDao.forChat(resolvedChatId) }.getOrDefault(emptyList())
-        return rows.map { row ->
-            if (row.virtualPath.isNotBlank()) {
-                row
-            } else {
-                val cloudVpath = runCatching {
-                    cloudSyncManager.getCloudVirtualPath(resolvedChatId, row.messageId)
-                }.getOrNull()
-                if (!cloudVpath.isNullOrBlank()) row.copy(virtualPath = cloudVpath) else row
-            }
-        }
     }
 
     private fun claimUniqueName(
@@ -2264,12 +2457,10 @@ class UploadManager @Inject constructor(
                 .ifBlank { "file_${System.currentTimeMillis()}" }
 
         fun normalizeLogicalName(fileName: String): String =
-            BackupCrypto.stripEncryptedExtension(sanitizeLeafName(fileName))
-                .trim()
-                .lowercase(Locale.US)
+            DuplicateDetector.canonicalLogicalName(fileName)
 
         fun logicalFolderKey(virtualPath: String, fileName: String): String =
-            "${virtualPath.trim('/').lowercase(Locale.US)}\u0000${normalizeLogicalName(fileName)}"
+            "${DuplicateDetector.normalizeVpath(virtualPath)}\u0000${normalizeLogicalName(fileName)}"
 
         fun guessMimeType(fileName: String): String {
             val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)

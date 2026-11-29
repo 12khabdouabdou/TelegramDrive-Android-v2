@@ -363,4 +363,38 @@ class BackupCryptoTest {
         dst.setVaultPassphrase("wrong-vault-pass")
         assertThat(dst.decryptVaultBlob(cipher)).isNull()
     }
+
+    @Test
+    fun `blinded dedup content and path tags are deterministic, domain-separated, and passphrase-bound`() {
+        val c1 = BackupCrypto(inMemoryKeystore())
+        val c2 = BackupCrypto(inMemoryKeystore())
+
+        assertThat(c1.computeBlindedContentTag("a".repeat(64))).isNull()
+        assertThat(c1.computeBlindedPathTag("Work/2026")).isNull()
+
+        c1.setVaultPassphrase("same-passphrase")
+        c2.setVaultPassphrase("same-passphrase")
+
+        val sha = "0123456789abcdef".repeat(4)
+        val tag1 = c1.computeBlindedContentTag(sha)
+        val tag2 = c2.computeBlindedContentTag(sha.uppercase())
+        assertThat(tag1).isNotNull()
+        assertThat(tag1).hasLength(32)
+        assertThat(tag1).isEqualTo(tag2)
+        assertThat(BackupCrypto.formatBlindedContentHash(tag1!!)).isEqualTo("hmac:$tag1")
+
+        val pTag1 = c1.computeBlindedPathTag("/Work/2026/")
+        val pTag2 = c2.computeBlindedPathTag("work/2026")
+        assertThat(pTag1).isNotNull()
+        assertThat(pTag1).isEqualTo(pTag2)
+        assertThat(c1.computeBlindedPathTag("")).isNull()
+
+        // Domain separation: identical input strings under content vs path tags differ
+        assertThat(c1.computeBlindedContentTag("Work/2026")).isNotEqualTo(pTag1)
+
+        // Different passphrase produces different tags
+        c2.setVaultPassphrase("different-passphrase")
+        assertThat(c2.computeBlindedContentTag(sha)).isNotEqualTo(tag1)
+        assertThat(c2.computeBlindedPathTag("Work/2026")).isNotEqualTo(pTag1)
+    }
 }

@@ -11,9 +11,11 @@ import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.SyncLogDao
 import com.tgdrive.core.db.dao.SyncedFileDao
+import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SyncLogEntity
 import com.tgdrive.core.db.entity.SyncedFileEntity
+import com.tgdrive.core.download.DuplicateDetector
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.index.ZipIndexService
 import com.tgdrive.core.download.sync.CloudSyncManager
@@ -48,6 +50,8 @@ class BackupOrchestratorTest {
     private lateinit var syncLogDao: SyncLogDao
     private lateinit var folderDao: FolderDao
     private lateinit var fileCacheDao: FileCacheDao
+    private lateinit var trashEntryDao: TrashEntryDao
+    private lateinit var duplicateDetector: DuplicateDetector
     private lateinit var notifier: BackupNotifier
     private lateinit var registry: ActiveBackupRegistry
     private lateinit var zipIndexService: ZipIndexService
@@ -78,6 +82,7 @@ class BackupOrchestratorTest {
         syncLogDao = mockk(relaxed = true)
         folderDao = mockk(relaxed = true)
         fileCacheDao = mockk(relaxed = true)
+        trashEntryDao = mockk(relaxed = true)
         notifier = mockk(relaxed = true)
         registry = ActiveBackupRegistry()
         zipIndexService = mockk(relaxed = true)
@@ -91,6 +96,15 @@ class BackupOrchestratorTest {
             override val main: CoroutineDispatcher get() = testDispatcher
             override val unconfined: CoroutineDispatcher get() = testDispatcher
         }
+        duplicateDetector = DuplicateDetector(
+            ctx = ctx,
+            telegramClient = telegramClient,
+            fileCacheDao = fileCacheDao,
+            trashEntryDao = trashEntryDao,
+            cloudSyncManager = cloudSyncManager,
+            backupCrypto = backupCrypto,
+            dispatchers = dispatchers,
+        )
 
         every { preferences.data } returns prefsFlow
         every { backupCrypto.hasVaultPassphrase() } returns true
@@ -116,6 +130,7 @@ class BackupOrchestratorTest {
             cloudSyncManager = cloudSyncManager,
             mediaThumbnailCache = mediaThumbnailCache,
             backupCrypto = backupCrypto,
+            duplicateDetector = duplicateDetector,
             dispatchers = dispatchers,
         )
     }
@@ -529,6 +544,77 @@ class BackupOrchestratorTest {
             )
             coVerify(exactly = 1) {
                 telegramClient.uploadFile(any(), any(), "unique.jpg.tgenc", any(), any())
+            }
+        }
+
+    @Test
+    fun `autobackup skips legacy-prefixed encrypted files and cross-subfolder content-hash duplicates`() =
+        runTest(testDispatcher) {
+            val folderUri = "content://com.android.externalstorage.documents/tree/primary%3ACamera"
+            val legacyFile = LocalFile(
+                absolutePath = "content://doc/legacy",
+                name = "vacation.jpg",
+                size = 2_048L,
+                lastModified = 1_500L,
+                mimeType = "image/jpeg",
+            )
+            val movedHashFile = LocalFile(
+                absolutePath = "content://doc/sub",
+                name = "vacation_copy.jpg",
+                size = 2_048L,
+                lastModified = 1_600L,
+                mimeType = "image/jpeg",
+                sha256 = "deadbeef".repeat(8),
+                relativePath = "2026",
+            )
+            coEvery { folderScanner.scanDetailed(folderUri, any(), any()) } returns FolderScanResult(
+                files = listOf(legacyFile, movedHashFile),
+                folderName = "Camera",
+            )
+            coEvery { fileCacheDao.countForChat(999L) } returns 2
+            coEvery { fileCacheDao.forChat(999L) } returns listOf(
+                FileCacheEntity(
+                    messageId = 301L,
+                    chatId = 999L,
+                    fileName = "1732882200000_deadbeef_vacation.jpg.tgenc",
+                    fileSize = 2_100L,
+                    mimeType = "application/octet-stream",
+                    thumbnailPath = null,
+                    remoteId = "r301",
+                    date = 1_500L,
+                    virtualPath = "Camera",
+                    isEncryptedVault = true,
+                ),
+                FileCacheEntity(
+                    messageId = 302L,
+                    chatId = 999L,
+                    fileName = "manual_upload.jpg.tgenc",
+                    fileSize = 2_100L,
+                    mimeType = "application/octet-stream",
+                    thumbnailPath = null,
+                    remoteId = "r302",
+                    date = 1_600L,
+                    virtualPath = "OtherFolder",
+                    isEncryptedVault = true,
+                    contentSha256 = "deadbeef".repeat(8),
+                ),
+            )
+            prefsFlow.value = prefsFlow.value.copy(
+                backupFolderUris = setOf(folderUri),
+                backupEncryptAll = true,
+                backupStrictMode = false,
+            )
+
+            val outcome = orchestrator.runBackup(jobId = "job_legacy_and_sha", isManual = true)
+
+            assertThat(outcome).isEqualTo(
+                BackupOrchestrator.RunOutcome.Success(uploaded = 0, skipped = 2, total = 0),
+            )
+            coVerify(exactly = 0) { telegramClient.uploadFile(any(), any(), any(), any(), any()) }
+            coVerify {
+                syncedFileDao.upsert(
+                    match { it.localPath == "content://doc/sub" && it.telegramMessageId == 302L && it.sha256 == "deadbeef".repeat(8) },
+                )
             }
         }
 }

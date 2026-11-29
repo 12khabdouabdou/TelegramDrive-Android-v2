@@ -36,7 +36,7 @@ import com.tgdrive.core.db.entity.ZipEntryFtsEntity
         AlbumItemEntity::class,
         PendingUploadEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class TgDriveDatabase : RoomDatabase() {

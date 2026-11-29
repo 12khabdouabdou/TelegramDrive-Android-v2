@@ -23,6 +23,7 @@ import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SyncLogEntity
 import com.tgdrive.core.db.entity.SyncedFileEntity
+import com.tgdrive.core.download.DuplicateDetector
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.index.ZipIndexService
 import com.tgdrive.core.download.sync.CloudSyncManager
@@ -92,6 +93,7 @@ class BackupOrchestrator @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val backupCrypto: BackupCrypto,
+    private val duplicateDetector: DuplicateDetector,
     private val dispatchers: DispatchersProvider,
 ) {
 
@@ -180,6 +182,7 @@ class BackupOrchestrator @Inject constructor(
         val completedCounter = AtomicInteger(0)
         val bytesUploadedCounter = AtomicLong(0L)
         val metadataDirty = AtomicBoolean(false)
+        val vaultDirty = AtomicBoolean(false)
         val failures = Collections.synchronizedList(ArrayList<BackupFailureRecord>())
 
         try {
@@ -390,6 +393,7 @@ class BackupOrchestrator @Inject constructor(
             registry.updatePhase(BackupPhase.Diffing(filesFound = filesScanned))
 
             val targetByPath = mutableMapOf<String, Pair<Long, Long?>>()
+            val dupIndexByChat = mutableMapOf<Long, DuplicateDetector.ChatDuplicateIndex>()
             val toUploadByUri = LinkedHashMap<String, List<LocalFile>>()
             val toUpload = mutableListOf<LocalFile>()
             var totalSkippedCount = filesSkipped
@@ -413,21 +417,12 @@ class BackupOrchestrator @Inject constructor(
                         strict = prefs.backupStrictMode,
                     )
                     totalSkippedCount += groupDiff.toSkip.size
-                    val cachedRows = runCatching { fileCacheDao.forChat(destChatId) }.getOrDefault(emptyList())
-                    val existingByFolderAndName = HashMap<Pair<String, String>, MutableList<FileCacheEntity>>()
-                    for (row in cachedRows) {
-                        val rowVpath = row.virtualPath.ifBlank {
-                            runCatching {
-                                cloudSyncManager.getCloudVirtualPath(destChatId, row.messageId)
-                            }.getOrNull().orEmpty()
-                        }.trim('/').lowercase(Locale.US)
-                        val rowLogical = BackupCrypto.stripEncryptedExtension(row.fileName)
-                            .trim()
-                            .lowercase(Locale.US)
-                        existingByFolderAndName.getOrPut(rowVpath to rowLogical) { ArrayList(1) }.add(row)
+                    val dupIndex = dupIndexByChat.getOrPut(destChatId) {
+                        duplicateDetector.buildIndex(destChatId)
                     }
                     val folderDbId = targetPrefId.takeIf { it > 0 }
                     val claimedInFolder = HashSet<Pair<String, String>>()
+                    val claimedHashesInChat = HashSet<String>()
                     val dedupedToUpload = ArrayList<LocalFile>(groupDiff.toUpload.size)
                     for (item in groupDiff.toUpload) {
                         val srcUri = sourceUriByPath[item.absolutePath].orEmpty()
@@ -446,34 +441,49 @@ class BackupOrchestrator @Inject constructor(
                             relativeDir = item.relativePath,
                             organizeByDate = prefs.backupAutoOrganizeByDate,
                             captureTimestampMs = captureMs,
-                        ).trim('/').lowercase(Locale.US)
-                        val logicalName = BackupCrypto.stripEncryptedExtension(item.name)
-                            .trim()
-                            .lowercase(Locale.US)
-                        val folderKey = destVpath to logicalName
-                        val candidates = existingByFolderAndName[folderKey].orEmpty()
+                        )
+                        val normVpath = DuplicateDetector.normalizeVpath(destVpath)
+                        val logicalName = DuplicateDetector.canonicalLogicalName(item.name)
+                        val folderKey = normVpath to logicalName
                         val willEncrypt = prefs.isFolderEncrypted(srcUri)
                         val willCompress = prefs.backupQuality == BackupQuality.STORAGE_SAVER
-                        val matchedRemote = candidates.firstOrNull { existing ->
-                            val existingEnc = existing.isEncryptedVault ||
-                                BackupCrypto.isEncryptedFileName(existing.fileName)
-                            if (existingEnc || willEncrypt || willCompress) {
-                                true
+                        val itemUri = runCatching {
+                            if (item.absolutePath.startsWith("/")) {
+                                android.net.Uri.fromFile(File(item.absolutePath))
                             } else {
-                                existing.fileSize == item.size ||
-                                    existing.fileSize <= 0L ||
-                                    item.lastModified <= existing.date + 2_000L
+                                android.net.Uri.parse(item.absolutePath)
                             }
-                        }
-                        if (matchedRemote != null || !claimedInFolder.add(folderKey)) {
+                        }.getOrNull()
+                        val dupCheck = duplicateDetector.checkDuplicate(
+                            index = dupIndex,
+                            candidate = DuplicateDetector.Candidate(
+                                chatId = destChatId,
+                                virtualPath = destVpath,
+                                displayName = if (willEncrypt && !BackupCrypto.isEncryptedFileName(item.name)) {
+                                    "${item.name}${BackupCrypto.ENCRYPTED_EXT}"
+                                } else {
+                                    item.name
+                                },
+                                plaintextSize = item.size,
+                                lastModifiedMs = item.lastModified,
+                                uri = itemUri,
+                                isEncrypted = willEncrypt,
+                                isStorageSaver = willCompress,
+                                precomputedSha256 = item.sha256,
+                            ),
+                        )
+                        val batchHash = dupCheck.computedSha256?.takeIf { it.isNotBlank() }
+                        val batchDupHash = batchHash != null && !claimedHashesInChat.add(batchHash)
+                        if (dupCheck.isDuplicate || !claimedInFolder.add(folderKey) || batchDupHash) {
                             totalSkippedCount++
-                            if (matchedRemote != null) {
+                            val matchedMsgId = dupCheck.matchedEntity?.messageId
+                            if (matchedMsgId != null) {
                                 runCatching {
                                     syncedFileDao.upsert(
                                         SyncedFileEntity(
                                             localPath = item.absolutePath,
-                                            telegramMessageId = matchedRemote.messageId,
-                                            sha256 = item.sha256,
+                                            telegramMessageId = matchedMsgId,
+                                            sha256 = batchHash ?: item.sha256,
                                             size = item.size,
                                             syncedAt = System.currentTimeMillis(),
                                             folderId = folderDbId,
@@ -483,7 +493,11 @@ class BackupOrchestrator @Inject constructor(
                                 }
                             }
                         } else {
-                            dedupedToUpload += item
+                            dedupedToUpload += if (batchHash != null && item.sha256 == null) {
+                                item.copy(sha256 = batchHash)
+                            } else {
+                                item
+                            }
                         }
                     }
                     val uploadSet = dedupedToUpload.mapTo(HashSet()) { it.absolutePath }
@@ -775,6 +789,27 @@ class BackupOrchestrator @Inject constructor(
                                         organizeByDate = liveNow.backupAutoOrganizeByDate,
                                         captureTimestampMs = captureMs,
                                     )
+                                    val plaintextSha = file.sha256 ?: staged.plaintextSha256
+                                    val blindedShaTag = plaintextSha?.let { backupCrypto.computeBlindedContentTag(it) }
+                                    val blindedPathTag = if (staged.wasEncrypted && virtualPath.isNotBlank()) {
+                                        backupCrypto.computeBlindedPathTag(virtualPath)
+                                    } else {
+                                        null
+                                    }
+                                    val blindedShaFormatted = blindedShaTag?.let(BackupCrypto::formatBlindedContentHash)
+                                    val inFlightRes = duplicateDetector.reserveInFlight(
+                                        chatId = fileTargetChatId,
+                                        virtualPath = virtualPath,
+                                        displayName = staged.effectiveName,
+                                        plaintextSha256 = plaintextSha,
+                                        blindedHash = blindedShaFormatted,
+                                    )
+                                    if (inFlightRes == null) {
+                                        stagingManager.release(staged.path)
+                                        stagedPathToRelease = null
+                                        return
+                                    }
+                                    try {
 
                                     val slotNum = startedCounter.incrementAndGet().coerceAtMost(filesToUpload)
                                     registry.updatePhase(
@@ -792,11 +827,15 @@ class BackupOrchestrator @Inject constructor(
                                         ),
                                     )
 
-                                    if (!staged.wasEncrypted && virtualPath.isNotBlank()) {
-                                        val capTag = TelegramPathTag.formatCaption(virtualPath)
-                                        if (capTag.isNotEmpty()) {
-                                            telegramClient.registerUploadMetadata(staged.path, caption = capTag)
-                                        }
+                                    val capTag = TelegramPathTag.formatMetadataCaption(
+                                        virtualPath = virtualPath,
+                                        plaintextSha256 = plaintextSha,
+                                        isEncrypted = staged.wasEncrypted,
+                                        blindedPathTag = blindedPathTag,
+                                        blindedShaTag = blindedShaTag,
+                                    )
+                                    if (capTag.isNotEmpty()) {
+                                        telegramClient.registerUploadMetadata(staged.path, caption = capTag)
                                     }
 
                                     var lastUploadProgressMs = 0L
@@ -911,7 +950,7 @@ class BackupOrchestrator @Inject constructor(
                                         SyncedFileEntity(
                                             localPath = file.absolutePath,
                                             telegramMessageId = msgId,
-                                            sha256 = file.sha256,
+                                            sha256 = plaintextSha,
                                             size = file.size,
                                             syncedAt = System.currentTimeMillis(),
                                             folderId = fileFolderDbId,
@@ -919,24 +958,32 @@ class BackupOrchestrator @Inject constructor(
                                         ),
                                     )
 
-                                    fileCacheDao.upsertAll(
-                                        listOf(
-                                            FileCacheEntity(
-                                                messageId = msgId,
-                                                chatId = fileTargetChatId,
-                                                fileName = staged.effectiveName,
-                                                fileSize = staged.effectiveSize,
-                                                mimeType = staged.effectiveMime,
-                                                thumbnailPath = generatedThumb,
-                                                remoteId = uploadResult.remoteId,
-                                                date = captureMs,
-                                                isStarred = false,
-                                                lastAccessed = 0L,
-                                                virtualPath = virtualPath,
-                                                isEncryptedVault = staged.wasEncrypted,
-                                            ),
-                                        ),
+                                    val cachedEntity = FileCacheEntity(
+                                        messageId = msgId,
+                                        chatId = fileTargetChatId,
+                                        fileName = staged.effectiveName,
+                                        fileSize = staged.effectiveSize,
+                                        mimeType = staged.effectiveMime,
+                                        thumbnailPath = generatedThumb,
+                                        remoteId = uploadResult.remoteId,
+                                        date = captureMs,
+                                        isStarred = false,
+                                        lastAccessed = 0L,
+                                        virtualPath = virtualPath,
+                                        isEncryptedVault = staged.wasEncrypted,
+                                        contentSha256 = plaintextSha,
+                                        originalSize = file.size,
                                     )
+                                    fileCacheDao.upsertAll(listOf(cachedEntity))
+                                    dupIndexByChat[fileTargetChatId]?.let { idx ->
+                                        duplicateDetector.recordUploaded(
+                                            index = idx,
+                                            entity = cachedEntity,
+                                            plaintextSha256 = plaintextSha,
+                                            blindedHash = blindedShaFormatted,
+                                            blindedPathTag = blindedPathTag,
+                                        )
+                                    }
 
                                     if (virtualPath.isNotBlank()) {
                                         cloudSyncManager.noteVirtualPathChanged(
@@ -946,6 +993,24 @@ class BackupOrchestrator @Inject constructor(
                                             schedulePush = false,
                                         )
                                         metadataDirty.set(true)
+                                    }
+                                    if (!plaintextSha.isNullOrBlank()) {
+                                        cloudSyncManager.noteContentHashRecorded(
+                                            chatId = fileTargetChatId,
+                                            messageId = msgId,
+                                            sha256 = plaintextSha,
+                                            originalSize = file.size,
+                                            isPrivateOrEncrypted = staged.wasEncrypted,
+                                            schedulePush = false,
+                                        )
+                                        if (staged.wasEncrypted) {
+                                            vaultDirty.set(true)
+                                        } else {
+                                            metadataDirty.set(true)
+                                        }
+                                    }
+                                    if (staged.wasEncrypted) {
+                                        vaultDirty.set(true)
                                     }
 
                                     if (liveNow.backupDeleteAfterUpload) {
@@ -1002,6 +1067,9 @@ class BackupOrchestrator @Inject constructor(
                                     if (stepDelay > 0L) {
                                         delay(stepDelay)
                                     }
+                                    } finally {
+                                        duplicateDetector.releaseInFlight(inFlightRes)
+                                    }
                                 }
 
                                 if (isLarge) {
@@ -1046,6 +1114,7 @@ class BackupOrchestrator @Inject constructor(
                     failedDetailsJson = BackupFailureRecord.encode(failures),
                     bytesUploaded = bytesUploadedTotal,
                     triggerCloudSync = anyMetadataChanged,
+                    triggerVaultSync = vaultDirty.get(),
                 )
                 registry.updatePhase(BackupPhase.Cancelled(filesUploaded, filesToUpload))
                 notifier.showResult(
@@ -1081,6 +1150,7 @@ class BackupOrchestrator @Inject constructor(
                 failedDetailsJson = BackupFailureRecord.encode(failures),
                 bytesUploaded = bytesUploadedTotal,
                 triggerCloudSync = anyMetadataChanged,
+                triggerVaultSync = vaultDirty.get(),
             )
 
             notifier.showResult(
@@ -1122,6 +1192,7 @@ class BackupOrchestrator @Inject constructor(
                         failedDetailsJson = BackupFailureRecord.encode(failures),
                         bytesUploaded = bytesNow,
                         triggerCloudSync = syncDirty,
+                        triggerVaultSync = vaultDirty.get(),
                     )
                 } catch (e: Throwable) {
                     Log.w("BackupOrchestrator: finalize failed during cancellation", e)
@@ -1286,7 +1357,7 @@ class BackupOrchestrator @Inject constructor(
 
             val folderToUpload = toUploadByUri[folderUri].orEmpty()
             val filesToRecordForFolder = if (prefs.backupZipIncremental) folderToUpload else scannedByUri[folderUri].orEmpty()
-            if (prefs.backupZipIncremental && folderToUpload.isEmpty()) {
+            if (folderToUpload.isEmpty()) {
                 foldersSucceeded++
                 continue
             }
@@ -1637,6 +1708,7 @@ class BackupOrchestrator @Inject constructor(
         failedDetailsJson: String? = null,
         bytesUploaded: Long = 0L,
         triggerCloudSync: Boolean = false,
+        triggerVaultSync: Boolean = false,
     ) {
         try {
             val existing = syncLogDao.get(jobId)
@@ -1661,6 +1733,9 @@ class BackupOrchestrator @Inject constructor(
             syncLogDao.deleteOlderThan(System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000))
             if (uploaded > 0 || triggerCloudSync) {
                 cloudSyncManager.schedulePushMetadata()
+            }
+            if (triggerVaultSync && backupCrypto.hasVaultPassphrase()) {
+                cloudSyncManager.schedulePushVaultIndex()
             }
         } catch (t: CancellationException) {
             throw t
