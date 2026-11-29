@@ -15,6 +15,7 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadQueueState
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.UploadBatchSummary
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.UploadQueueState
 import com.tgdrive.core.download.UploadTracker
@@ -80,6 +81,7 @@ class FolderSubfolderLogicTest {
     private lateinit var dlStateFlow: MutableStateFlow<DownloadQueueState>
     private lateinit var uploadStateFlow: MutableStateFlow<UploadQueueState>
     private lateinit var completedEventsFlow: MutableSharedFlow<Long>
+    private lateinit var batchSummaryEventsFlow: MutableSharedFlow<UploadBatchSummary>
     private lateinit var thumbReadyFlow: MutableSharedFlow<Pair<Long, Long>>
     private lateinit var cloudMetaVersionFlow: MutableStateFlow<Int>
     private lateinit var newMessagesFlow: MutableSharedFlow<TelegramMessage>
@@ -120,6 +122,7 @@ class FolderSubfolderLogicTest {
         dlStateFlow = MutableStateFlow(DownloadQueueState())
         uploadStateFlow = MutableStateFlow(UploadQueueState())
         completedEventsFlow = MutableSharedFlow()
+        batchSummaryEventsFlow = MutableSharedFlow()
         thumbReadyFlow = MutableSharedFlow(extraBufferCapacity = 32)
         cloudMetaVersionFlow = MutableStateFlow(0)
         newMessagesFlow = MutableSharedFlow(extraBufferCapacity = 32)
@@ -134,6 +137,7 @@ class FolderSubfolderLogicTest {
         every { downloadManager.state } returns dlStateFlow
         every { uploadManager.uploads } returns uploadStateFlow
         every { uploadManager.completedChatEvents } returns completedEventsFlow
+        every { uploadManager.batchSummaryEvents } returns batchSummaryEventsFlow
         every { mediaThumbnailCache.thumbnailReady } returns thumbReadyFlow
         every { cloudSyncManager.cloudMetaVersion } returns cloudMetaVersionFlow
         every { telegramClient.newMessages } returns newMessagesFlow
@@ -146,6 +150,7 @@ class FolderSubfolderLogicTest {
         coEvery { cloudSyncManager.syncFromCloud() } returns true
         every { cloudSyncManager.getCloudVirtualPath(any(), any()) } returns null
         every { cloudSyncManager.getCloudEncryptedThumbRemoteId(any(), any()) } returns null
+        every { cloudSyncManager.getCloudContentHash(any(), any()) } returns null
 
         every { fileCacheDao.observeForChat(chatId, any(), any()) } returns dbItemsFlow
         coEvery { fileCacheDao.forChat(chatId) } answers { dbItemsFlow.value }
