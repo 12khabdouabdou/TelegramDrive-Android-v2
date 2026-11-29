@@ -15,7 +15,6 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadQueueState
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
-import com.tgdrive.core.download.UploadBatchSummary
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.UploadQueueState
 import com.tgdrive.core.download.UploadTracker
@@ -81,7 +80,7 @@ class FolderSubfolderLogicTest {
     private lateinit var dlStateFlow: MutableStateFlow<DownloadQueueState>
     private lateinit var uploadStateFlow: MutableStateFlow<UploadQueueState>
     private lateinit var completedEventsFlow: MutableSharedFlow<Long>
-    private lateinit var batchSummaryEventsFlow: MutableSharedFlow<UploadBatchSummary>
+    private lateinit var batchSummaryEventsFlow: MutableSharedFlow<UploadManager.UploadBatchSummary>
     private lateinit var thumbReadyFlow: MutableSharedFlow<Pair<Long, Long>>
     private lateinit var cloudMetaVersionFlow: MutableStateFlow<Int>
     private lateinit var newMessagesFlow: MutableSharedFlow<TelegramMessage>
