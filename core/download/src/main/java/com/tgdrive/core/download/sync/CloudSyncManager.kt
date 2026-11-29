@@ -313,11 +313,16 @@ class CloudSyncManager @Inject constructor(
         }
     }
 
-    fun getCloudContentHash(chatId: Long, messageId: Long): Pair<String, Long>? {
+    data class CloudContentHashValue(
+        val sha256: String,
+        val originalSize: Long,
+    )
+
+    fun getCloudContentHash(chatId: Long, messageId: Long): CloudContentHashValue? {
         val rec = localVaultContentHashTimestamps[chatId to messageId]
             ?: localContentHashTimestamps[chatId to messageId]
             ?: return null
-        return rec.sha256 to rec.originalSize
+        return CloudContentHashValue(rec.sha256, rec.originalSize)
     }
 
     /**

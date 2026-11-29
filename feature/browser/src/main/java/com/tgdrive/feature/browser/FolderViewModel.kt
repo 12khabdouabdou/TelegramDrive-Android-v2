@@ -2576,9 +2576,9 @@ class FolderViewModel
             val cloudHash = cloudSyncManager.getCloudContentHash(chatId, id)
             val isEnc = BackupCrypto.isEncryptedFileName(fileName) ||
                 contentHashFromCaption.startsWith(BackupCrypto.BLINDED_HASH_PREFIX)
-            val resolvedSha = cloudHash?.first?.takeIf { it.isNotBlank() }
+            val resolvedSha = cloudHash?.sha256?.takeIf { it.isNotBlank() }
                 ?: contentHashFromCaption.takeIf { it.isNotBlank() }
-            val resolvedOrigSize = cloudHash?.second?.takeIf { it > 0L }
+            val resolvedOrigSize = cloudHash?.originalSize?.takeIf { it > 0L }
                 ?: if (isEnc) 0L else fileSize
             return FileCacheEntity(
                 messageId = id,

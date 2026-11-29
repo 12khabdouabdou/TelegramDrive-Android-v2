@@ -204,8 +204,8 @@ class DuplicateDetector @Inject constructor(
             if (rawRow.messageId in trashedIds) continue
             val cloudVpath = runCatching { cloudSyncManager.getCloudVirtualPath(chatId, rawRow.messageId) }.getOrNull()
             val vpath = rawRow.virtualPath.ifBlank { cloudVpath.orEmpty() }
-            val cloudHashPair = runCatching { cloudSyncManager.getCloudContentHash(chatId, rawRow.messageId) }.getOrNull()
-            val cloudSha = cloudHashPair?.first
+            val cloudHashVal = runCatching { cloudSyncManager.getCloudContentHash(chatId, rawRow.messageId) }.getOrNull()
+            val cloudSha = cloudHashVal?.sha256
             val rawSha = rawRow.contentSha256
             val resolvedSha = when {
                 !cloudSha.isNullOrBlank() &&
@@ -215,7 +215,7 @@ class DuplicateDetector @Inject constructor(
                 else -> null
             }
             val resolvedOrigSize = rawRow.originalSize.takeIf { it > 0L }
-                ?: cloudHashPair?.second?.takeIf { it > 0L }
+                ?: cloudHashVal?.originalSize?.takeIf { it > 0L }
                 ?: if (BackupCrypto.isEncryptedFileName(rawRow.fileName) || rawRow.isEncryptedVault) 0L else rawRow.fileSize
 
             val row = if (vpath == rawRow.virtualPath &&
@@ -589,9 +589,9 @@ class DuplicateDetector @Inject constructor(
         val cloudHash = runCatching { cloudSyncManager.getCloudContentHash(chatId, id) }.getOrNull()
         val isEnc = BackupCrypto.isEncryptedFileName(fileName) ||
             contentHashFromCaption.startsWith(BackupCrypto.BLINDED_HASH_PREFIX)
-        val resolvedSha = cloudHash?.first?.takeIf { it.isNotBlank() }
+        val resolvedSha = cloudHash?.sha256?.takeIf { it.isNotBlank() }
             ?: contentHashFromCaption.takeIf { it.isNotBlank() }
-        val resolvedOrigSize = cloudHash?.second?.takeIf { it > 0L }
+        val resolvedOrigSize = cloudHash?.originalSize?.takeIf { it > 0L }
             ?: if (isEnc) 0L else fileSize
         return FileCacheEntity(
             messageId = id,
