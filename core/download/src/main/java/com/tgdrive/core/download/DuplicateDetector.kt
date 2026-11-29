@@ -205,11 +205,13 @@ class DuplicateDetector @Inject constructor(
             val cloudVpath = runCatching { cloudSyncManager.getCloudVirtualPath(chatId, rawRow.messageId) }.getOrNull()
             val vpath = rawRow.virtualPath.ifBlank { cloudVpath.orEmpty() }
             val cloudHashPair = runCatching { cloudSyncManager.getCloudContentHash(chatId, rawRow.messageId) }.getOrNull()
+            val cloudSha = cloudHashPair?.first
+            val rawSha = rawRow.contentSha256
             val resolvedSha = when {
-                !cloudHashPair?.first.isNullOrBlank() &&
-                    (rawRow.contentSha256.isNullOrBlank() || rawRow.contentSha256.startsWith(BackupCrypto.BLINDED_HASH_PREFIX)) ->
-                    cloudHashPair!!.first
-                !rawRow.contentSha256.isNullOrBlank() -> rawRow.contentSha256
+                !cloudSha.isNullOrBlank() &&
+                    (rawSha.isNullOrBlank() || rawSha.startsWith(BackupCrypto.BLINDED_HASH_PREFIX)) ->
+                    cloudSha
+                !rawSha.isNullOrBlank() -> rawSha
                 else -> null
             }
             val resolvedOrigSize = rawRow.originalSize.takeIf { it > 0L }

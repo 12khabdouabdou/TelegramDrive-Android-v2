@@ -1308,9 +1308,10 @@ class CloudSyncManager @Inject constructor(
         merged.contentHashes.forEach { rec ->
             localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
             val local = existingByKey[rec.chatId to rec.messageId]
+            val localSha = local?.contentSha256
             if (local != null &&
-                (local.contentSha256.isNullOrBlank() ||
-                    local.contentSha256.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) ||
+                (localSha.isNullOrBlank() ||
+                    localSha.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) ||
                     (rec.originalSize > 0L && local.originalSize <= 0L))
             ) {
                 hashUpdates.add(
