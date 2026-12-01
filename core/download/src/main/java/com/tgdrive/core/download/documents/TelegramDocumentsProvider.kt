@@ -636,6 +636,22 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         throw FileNotFoundException("Cached file unavailable and cannot stream: $documentId")
     }
 
+    private fun findContainedFile(root: File, subdir: String, fileName: String): File? {
+        return try {
+            val rootCanonical = root.canonicalPath + File.separator
+            val parent = if (subdir.isEmpty()) root else File(root, subdir)
+            val candidate = File(parent, fileName)
+            val candidateCanonical = candidate.canonicalPath
+            if (candidateCanonical.startsWith(rootCanonical) && candidate.isFile) {
+                candidate
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun guessMimeType(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
@@ -678,3 +694,4 @@ class TelegramDocumentsProvider : DocumentsProvider() {
     private val proxyThread: HandlerThread by lazy {
         HandlerThread("tgdrive-saf-proxy").apply { start() }
     }
+}
