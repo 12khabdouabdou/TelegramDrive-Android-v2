@@ -50,7 +50,7 @@ import javax.inject.Singleton
  * `"TelegramDrive System"` channel on Telegram using compact gzipped JSON snapshots.
  */
 @Singleton
-class CloudSyncManager internal constructor(
+class CloudSyncManager private constructor(
     private val ctx: Context,
     private val telegramClient: TelegramClient,
     private val fileCacheDao: FileCacheDao,
@@ -63,6 +63,7 @@ class CloudSyncManager internal constructor(
     private val backupCrypto: BackupCrypto,
     private val dispatchers: DispatchersProvider,
     private val syncOutboxDao: SyncOutboxDao?,
+    @Suppress("UNUSED_PARAMETER") marker: Byte,
 ) {
     @Inject
     constructor(
@@ -90,7 +91,8 @@ class CloudSyncManager internal constructor(
         preferences = preferences,
         backupCrypto = backupCrypto,
         dispatchers = dispatchers,
-        syncOutboxDao = syncOutboxDao as SyncOutboxDao?,
+        syncOutboxDao = syncOutboxDao,
+        marker = 0,
     )
 
     constructor(
@@ -118,6 +120,7 @@ class CloudSyncManager internal constructor(
         backupCrypto = backupCrypto,
         dispatchers = dispatchers,
         syncOutboxDao = null,
+        marker = 0,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
