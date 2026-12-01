@@ -81,6 +81,7 @@ class OfflinePinStoreTest {
                 fileName = "other.bin",
                 fileSize = 11L,
                 mimeType = "application/octet-stream",
+                thumbnailPath = null,
                 bucket = "OTHER",
                 date = 1L,
                 isPinnedOffline = true,
