@@ -112,6 +112,7 @@ class BackupOrchestratorTest {
         coEvery { telegramClient.maxUploadSizeBytes() } returns 2_000_000_000L
         coEvery { syncLogDao.get(any()) } returns null
         every { stagingManager.extractCaptureTimestampMs(any(), any(), any()) } answers { thirdArg() }
+        every { stagingManager.extractExifLatLng(any(), any()) } returns null
 
         orchestrator = BackupOrchestrator(
             ctx = ctx,
