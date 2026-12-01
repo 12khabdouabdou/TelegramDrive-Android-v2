@@ -36,7 +36,7 @@ class TrashViewModelTest {
     private val telegramClient: TelegramClient = mockk(relaxed = true)
     private val cloudSyncManager: CloudSyncManager = mockk(relaxed = true)
     private val trashFlow = MutableStateFlow<List<TrashEntryEntity>>(emptyList())
-    private val metaVersionFlow = MutableStateFlow(0L)
+    private val metaVersionFlow = MutableStateFlow(0)
 
     @BeforeEach
     fun setUp() {
