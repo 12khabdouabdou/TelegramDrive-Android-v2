@@ -12,7 +12,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -442,7 +441,7 @@ fun PhotoEditorSheet(
  * Media3 Transformer Video Editor sheet supporting start/end trimming and audio muting,
  * exporting to Downloads or uploading back to Telegram Drive.
  */
-@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoEditorSheet(
     sourcePath: String,
@@ -667,7 +666,7 @@ private suspend fun renderEditedPhotoFile(
     }
 }
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 private suspend fun transcodeTrimmedVideo(
     ctx: Context,
     sourcePath: String,
