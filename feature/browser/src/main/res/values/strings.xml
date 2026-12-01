@@ -508,7 +508,6 @@
     <string name="browser_copy_to_title">Make a copy in…</string>
     <string name="browser_move_here">Move here</string>
     <string name="browser_copy_here">Copy here</string>
-    <string name="browser_new_subfolder">New subfolder</string>
     <string name="browser_no_nested_subfolders">No nested subfolders here</string>
     <string name="browser_pin_folder_offline">Make folder available offline</string>
     <string name="browser_unpin_folder_offline">Remove folder offline pin</string>
