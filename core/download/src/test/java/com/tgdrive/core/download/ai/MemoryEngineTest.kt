@@ -35,6 +35,7 @@ class MemoryEngineTest {
             photo(2L, d0.plusDays(1), 48.8570, 2.3510, "coffee, loc:paris"),
             photo(3L, d0.plusDays(2), 48.8550, 2.3530, "street, loc:paris"),
             photo(4L, d0.plusDays(3), 48.8560, 2.3540, "restaurant, food, loc:paris"),
+            photo(5L, d0.plusDays(4), 48.8562, 2.3525, "park, city, loc:paris"),
         )
         val lyonTrip = listOf(
             photo(10L, d0.plusDays(10), 45.7640, 4.8357, "food, meal, loc:lyon"),

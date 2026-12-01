@@ -95,7 +95,13 @@ object MediaQualityScorer {
             meanLuma > 235f -> ((255f - meanLuma) / 20f).coerceIn(0.25f, 1f)
             else -> 1f
         }
-        val combined = (sharpNorm * 0.72f + lumaNorm * 0.28f).coerceIn(0.01f, 1f)
+        var combined = (sharpNorm * 0.72f + lumaNorm * 0.28f).coerceIn(0.01f, 1f)
+        if (meanLuma < DARK_LUMA_THRESHOLD) {
+            combined = minOf(combined, ((meanLuma / DARK_LUMA_THRESHOLD) * 0.25f).coerceIn(0.01f, 0.25f))
+        }
+        if (variance < BLUR_VARIANCE_THRESHOLD) {
+            combined = minOf(combined, ((variance / BLUR_VARIANCE_THRESHOLD) * 0.27f).coerceIn(0.01f, 0.27f))
+        }
 
         return MediaQualityReport(
             score = combined,

@@ -52,10 +52,11 @@ object MemoryEngine {
             .sortedBy { normalizeMillis(it.date) }
         if (geo.size < TRIP_MIN_ITEMS) return emptyList()
 
-        val lats = geo.mapNotNull { it.exifLat }.sorted()
-        val lngs = geo.mapNotNull { it.exifLng }.sorted()
-        val homeLat = lats[lats.size / 2]
-        val homeLng = lngs[lngs.size / 2]
+        val homeCluster = geo.groupBy { item ->
+            ((item.exifLat ?: 0.0) * 2.0).toInt() to ((item.exifLng ?: 0.0) * 2.0).toInt()
+        }.values.maxByOrNull { it.size }.orEmpty()
+        val homeLat = homeCluster.mapNotNull { it.exifLat }.average()
+        val homeLng = homeCluster.mapNotNull { it.exifLng }.average()
 
         val away = geo.filter { item ->
             haversineKm(homeLat, homeLng, item.exifLat!!, item.exifLng!!) >= TRIP_MIN_HOME_KM
