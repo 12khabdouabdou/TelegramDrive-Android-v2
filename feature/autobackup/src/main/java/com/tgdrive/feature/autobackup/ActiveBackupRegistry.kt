@@ -87,7 +87,7 @@ class ActiveBackupRegistry @Inject constructor(
         val snap = when (phase) {
             is BackupPhase.Scanning -> BackupProgressSnapshot(
                 active = true,
-                label = "Scanning ${phase.scannedFiles} files…",
+                label = "Scanning ${phase.filesFound} files…",
                 current = phase.foldersDone,
                 total = phase.foldersTotal,
             )
@@ -99,6 +99,12 @@ class ActiveBackupRegistry @Inject constructor(
                 active = true,
                 label = "Backing up ${phase.current}/${phase.total}",
                 current = phase.current,
+                total = phase.total,
+            )
+            is BackupPhase.Finalizing -> BackupProgressSnapshot(
+                active = true,
+                label = "Finishing backup (${phase.uploaded}/${phase.total})…",
+                current = phase.uploaded,
                 total = phase.total,
             )
             is BackupPhase.Idle,

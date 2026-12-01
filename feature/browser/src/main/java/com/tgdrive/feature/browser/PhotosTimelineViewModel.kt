@@ -785,7 +785,7 @@ class PhotosTimelineViewModel @Inject constructor(
             for ((chatId, msgId) in keys) {
                 runCatching {
                     fileCacheDao.setLocked(chatId, msgId, true)
-                    cloudSyncManager.noteLockedChanged(chatId, msgId, true)
+                    cloudSyncManager.noteLockChanged(chatId, msgId, true)
                     hiddenCount++
                 }
             }

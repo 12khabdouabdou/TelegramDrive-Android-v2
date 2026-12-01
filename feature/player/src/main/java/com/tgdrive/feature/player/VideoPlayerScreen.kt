@@ -521,7 +521,7 @@ class VideoPlayerViewModel @Inject constructor(
     suspend fun toggleVaultLock(entry: FileCacheEntity): Boolean = withContext(dispatchers.io) {
         val next = !entry.isLocked
         fileCacheDao.setLocked(entry.chatId, entry.messageId, next)
-        cloudSyncManager.noteLockedChanged(entry.chatId, entry.messageId, next)
+        cloudSyncManager.noteLockChanged(entry.chatId, entry.messageId, next)
         next
     }
 

@@ -167,7 +167,7 @@ class QuickFileActions @Inject constructor(
 
     suspend fun setLocked(item: FileCacheEntity, locked: Boolean): String = withContext(dispatchers.io) {
         fileCacheDao.setLocked(item.chatId, item.messageId, locked)
-        cloudSyncManager.noteLockedChanged(item.chatId, item.messageId, locked)
+        cloudSyncManager.noteLockChanged(item.chatId, item.messageId, locked)
         if (locked) appContext.getString(R.string.details_locked_hidden) else "Removed from Private Vault"
     }
 
