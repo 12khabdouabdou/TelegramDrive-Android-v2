@@ -27,9 +27,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -130,6 +134,8 @@ fun ImagePlayerScreen(
     var isCurrentZoomed by remember { mutableStateOf(false) }
     var showExifSheet by remember { mutableStateOf(false) }
     var showCropDialog by remember { mutableStateOf(false) }
+    var showEditorSheet by remember { mutableStateOf(false) }
+    var inlineVideoMuted by remember { mutableStateOf(true) }
     var exifInfo by remember { mutableStateOf<ImageExifInfo?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
@@ -265,36 +271,65 @@ fun ImagePlayerScreen(
 
             when {
                 isVideoPage -> {
-                    val thumbFile = remember(ref.entity?.thumbnailPath) {
-                        ref.entity?.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
-                    }
+                    val isCurrent = page == pagerState.currentPage
+                    val remoteId = ref.entity?.remoteId.orEmpty()
+                    val canInlinePlay = pagePath != null || remoteId.isNotBlank()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .clickable { showChrome = !showChrome },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (thumbFile != null) {
-                            AsyncImage(
-                                model = thumbFile,
-                                contentDescription = ref.entity?.fileName,
-                                contentScale = ContentScale.Fit,
+                        if (canInlinePlay) {
+                            InlineVideoPlayerView(
+                                localPath = pagePath,
+                                playWhenReady = isCurrent,
+                                muted = inlineVideoMuted,
+                                useController = isCurrent,
+                                remoteId = remoteId,
+                                chatId = ref.chatId,
+                                messageId = ref.messageId,
+                                fallbackBytes = ref.entity?.fileSize ?: 0L,
+                                telegramClient = vm.telegramClient,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        IconButton(
-                            onClick = { onOpenVideo(ref.chatId, ref.messageId) },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.65f)),
-                        ) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(R.string.player_video_play),
-                                tint = Color.White,
-                                modifier = Modifier.size(40.dp),
-                            )
+                        if (showChrome) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 16.dp, bottom = 92.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                IconButton(
+                                    onClick = { inlineVideoMuted = !inlineVideoMuted },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.58f)),
+                                ) {
+                                    Icon(
+                                        imageVector = if (inlineVideoMuted) {
+                                            Icons.AutoMirrored.Filled.VolumeOff
+                                        } else {
+                                            Icons.AutoMirrored.Filled.VolumeUp
+                                        },
+                                        contentDescription = "Toggle audio",
+                                        tint = Color.White,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onOpenVideo(ref.chatId, ref.messageId) },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.58f)),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Fullscreen,
+                                        contentDescription = stringResource(R.string.player_video_play),
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -461,6 +496,21 @@ fun ImagePlayerScreen(
                 val activeIsVideo = activeRef.entity?.let {
                     classifyFile(it.mimeType, it.fileName) == FileBucket.VIDEOS
                 } ?: false
+                if (activePath != null) {
+                    IconButton(
+                        onClick = { showEditorSheet = true },
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Edit media",
+                            tint = Color.White,
+                        )
+                    }
+                }
                 if (!activeIsVideo && activePath != null) {
                     IconButton(
                         onClick = { showCropDialog = true },
@@ -705,6 +755,53 @@ fun ImagePlayerScreen(
                 }
             },
         )
+    }
+
+    if (showEditorSheet && activePath != null) {
+        val targetEntity = activeRef.entity
+        val targetChatId = targetEntity?.chatId ?: activeRef.chatId
+        val targetVpath = targetEntity?.virtualPath.orEmpty()
+        val isVid = targetEntity?.let { classifyFile(it.mimeType, it.fileName) == FileBucket.VIDEOS } ?: false
+        if (isVid) {
+            VideoEditorSheet(
+                sourcePath = activePath,
+                originalName = targetEntity?.fileName ?: "video.mp4",
+                onExportDownloads = { file, name ->
+                    val ok = vm.exportLocalFileToDownloads(file, name, "video/mp4")
+                    Toast.makeText(
+                        context,
+                        if (ok) "Saved trimmed copy to Downloads" else "Export failed",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    ok
+                },
+                onSaveCopyToDrive = { file, name ->
+                    vm.uploadEditedMediaFile(targetChatId, file, name, "video/mp4", targetVpath)
+                    Toast.makeText(context, "Uploading edited video copy…", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { showEditorSheet = false },
+            )
+        } else {
+            PhotoEditorSheet(
+                sourcePath = activePath,
+                originalName = targetEntity?.fileName ?: "photo.jpg",
+                baseRotationDeg = rotations[activeRef.chatId to activeRef.messageId] ?: 0f,
+                onExportDownloads = { file, name ->
+                    val ok = vm.exportLocalFileToDownloads(file, name, "image/jpeg")
+                    Toast.makeText(
+                        context,
+                        if (ok) "Saved edited copy to Downloads" else "Export failed",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    ok
+                },
+                onSaveCopyToDrive = { file, name ->
+                    vm.uploadEditedMediaFile(targetChatId, file, name, "image/jpeg", targetVpath)
+                    Toast.makeText(context, "Uploading edited photo copy…", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { showEditorSheet = false },
+            )
+        }
     }
 
     if (showExifSheet) {

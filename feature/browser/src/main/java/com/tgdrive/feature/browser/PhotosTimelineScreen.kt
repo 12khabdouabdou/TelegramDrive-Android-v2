@@ -1,8 +1,13 @@
 package com.tgdrive.feature.browser
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +61,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -155,6 +161,21 @@ fun PhotosTimelineScreen(
     var renameAlbumTarget by remember { mutableStateOf<AlbumCollection?>(null) }
     var pickCoverAlbumTarget by remember { mutableStateOf<AlbumCollection?>(null) }
     var activeMemory by remember { mutableStateOf<MemoryHighlight?>(null) }
+    var showHygieneSheet by remember { mutableStateOf(false) }
+    var placesMapMode by remember { mutableStateOf(true) }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.any { it }) {
+            vm.refreshLocalMedia()
+        }
+    }
+    val localDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) {
+        vm.refreshLocalMedia()
+    }
 
     LaunchedEffect(state.snackbarEvent?.id) {
         val ev = state.snackbarEvent ?: return@LaunchedEffect
@@ -171,29 +192,40 @@ fun PhotosTimelineScreen(
 
     val openedAlbum = state.activeAlbum
     val openedPlace = state.activePlace
-    BackHandler(enabled = selectionMode || openedAlbum != null || openedPlace != null) {
+    val openedPerson = state.activePerson
+    BackHandler(enabled = selectionMode || openedAlbum != null || openedPlace != null || openedPerson != null) {
         when {
             selectionMode -> vm.clearSelection()
             openedAlbum != null -> vm.openAlbum(null)
             openedPlace != null -> vm.openPlace(null)
+            openedPerson != null -> vm.openPersonCluster(null)
         }
     }
 
     val showMemories = state.viewMode == PhotosViewMode.TIMELINE &&
         state.memories.isNotEmpty() &&
         state.filter == MediaFilter.ALL
-    val sectionAnchorList = remember(state.sections, showMemories) {
-        val anchors = mutableListOf<Pair<Int, String>>()
-        var idx = if (showMemories) 1 else 0
+    val showDeviceStrip = state.viewMode == PhotosViewMode.TIMELINE &&
+        state.showLocalDeviceMedia &&
+        state.localMedia.isNotEmpty()
+    val headerSlotCount = (if (showMemories) 1 else 0) + (if (showDeviceStrip) 1 else 0)
+    val sectionAnchorList = remember(state.sections, headerSlotCount) {
+        val anchors = mutableListOf<Triple<Int, String, Int>>()
+        var idx = headerSlotCount
+        var cumulativeItems = 0
         for (section in state.sections) {
-            anchors += idx to section.monthLabel
+            anchors += Triple(idx, section.monthLabel, cumulativeItems)
             idx += 1 + section.items.size
+            cumulativeItems += section.items.size
         }
         anchors
     }
-    val anchorBySectionKey = remember(state.sections, showMemories) {
+    val totalTimelineItems = remember(state.sections) {
+        state.sections.sumOf { it.items.size }.coerceAtLeast(1)
+    }
+    val anchorBySectionKey = remember(state.sections, headerSlotCount) {
         val map = LinkedHashMap<String, Int>()
-        var idx = if (showMemories) 1 else 0
+        var idx = headerSlotCount
         for (section in state.sections) {
             map[section.key] = idx
             idx += 1 + section.items.size
@@ -206,11 +238,12 @@ fun PhotosTimelineScreen(
     var scrubberFraction by remember { mutableFloatStateOf(0f) }
     var gridHeightPx by remember { mutableIntStateOf(1) }
 
-    LaunchedEffect(gridState.firstVisibleItemIndex, sectionAnchorList, scrubberDragging) {
+    LaunchedEffect(gridState.firstVisibleItemIndex, sectionAnchorList, totalTimelineItems, scrubberDragging) {
         if (scrubberDragging || sectionAnchorList.size < 2) return@LaunchedEffect
         val visible = gridState.firstVisibleItemIndex
         val pos = sectionAnchorList.indexOfLast { it.first <= visible }.coerceAtLeast(0)
-        scrubberFraction = (pos.toFloat() / sectionAnchorList.lastIndex.toFloat()).coerceIn(0f, 1f)
+        val cumItems = sectionAnchorList[pos].third
+        scrubberFraction = (cumItems.toFloat() / totalTimelineItems.toFloat()).coerceIn(0f, 1f)
     }
 
     val openImageForCurrentView: (Long, Long) -> Unit = { chatId, msgId ->
@@ -337,8 +370,8 @@ fun PhotosTimelineScreen(
                         ),
                     )
                 }
-                openedAlbum != null || openedPlace != null -> {
-                    val title = openedAlbum?.title ?: openedPlace?.title.orEmpty()
+                openedAlbum != null || openedPlace != null || openedPerson != null -> {
+                    val title = openedAlbum?.title ?: openedPlace?.title ?: openedPerson?.displayName.orEmpty()
                     TopAppBar(
                         windowInsets = WindowInsets(0, 0, 0, 0),
                         title = {
@@ -352,7 +385,11 @@ fun PhotosTimelineScreen(
                         navigationIcon = {
                             IconButton(
                                 onClick = {
-                                    if (openedAlbum != null) vm.openAlbum(null) else vm.openPlace(null)
+                                    when {
+                                        openedAlbum != null -> vm.openAlbum(null)
+                                        openedPlace != null -> vm.openPlace(null)
+                                        else -> vm.openPersonCluster(null)
+                                    }
                                 },
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browser_back))
@@ -448,6 +485,13 @@ fun PhotosTimelineScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(onClick = { showHygieneSheet = true }) {
+                            Icon(
+                                Icons.Filled.CleaningServices,
+                                contentDescription = "Library Hygiene",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         IconButton(onClick = vm::scanSimilarShots) {
                             Icon(
                                 Icons.Filled.AutoAwesome,
@@ -509,7 +553,7 @@ fun PhotosTimelineScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            if (openedAlbum == null && openedPlace == null) {
+            if (openedAlbum == null && openedPlace == null && openedPerson == null) {
                 PhotosSegmentedTabs(
                     activeMode = state.viewMode,
                     onSelectMode = vm::setViewMode,
@@ -564,6 +608,27 @@ fun PhotosTimelineScreen(
                         },
                     )
                 }
+                openedPerson != null -> {
+                    SimpleMediaGrid(
+                        items = openedPerson.mediaItems,
+                        columns = state.columns,
+                        selectedIds = state.selectedIds,
+                        videoDurations = state.videoDurations,
+                        onRequestThumb = vm::requestThumbnail,
+                        onRequestVideoDuration = vm::ensureVideoDuration,
+                        onItemClick = { item ->
+                            if (selectionMode) {
+                                vm.toggleSelect(item.chatId, item.messageId)
+                            } else {
+                                vm.openMedia(item, openImageForCurrentView, onOpenVideo)
+                            }
+                        },
+                        onItemLongClick = { item ->
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.toggleSelect(item.chatId, item.messageId)
+                        },
+                    )
+                }
                 state.viewMode == PhotosViewMode.ALBUMS -> {
                     AlbumsGridView(
                         albums = state.albums,
@@ -571,13 +636,46 @@ fun PhotosTimelineScreen(
                         onCreateAlbum = { showCreateAlbumDialog = true },
                     )
                 }
-                state.viewMode == PhotosViewMode.PLACES -> {
-                    PlacesGridView(
-                        places = state.places,
-                        scanningExif = state.scanningExif,
-                        onScanExif = vm::scanLocalExifLocations,
-                        onOpenPlace = { vm.openPlace(it) },
+                state.viewMode == PhotosViewMode.PEOPLE -> {
+                    PeoplePetsGridView(
+                        clusters = state.peopleClusters,
+                        onOpenCluster = { vm.openPersonCluster(it.clusterId) },
+                        onRenameCluster = vm::renamePersonCluster,
+                        onMergeClusters = vm::mergePersonClusters,
+                        onScanFacesNow = vm::scanFacesNow,
                     )
+                }
+                state.viewMode == PhotosViewMode.PLACES -> {
+                    if (placesMapMode) {
+                        PlacesSlippyMapView(
+                            places = state.places,
+                            allGeotaggedMedia = state.geotaggedMedia,
+                            scanningExif = state.scanningExif,
+                            onScanExif = vm::scanLocalExifLocations,
+                            onSwitchToList = { placesMapMode = false },
+                            onOpenMedia = { item -> vm.openMedia(item, openImageForCurrentView, onOpenVideo) },
+                            onOpenPlace = { vm.openPlace(it) },
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = { placesMapMode = true }) {
+                                    Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Interactive Map")
+                                }
+                            }
+                            PlacesGridView(
+                                places = state.places,
+                                scanningExif = state.scanningExif,
+                                onScanExif = vm::scanLocalExifLocations,
+                                onOpenPlace = { vm.openPlace(it) },
+                            )
+                        }
+                    }
                 }
                 else -> {
                     // TIMELINE mode
@@ -588,6 +686,61 @@ fun PhotosTimelineScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
+                        item(key = "device_media_toggle") {
+                            FilterChip(
+                                selected = state.showLocalDeviceMedia,
+                                onClick = {
+                                    if (!state.showLocalDeviceMedia && !LocalMediaScanner.hasMediaReadPermission(context)) {
+                                        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            arrayOf(
+                                                Manifest.permission.READ_MEDIA_IMAGES,
+                                                Manifest.permission.READ_MEDIA_VIDEO,
+                                            )
+                                        } else {
+                                            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                        }
+                                        mediaPermLauncher.launch(perms)
+                                    }
+                                    vm.toggleShowDeviceMedia()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.PhoneAndroid,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.photos_device_media)) },
+                                shape = TgShapes.Pill,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                border = null,
+                            )
+                        }
+                        items(TimelineZoomLevel.entries, key = { "z_${it.name}" }) { zLevel ->
+                            val zLabelRes = when (zLevel) {
+                                TimelineZoomLevel.DAY -> R.string.photos_zoom_day
+                                TimelineZoomLevel.MONTH -> R.string.photos_zoom_month
+                                TimelineZoomLevel.YEAR -> R.string.photos_zoom_year
+                            }
+                            FilterChip(
+                                selected = state.zoomLevel == zLevel,
+                                onClick = { vm.setZoomLevel(zLevel) },
+                                label = { Text(stringResource(zLabelRes)) },
+                                shape = TgShapes.Pill,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                border = null,
+                            )
+                        }
                         if (state.sections.size >= 2) {
                             item(key = "jump_month") {
                                 FilterChip(
@@ -675,6 +828,13 @@ fun PhotosTimelineScreen(
                                                             currentCols = next
                                                             vm.setColumns(next)
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        } else if (state.zoomLevel != TimelineZoomLevel.DAY) {
+                                                            val nextZoom = if (state.zoomLevel == TimelineZoomLevel.YEAR) {
+                                                                TimelineZoomLevel.MONTH
+                                                            } else {
+                                                                TimelineZoomLevel.DAY
+                                                            }
+                                                            vm.setZoomLevel(nextZoom)
                                                         }
                                                         cumulativeZoom = 1f
                                                     } else if (cumulativeZoom <= 0.78f) {
@@ -683,6 +843,13 @@ fun PhotosTimelineScreen(
                                                             currentCols = next
                                                             vm.setColumns(next)
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        } else if (state.zoomLevel != TimelineZoomLevel.YEAR) {
+                                                            val nextZoom = if (state.zoomLevel == TimelineZoomLevel.DAY) {
+                                                                TimelineZoomLevel.MONTH
+                                                            } else {
+                                                                TimelineZoomLevel.YEAR
+                                                            }
+                                                            vm.setZoomLevel(nextZoom)
                                                         }
                                                         cumulativeZoom = 1f
                                                     }
@@ -738,6 +905,30 @@ fun PhotosTimelineScreen(
                                             MemoriesStrip(
                                                 memories = state.memories,
                                                 onOpenMemory = { mem -> activeMemory = mem },
+                                            )
+                                        }
+                                    }
+
+                                    if (showDeviceStrip) {
+                                        item(span = { GridItemSpan(maxLineSpan) }, key = "device_hybrid_strip") {
+                                            DeviceMediaHybridStrip(
+                                                localMedia = state.localMedia,
+                                                onDeleteSyncedFromDevice = { target ->
+                                                    if (target.matchedCloudKey != null) {
+                                                        val sender = LocalMediaScanner.createVerifiedDeleteRequest(
+                                                            context,
+                                                            listOf(target),
+                                                        )
+                                                        if (sender != null) {
+                                                            localDeleteLauncher.launch(
+                                                                IntentSenderRequest.Builder(sender).build(),
+                                                            )
+                                                        } else {
+                                                            LocalMediaScanner.deleteVerifiedLegacy(context, listOf(target))
+                                                            vm.refreshLocalMedia()
+                                                        }
+                                                    }
+                                                },
                                             )
                                         }
                                     }
@@ -827,18 +1018,20 @@ fun PhotosTimelineScreen(
                                                         scrubberDragging = true
                                                         val f = (offset.y / gridHeightPx.toFloat()).coerceIn(0f, 1f)
                                                         scrubberFraction = f
-                                                        val idx = (f * sectionAnchorList.lastIndex).roundToInt()
+                                                        val targetCum = (f * totalTimelineItems).toInt()
+                                                        val pos = sectionAnchorList.indexOfLast { it.third <= targetCum }
                                                             .coerceIn(0, sectionAnchorList.lastIndex)
-                                                        val anchor = sectionAnchorList[idx]
+                                                        val anchor = sectionAnchorList[pos]
                                                         scrubberMonthLabel = anchor.second
                                                         scope.launch { gridState.scrollToItem(anchor.first) }
                                                     },
                                                     onVerticalDrag = { change, _ ->
                                                         val f = (change.position.y / gridHeightPx.toFloat()).coerceIn(0f, 1f)
                                                         scrubberFraction = f
-                                                        val idx = (f * sectionAnchorList.lastIndex).roundToInt()
+                                                        val targetCum = (f * totalTimelineItems).toInt()
+                                                        val pos = sectionAnchorList.indexOfLast { it.third <= targetCum }
                                                             .coerceIn(0, sectionAnchorList.lastIndex)
-                                                        val anchor = sectionAnchorList[idx]
+                                                        val anchor = sectionAnchorList[pos]
                                                         scrubberMonthLabel = anchor.second
                                                         scope.launch { gridState.scrollToItem(anchor.first) }
                                                         change.consume()
@@ -950,6 +1143,20 @@ fun PhotosTimelineScreen(
                 vm.moveSelectedToFolder(folder.chatId)
             },
             onDismiss = { showMovePicker = false },
+        )
+    }
+
+    if (showHygieneSheet) {
+        LibraryHygieneSheet(
+            media = state.allMedia,
+            onTrashItems = vm::trashCustomList,
+            onOpenFreeUpSpace = onOpenFreeUpSpace,
+            onScanSimilar = vm::scanSimilarShots,
+            onOpenMedia = { item ->
+                showHygieneSheet = false
+                vm.openMedia(item, openImageForCurrentView, onOpenVideo)
+            },
+            onDismiss = { showHygieneSheet = false },
         )
     }
 
@@ -1176,6 +1383,7 @@ private fun PhotosSegmentedTabs(
                 val label = when (mode) {
                     PhotosViewMode.TIMELINE -> stringResource(R.string.photos_tab_timeline)
                     PhotosViewMode.ALBUMS -> stringResource(R.string.photos_tab_albums)
+                    PhotosViewMode.PEOPLE -> stringResource(R.string.photos_tab_people)
                     PhotosViewMode.PLACES -> stringResource(R.string.photos_tab_places)
                 }
                 Box(
@@ -1468,6 +1676,85 @@ private fun MediaGridTile(
                     .clip(CircleShape)
                     .background(Color.White),
             )
+        }
+    }
+}
+
+@Composable
+private fun DeviceMediaHybridStrip(
+    localMedia: List<LocalDeviceMedia>,
+    onDeleteSyncedFromDevice: (LocalDeviceMedia) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = "On this device (${localMedia.size})",
+            style = TgTypography.Display.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(localMedia.take(50), key = { "dev_${it.mediaStoreId}" }) { dev ->
+                val isSynced = dev.origin == MediaSyncOrigin.SYNCED
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    AsyncImage(
+                        model = dev.contentUri,
+                        contentDescription = dev.fileName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Surface(
+                        color = if (isSynced) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+                        } else {
+                            Color.Black.copy(alpha = 0.65f)
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp),
+                    ) {
+                        Text(
+                            text = if (isSynced) "Synced" else "Local",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSynced) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                Color.White
+                            },
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    if (isSynced) {
+                        IconButton(
+                            onClick = { onDeleteSyncedFromDevice(dev) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(2.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                        ) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.photos_delete_device_copy),
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

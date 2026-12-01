@@ -12,6 +12,10 @@ import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.face.FaceLandmark
 import com.google.mlkit.vision.label.ImageLabeler
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -24,7 +28,9 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.ThermalGuard
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.isTextPreviewable
+import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.entity.FaceClusterEntity
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
@@ -60,6 +66,7 @@ import kotlin.coroutines.resumeWithException
 class MediaAiIndexer @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val fileCacheDao: FileCacheDao,
+    private val faceClusterDao: FaceClusterDao,
     private val downloadManager: DownloadManager,
     private val offlinePinStore: OfflinePinStore,
     private val mediaThumbnailCache: MediaThumbnailCache,
@@ -100,6 +107,13 @@ class MediaAiIndexer @Inject constructor(
                 .setConfidenceThreshold(0.65f)
                 .build(),
         )
+        val sharedFaceDetector = FaceDetection.getClient(
+            FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                .build(),
+        )
         try {
             for (entity in candidates) {
                 if (ThermalGuard.isThermalThrottling(ctx)) {
@@ -112,6 +126,7 @@ class MediaAiIndexer @Inject constructor(
                             entity = entity,
                             sharedRecognizer = sharedRecognizer,
                             sharedLabeler = sharedLabeler,
+                            sharedFaceDetector = sharedFaceDetector,
                         )
                     }
                         .onFailure { t ->
@@ -126,6 +141,7 @@ class MediaAiIndexer @Inject constructor(
         } finally {
             runCatching { sharedRecognizer.close() }
             runCatching { sharedLabeler.close() }
+            runCatching { sharedFaceDetector.close() }
         }
         successCounter.get()
     }
@@ -134,6 +150,7 @@ class MediaAiIndexer @Inject constructor(
         entity: FileCacheEntity,
         sharedRecognizer: TextRecognizer? = null,
         sharedLabeler: ImageLabeler? = null,
+        sharedFaceDetector: FaceDetector? = null,
     ): Boolean = withContext(dispatchers.io) {
         val privateItem = isEncryptedOrLocked(entity)
         val encryptedFile = isEncryptedItem(entity)
@@ -224,8 +241,25 @@ class MediaAiIndexer @Inject constructor(
             null
         }
 
+        val ownsFaceDetector = bucket == FileBucket.IMAGES && !privateItem && sharedFaceDetector == null
+        val faceDetector = if (bucket == FileBucket.IMAGES && !privateItem) {
+            sharedFaceDetector ?: FaceDetection.getClient(
+                FaceDetectorOptions.Builder()
+                    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                    .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                    .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                    .build(),
+            )
+        } else {
+            null
+        }
+
         try {
             val input = InputImage.fromBitmap(bmp, 0)
+            val quality = runCatching { MediaQualityScorer.scoreBitmap(bmp) }.getOrDefault(0f)
+            if (quality > 0f && !privateItem) {
+                runCatching { fileCacheDao.updateQualityScore(entity.chatId, entity.messageId, quality) }
+            }
             val rawText = runCatching { recognizer.process(input).awaitResult().text }.getOrDefault("")
             val ocrClean = rawText
                 .replace(WHITESPACE_REGEX, " ")
@@ -242,6 +276,19 @@ class MediaAiIndexer @Inject constructor(
                     .take(10)
             } else {
                 emptyList()
+            }
+
+            if (faceDetector != null) {
+                runCatching {
+                    indexFacesAndPets(
+                        entity = entity,
+                        input = input,
+                        bmpWidth = bmp.width,
+                        bmpHeight = bmp.height,
+                        visualTags = visualTags,
+                        faceDetector = faceDetector,
+                    )
+                }
             }
 
             var lat: Double? = entity.exifLat
@@ -285,7 +332,94 @@ class MediaAiIndexer @Inject constructor(
         } finally {
             if (ownsRecognizer) runCatching { recognizer.close() }
             if (ownsLabeler) runCatching { labeler?.close() }
+            if (ownsFaceDetector) runCatching { faceDetector?.close() }
             if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    private suspend fun indexFacesAndPets(
+        entity: FileCacheEntity,
+        input: InputImage,
+        bmpWidth: Int,
+        bmpHeight: Int,
+        visualTags: List<String>,
+        faceDetector: FaceDetector,
+    ) {
+        val faces = runCatching { faceDetector.process(input).awaitResult() }.getOrDefault(emptyList())
+        val existing = faceClusterDao.getAll()
+        val inserted = ArrayList<FaceClusterEntity>()
+        val w = bmpWidth.coerceAtLeast(1).toFloat()
+        val h = bmpHeight.coerceAtLeast(1).toFloat()
+
+        val landmarkTypes = listOf(
+            FaceLandmark.LEFT_EYE,
+            FaceLandmark.RIGHT_EYE,
+            FaceLandmark.NOSE_BASE,
+            FaceLandmark.MOUTH_LEFT,
+            FaceLandmark.MOUTH_RIGHT,
+        )
+        for (face in faces) {
+            val box = face.boundingBox
+            if (box.width() < 16 || box.height() < 16) continue
+            val lmPoints = landmarkTypes.mapNotNull { type ->
+                face.getLandmark(type)?.position?.let { it.x to it.y }
+            }
+            val emb = FaceClusterEngine.buildLandmarkEmbedding(
+                left = box.left.toFloat(),
+                top = box.top.toFloat(),
+                right = box.right.toFloat(),
+                bottom = box.bottom.toFloat(),
+                normalizedLandmarks = lmPoints,
+                smilingProb = face.smilingProbability,
+                leftEyeOpenProb = face.leftEyeOpenProbability,
+                rightEyeOpenProb = face.rightEyeOpenProbability,
+                headEulerY = face.headEulerAngleY,
+                headEulerZ = face.headEulerAngleZ,
+            )
+            val (clusterId, clusterName) = FaceClusterEngine.assignCluster(emb, existing + inserted, isPet = false)
+            val normBox = String.format(
+                Locale.US,
+                "%.3f,%.3f,%.3f,%.3f",
+                box.left / w,
+                box.top / h,
+                box.right / w,
+                box.bottom / h,
+            )
+            inserted += FaceClusterEntity(
+                clusterId = clusterId,
+                clusterName = clusterName,
+                chatId = entity.chatId,
+                messageId = entity.messageId,
+                embeddingCsv = FaceClusterEngine.encodeEmbedding(emb),
+                faceBox = normBox,
+                isPet = false,
+            )
+        }
+
+        val petKeywords = setOf("dog", "cat", "pet", "puppy", "kitten")
+        val petTag = visualTags.firstOrNull { tag -> petKeywords.any { tag.contains(it) } }
+        if (petTag != null) {
+            val isDog = petTag.contains("dog") || petTag.contains("puppy")
+            val petClusterId = if (isDog) "pet_dogs" else "pet_cats"
+            val petDefaultName = if (isDog) "Dogs" else "Cats"
+            val petEmb = FloatArray(FaceClusterEngine.EMBEDDING_DIM) { i ->
+                if (i == 0 && isDog) 1f else if (i == 1 && !isDog) 1f else 0.1f
+            }
+            inserted += FaceClusterEntity(
+                clusterId = petClusterId,
+                clusterName = existing.firstOrNull { it.clusterId == petClusterId }?.clusterName
+                    ?.ifBlank { petDefaultName } ?: petDefaultName,
+                chatId = entity.chatId,
+                messageId = entity.messageId,
+                embeddingCsv = FaceClusterEngine.encodeEmbedding(FaceClusterEngine.l2Normalize(petEmb)),
+                faceBox = "0.1,0.1,0.9,0.9",
+                isPet = true,
+            )
+        }
+
+        if (inserted.isNotEmpty()) {
+            faceClusterDao.deleteForMedia(entity.chatId, entity.messageId)
+            faceClusterDao.insertAll(inserted)
         }
     }
 

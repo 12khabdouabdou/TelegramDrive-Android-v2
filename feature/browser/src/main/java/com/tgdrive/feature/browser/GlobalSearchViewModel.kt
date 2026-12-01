@@ -13,6 +13,7 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
@@ -91,6 +92,7 @@ class GlobalSearchViewModel
         private val telegramClient: TelegramClient,
         private val folderDao: FolderDao,
         private val fileCacheDao: FileCacheDao,
+        private val faceClusterDao: FaceClusterDao,
         private val zipEntryDao: ZipEntryDao,
         private val trashEntryDao: TrashEntryDao,
         private val zipIndexService: ZipIndexService,
@@ -227,8 +229,15 @@ class GlobalSearchViewModel
             cachedZipEntries = runCatching { zipEntryDao.getAll() }
                 .getOrDefault(emptyList())
                 .filterNot { (it.chatId to it.zipMessageId) in trashedKeys }
+            val namedFaces = runCatching { faceClusterDao.getAll() }.getOrDefault(emptyList())
+                .filter { it.clusterName.isNotBlank() && (it.chatId to it.messageId) !in trashedKeys }
+            cachedFaceClustersByMedia = namedFaces
+                .groupBy { it.chatId to it.messageId }
+                .mapValues { (_, rows) -> rows.map { it.clusterName.trim() }.distinct() }
             snapshotTimestampMs = System.currentTimeMillis()
         }
+
+        private var cachedFaceClustersByMedia: Map<Pair<Long, Long>, List<String>> = emptyMap()
 
         private suspend fun ensureFreshSnapshot() {
             val now = System.currentTimeMillis()
@@ -392,12 +401,15 @@ class GlobalSearchViewModel
                 if (!immediate) delay(220L)
                 val trimmed = query.trim()
                 val excludedIds = (systemChannelId?.let { setOf(it) } ?: emptySet()) + lockedFolderIds
-                val hasConceptExpansion = SmartSearchEngine.tokenize(parsed.textQuery)
-                    .any { SearchConcepts.expandConcepts(it).isNotEmpty() }
+                val queryTokens = SmartSearchEngine.tokenize(parsed.textQuery)
+                val hasConceptExpansion = queryTokens.any { SearchConcepts.expandConcepts(it).isNotEmpty() }
+                val knownPeopleNames = cachedFaceClustersByMedia.values.flatten().map { it.lowercase() }.toSet()
+                val mentionsKnownPerson = queryTokens.any { tok -> knownPeopleNames.any { it.contains(tok) } }
                 val canTryFts = parsed.textQuery.isNotBlank() &&
                     !parsed.hasOperators &&
                     !parsed.hasNaturalIntents &&
                     !hasConceptExpansion &&
+                    !mentionsKnownPerson &&
                     activeScope == SearchScopeFilter.ALL &&
                     !activeCriteria.hasUiFilters
 
@@ -431,13 +443,14 @@ class GlobalSearchViewModel
                 val localZips = ftsZips ?: cachedZipEntries
                 val trashedKeys = cachedTrashedKeys
 
+                val effectiveCriteria = activeCriteria.copy(faceClustersByMedia = cachedFaceClustersByMedia)
                 val localHits = SmartSearchEngine.search(
                     query = trimmed,
                     files = localFiles,
                     zipEntries = localZips,
                     scope = activeScope,
                     excludedChatIds = excludedIds,
-                    criteria = activeCriteria,
+                    criteria = effectiveCriteria,
                 )
 
                 val remoteText = parsed.textQuery
@@ -478,7 +491,7 @@ class GlobalSearchViewModel
                                 zipEntries = localZips,
                                 scope = activeScope,
                                 excludedChatIds = excludedIds,
-                                criteria = activeCriteria,
+                                criteria = effectiveCriteria,
                             )
                             _state.value = GlobalSearchUiState.Results(mergedHits)
                             warmSearchThumbnails(mergedHits)

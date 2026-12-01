@@ -288,4 +288,39 @@ class SmartSearchEngineTest {
         val folderHits = SmartSearchEngine.search("Personal Docs", files, emptyList(), criteria = criteria, includeLocked = true)
         assertThat(folderHits.map { it.displayName }).containsExactly("secret_image.tgenc", "big_passport.jpg.tgenc")
     }
+
+    @Test
+    fun `natural language person search matches named face clusters combined with location`() {
+        val nowMs = System.currentTimeMillis()
+        val files = listOf(
+            FileCacheEntity(
+                messageId = 1L,
+                chatId = 10L,
+                fileName = "IMG_001.jpg",
+                fileSize = 2_000_000L,
+                mimeType = "image/jpeg",
+                thumbnailPath = null,
+                date = nowMs,
+                aiTags = "portrait, loc:paris, loc:france",
+            ),
+            FileCacheEntity(
+                messageId = 2L,
+                chatId = 10L,
+                fileName = "IMG_002.jpg",
+                fileSize = 2_000_000L,
+                mimeType = "image/jpeg",
+                thumbnailPath = null,
+                date = nowMs,
+                aiTags = "portrait, loc:tokyo",
+            ),
+        )
+        val criteria = SearchFilterCriteria(
+            faceClustersByMedia = mapOf(
+                (10L to 1L) to listOf("Alex"),
+                (10L to 2L) to listOf("Alex"),
+            ),
+        )
+        val hits = SmartSearchEngine.search("Alex in Paris", files, emptyList(), criteria = criteria)
+        assertThat(hits.map { it.displayName }).containsExactly("IMG_001.jpg")
+    }
 }

@@ -13,10 +13,12 @@ import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.AlbumDao
+import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.AlbumEntity
 import com.tgdrive.core.db.entity.AlbumItemEntity
+import com.tgdrive.core.db.entity.FaceClusterEntity
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.BackupProgressBridge
@@ -30,6 +32,7 @@ import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.VideoDurationCache
 import com.tgdrive.core.download.ai.MediaAiIndexer
+import com.tgdrive.core.download.ai.MemoryEngine
 import com.tgdrive.core.download.ai.SimilarPhotoDetector
 import com.tgdrive.core.download.ai.SimilarPhotoGroup
 import com.tgdrive.core.download.sync.CloudSyncManager
@@ -68,7 +71,14 @@ import kotlin.math.roundToInt
 enum class PhotosViewMode {
     TIMELINE,
     ALBUMS,
+    PEOPLE,
     PLACES,
+}
+
+enum class TimelineZoomLevel {
+    DAY,
+    MONTH,
+    YEAR,
 }
 
 enum class MediaFilter {
@@ -118,13 +128,20 @@ data class PlaceCluster(
 @Immutable
 data class PhotosTimelineUiState(
     val viewMode: PhotosViewMode = PhotosViewMode.TIMELINE,
+    val zoomLevel: TimelineZoomLevel = TimelineZoomLevel.DAY,
     val sections: List<MediaDateSection> = emptyList(),
     val memories: List<MemoryHighlight> = emptyList(),
     val albums: List<AlbumCollection> = emptyList(),
     val customAlbums: List<AlbumCollection> = emptyList(),
     val openedAlbumId: String? = null,
+    val peopleClusters: List<PeopleClusterUi> = emptyList(),
+    val openedClusterId: String? = null,
     val places: List<PlaceCluster> = emptyList(),
     val openedPlaceId: String? = null,
+    val geotaggedMedia: List<FileCacheEntity> = emptyList(),
+    val allMedia: List<FileCacheEntity> = emptyList(),
+    val localMedia: List<LocalDeviceMedia> = emptyList(),
+    val showLocalDeviceMedia: Boolean = false,
     val filter: MediaFilter = MediaFilter.ALL,
     val columns: Int = 3,
     val selectedIds: Set<Pair<Long, Long>> = emptySet(),
@@ -144,12 +161,16 @@ data class PhotosTimelineUiState(
 
     val activePlace: PlaceCluster?
         get() = openedPlaceId?.let { id -> places.firstOrNull { it.id == id } }
+
+    val activePerson: PeopleClusterUi?
+        get() = openedClusterId?.let { id -> peopleClusters.firstOrNull { it.clusterId == id } }
 }
 
 @HiltViewModel
 class PhotosTimelineViewModel @Inject constructor(
     private val fileCacheDao: FileCacheDao,
     private val albumDao: AlbumDao,
+    private val faceClusterDao: FaceClusterDao,
     private val trashEntryDao: TrashEntryDao,
     private val downloadManager: DownloadManager,
     private val offlinePinStore: OfflinePinStore,
@@ -174,9 +195,13 @@ class PhotosTimelineViewModel @Inject constructor(
     private val attemptedDurationKeys = HashSet<Pair<Long, Long>>()
 
     private val _viewMode = MutableStateFlow(PhotosViewMode.TIMELINE)
+    private val _zoomLevel = MutableStateFlow(TimelineZoomLevel.DAY)
     private val _filter = MutableStateFlow(MediaFilter.ALL)
     private val _openedAlbumId = MutableStateFlow<String?>(null)
+    private val _openedClusterId = MutableStateFlow<String?>(null)
     private val _openedPlaceId = MutableStateFlow<String?>(null)
+    private val _localMedia = MutableStateFlow<List<LocalDeviceMedia>>(emptyList())
+    private val _showLocalDeviceMedia = MutableStateFlow(false)
     private val _albumSort = MutableStateFlow(AlbumSortOrder.NEWEST)
     private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _isRefreshing = MutableStateFlow(false)
@@ -240,6 +265,14 @@ class PhotosTimelineViewModel @Inject constructor(
         val backupProgress: BackupProgressSnapshot,
     )
 
+    private data class NextGenControls(
+        val zoomLevel: TimelineZoomLevel,
+        val faceRows: List<FaceClusterEntity>,
+        val openedClusterId: String?,
+        val localMedia: List<LocalDeviceMedia>,
+        val showLocalMedia: Boolean,
+    )
+
     private val mediaAndAlbumsFlow = combine(
         fileCacheDao.observeActiveMediaItems(),
         albumDao.observeAll(),
@@ -294,12 +327,23 @@ class PhotosTimelineViewModel @Inject constructor(
         OverlayControls(running, groups, snackbar, albSort, backupSnap)
     }
 
+    private val nextGenControlsFlow = combine(
+        _zoomLevel,
+        faceClusterDao.observeAll(),
+        _openedClusterId,
+        _localMedia,
+        _showLocalDeviceMedia,
+    ) { zoomLevel, faceRows, openedClusterId, localMedia, showLocalMedia ->
+        NextGenControls(zoomLevel, faceRows, openedClusterId, localMedia, showLocalMedia)
+    }
+
     val state: StateFlow<PhotosTimelineUiState> = combine(
         mediaAndAlbumsFlow,
         modeControlsFlow,
         actionControlsFlow,
         overlayControlsFlow,
-    ) { (activeMedia, dbAlbums, dbAlbumItems), modeCtrl, actCtrl, ovCtrl ->
+        nextGenControlsFlow,
+    ) { (activeMedia, dbAlbums, dbAlbumItems), modeCtrl, actCtrl, ovCtrl, ngCtrl ->
         val itemsByKey = activeMedia.associateBy { it.chatId to it.messageId }
         latestItemsByKey = itemsByKey
         latestActiveMedia = activeMedia
@@ -320,28 +364,69 @@ class PhotosTimelineViewModel @Inject constructor(
             MediaFilter.OFFLINE -> activeMedia.filter { it.isPinnedOffline }
         }
 
-        val sectionsByDate = LinkedHashMap<LocalDate, MutableList<FileCacheEntity>>()
-        for (item in filtered) {
-            val localDate = toLocalDate(item.date, zone)
-            sectionsByDate.getOrPut(localDate) { mutableListOf() }.add(item)
-        }
-        val sections = sectionsByDate.entries
-            .sortedByDescending { it.key }
-            .map { (date, list) ->
-                val label = when (date) {
-                    today -> todayLabel
-                    yesterday -> yesterdayLabel
-                    else -> dateFmt.format(date)
+        val sections = when (ngCtrl.zoomLevel) {
+            TimelineZoomLevel.DAY -> {
+                val byDate = LinkedHashMap<LocalDate, MutableList<FileCacheEntity>>()
+                for (item in filtered) {
+                    byDate.getOrPut(toLocalDate(item.date, zone)) { mutableListOf() }.add(item)
                 }
-                MediaDateSection(
-                    key = date.toString(),
-                    label = label,
-                    monthLabel = monthFmt.format(date),
-                    monthKey = YearMonth.from(date).toString(),
-                    items = list,
-                )
+                byDate.entries
+                    .sortedByDescending { it.key }
+                    .map { (date, list) ->
+                        val label = when (date) {
+                            today -> todayLabel
+                            yesterday -> yesterdayLabel
+                            else -> dateFmt.format(date)
+                        }
+                        MediaDateSection(
+                            key = date.toString(),
+                            label = label,
+                            monthLabel = monthFmt.format(date),
+                            monthKey = YearMonth.from(date).toString(),
+                            items = list,
+                        )
+                    }
             }
+            TimelineZoomLevel.MONTH -> {
+                val byMonth = LinkedHashMap<YearMonth, MutableList<FileCacheEntity>>()
+                for (item in filtered) {
+                    val ym = YearMonth.from(toLocalDate(item.date, zone))
+                    byMonth.getOrPut(ym) { mutableListOf() }.add(item)
+                }
+                byMonth.entries
+                    .sortedByDescending { it.key }
+                    .map { (ym, list) ->
+                        val label = monthFmt.format(ym.atDay(1))
+                        MediaDateSection(
+                            key = "m_$ym",
+                            label = label,
+                            monthLabel = label,
+                            monthKey = ym.toString(),
+                            items = list,
+                        )
+                    }
+            }
+            TimelineZoomLevel.YEAR -> {
+                val byYear = LinkedHashMap<Int, MutableList<FileCacheEntity>>()
+                for (item in filtered) {
+                    val year = toLocalDate(item.date, zone).year
+                    byYear.getOrPut(year) { mutableListOf() }.add(item)
+                }
+                byYear.entries
+                    .sortedByDescending { it.key }
+                    .map { (year, list) ->
+                        MediaDateSection(
+                            key = "y_$year",
+                            label = year.toString(),
+                            monthLabel = year.toString(),
+                            monthKey = year.toString(),
+                            items = list,
+                        )
+                    }
+            }
+        }
 
+        val peopleClusters = buildPeopleClusters(ngCtrl.faceRows, itemsByKey)
         val memories = buildMemories(activeMedia, today, zone, monthFmt)
         val smartAlbums = buildSmartCollections(activeMedia)
         val itemsByAlbumId = dbAlbumItems.groupBy { it.albumId }
@@ -368,16 +453,24 @@ class PhotosTimelineViewModel @Inject constructor(
         }
         val allAlbums = customAlbums + smartAlbums.filter { it.items.isNotEmpty() }
         val places = buildPlaceClusters(activeMedia)
+        val geotaggedMedia = activeMedia.filter { it.exifLat != null && it.exifLng != null }
 
         PhotosTimelineUiState(
             viewMode = modeCtrl.viewMode,
+            zoomLevel = ngCtrl.zoomLevel,
             sections = sections,
             memories = memories,
             albums = allAlbums,
             customAlbums = customAlbums,
             openedAlbumId = modeCtrl.openedAlbumId,
+            peopleClusters = peopleClusters,
+            openedClusterId = ngCtrl.openedClusterId,
             places = places,
             openedPlaceId = modeCtrl.openedPlaceId,
+            geotaggedMedia = geotaggedMedia,
+            allMedia = activeMedia,
+            localMedia = ngCtrl.localMedia,
+            showLocalDeviceMedia = ngCtrl.showLocalMedia,
             filter = modeCtrl.filter,
             columns = modeCtrl.columns,
             selectedIds = actCtrl.selected,
@@ -495,7 +588,12 @@ class PhotosTimelineViewModel @Inject constructor(
                 val subtitle = "${pairs.size} memories"
                 MemoryHighlight(title = title, subtitle = subtitle, items = pairs.map { it.first })
             }
-        if (onThisDay.isNotEmpty()) return onThisDay
+        val trips = MemoryEngine.buildTripMemories(allMedia, zone)
+            .map { MemoryHighlight(title = it.title, subtitle = it.subtitle, items = it.items) }
+        val themes = MemoryEngine.buildThemeMemories(allMedia)
+            .map { MemoryHighlight(title = it.title, subtitle = it.subtitle, items = it.items) }
+        val smartCombined = (onThisDay + trips + themes).take(8)
+        if (smartCombined.isNotEmpty()) return smartCombined
 
         return allMedia
             .map { it to toLocalDate(it.date, zone) }
@@ -514,6 +612,36 @@ class PhotosTimelineViewModel @Inject constructor(
             }
     }
 
+    private fun buildPeopleClusters(
+        rows: List<FaceClusterEntity>,
+        itemsByKey: Map<Pair<Long, Long>, FileCacheEntity>,
+    ): List<PeopleClusterUi> {
+        if (rows.isEmpty()) return emptyList()
+        var personIdx = 1
+        return rows.groupBy { it.clusterId }
+            .entries
+            .mapNotNull { (cid, group) ->
+                val media = group.mapNotNull { itemsByKey[it.chatId to it.messageId] }
+                    .distinctBy { it.chatId to it.messageId }
+                    .sortedByDescending { it.date }
+                if (media.isEmpty()) return@mapNotNull null
+                val isPet = group.any { it.isPet }
+                val rawName = group.firstOrNull { it.clusterName.isNotBlank() }?.clusterName.orEmpty()
+                val label = rawName.ifBlank {
+                    if (isPet) "Pet #${personIdx++}" else "Person #${personIdx++}"
+                }
+                PeopleClusterUi(
+                    clusterId = cid,
+                    displayName = label,
+                    isPet = isPet,
+                    photoCount = media.size,
+                    mediaItems = media,
+                    coverItem = media.firstOrNull(),
+                )
+            }
+            .sortedByDescending { it.photoCount }
+    }
+
     private fun toLocalDate(rawEpoch: Long, zone: ZoneId): LocalDate {
         val millis = when {
             rawEpoch <= 0L -> 0L
@@ -526,8 +654,65 @@ class PhotosTimelineViewModel @Inject constructor(
     fun setViewMode(mode: PhotosViewMode) {
         _viewMode.value = mode
         _openedAlbumId.value = null
+        _openedClusterId.value = null
         _openedPlaceId.value = null
         clearSelection()
+    }
+
+    fun setZoomLevel(level: TimelineZoomLevel) {
+        _zoomLevel.value = level
+        val suggestedCols = when (level) {
+            TimelineZoomLevel.DAY -> 3
+            TimelineZoomLevel.MONTH -> 4
+            TimelineZoomLevel.YEAR -> 5
+        }
+        setColumns(suggestedCols)
+    }
+
+    fun openPersonCluster(clusterId: String?) {
+        _openedClusterId.value = clusterId
+        clearSelection()
+    }
+
+    fun renamePersonCluster(clusterId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            runCatching { faceClusterDao.renameCluster(clusterId, clean) }
+        }
+    }
+
+    fun mergePersonClusters(sourceId: String, targetId: String, targetName: String) {
+        if (sourceId == targetId) return
+        viewModelScope.launch(dispatchers.io) {
+            runCatching { faceClusterDao.mergeClusters(sourceId, targetId, targetName) }
+        }
+    }
+
+    fun scanFacesNow() {
+        viewModelScope.launch(dispatchers.io) {
+            val sysId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull()
+            val excluded = sysId?.let { setOf(it) } ?: emptySet()
+            val count = runCatching { mediaAiIndexer.indexUnindexedBatch(excluded, maxCount = 40) }.getOrDefault(0)
+            showMessage(if (count > 0) "Indexed $count photo(s) for People & Hygiene" else "All local photos already indexed")
+        }
+    }
+
+    fun toggleShowDeviceMedia() {
+        val next = !_showLocalDeviceMedia.value
+        _showLocalDeviceMedia.value = next
+        if (next) refreshLocalMedia()
+    }
+
+    fun refreshLocalMedia() {
+        viewModelScope.launch(dispatchers.io) {
+            val scanned = LocalMediaScanner.scanDeviceMedia(appContext, latestActiveMedia)
+            _localMedia.value = scanned
+        }
+    }
+
+    fun trashCustomList(items: List<FileCacheEntity>) {
+        if (items.isNotEmpty()) trashEntities(items)
     }
 
     fun openAlbum(albumId: String?) {

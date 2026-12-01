@@ -414,6 +414,47 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    suspend fun exportLocalFileToDownloads(
+        source: File,
+        displayName: String,
+        mimeType: String,
+    ): Boolean = withContext(dispatchers.io) {
+        PublicDownloadsExporter.saveToPublicDownloads(
+            ctx = appContext,
+            source = source,
+            displayName = PublicDownloadsExporter.sanitizeFileName(displayName, fallback = "edited_copy"),
+            mimeType = mimeType,
+        ) != null
+    }
+
+    suspend fun uploadEditedMediaFile(
+        chatId: Long,
+        localFile: File,
+        displayName: String,
+        mimeType: String,
+        virtualPath: String = "",
+    ) {
+        if (chatId == 0L || !localFile.isFile) return
+        val dir = File(appContext.cacheDir, "media_edits").apply { mkdirs() }
+        val persistent = File(dir, "${System.currentTimeMillis()}_$displayName")
+        withContext(dispatchers.io) {
+            localFile.copyTo(persistent, overwrite = true)
+            runCatching { localFile.delete() }
+        }
+        uploadManager.enqueueFiles(
+            chatId = chatId,
+            files = listOf(
+                UploadFileItem(
+                    uri = Uri.fromFile(persistent),
+                    displayName = displayName,
+                    mimeType = mimeType,
+                    sizeBytes = persistent.length(),
+                ),
+            ),
+            options = NormalUploadOptions(virtualPath = virtualPath),
+        )
+    }
+
     fun savePlaybackPosition(
         chatId: Long,
         messageId: Long,

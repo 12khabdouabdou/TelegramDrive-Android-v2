@@ -73,6 +73,7 @@ data class ParsedSearchQuery(
 data class SearchFilterCriteria(
     val folderChatId: Long? = null,
     val folderNames: Map<Long, String> = emptyMap(),
+    val faceClustersByMedia: Map<Pair<Long, Long>, List<String>> = emptyMap(),
     val afterEpochMs: Long? = null,
     val beforeEpochMs: Long? = null,
     val minSizeBytes: Long? = null,
@@ -129,6 +130,7 @@ object SmartSearchEngine {
 
     private enum class MatchField(val weight: Float) {
         FILENAME(1.0f),
+        PERSON(0.96f),
         NOTE(0.95f),
         LOCATION(0.92f),
         AUDIO(0.90f),
@@ -460,6 +462,10 @@ object SmartSearchEngine {
         if (!file.userNote.isNullOrBlank()) {
             fields += buildField(MatchField.NOTE, file.userNote!!)
         }
+        val personNames = criteria.faceClustersByMedia[file.chatId to file.messageId].orEmpty()
+        if (personNames.isNotEmpty()) {
+            fields += buildField(MatchField.PERSON, personNames.joinToString(", "))
+        }
         val tagParts = SearchConcepts.parseAiTagParts(file.aiTags)
         if (tagParts.locations.isNotEmpty()) {
             fields += buildField(MatchField.LOCATION, tagParts.locations.joinToString(", "))
@@ -542,6 +548,7 @@ object SmartSearchEngine {
         val hint = formatMatchHint(
             file = file,
             tagParts = tagParts,
+            personNames = personNames,
             bestEvidence = bestEvidence,
             filenameMatchedAny = filenameMatchedAny,
             bestConceptTerm = bestConceptTerm,
@@ -552,12 +559,14 @@ object SmartSearchEngine {
     private fun formatMatchHint(
         file: FileCacheEntity,
         tagParts: AiTagParts,
+        personNames: List<String>,
         bestEvidence: TokenFieldMatch?,
         filenameMatchedAny: Boolean,
         bestConceptTerm: String?,
     ): String? {
         if (bestEvidence != null) {
             return when (bestEvidence.field) {
+                MatchField.PERSON -> "Person: ${personNames.joinToString(", ").take(48)}"
                 MatchField.LOCATION -> "Location: ${tagParts.locations.joinToString(", ").take(48)}"
                 MatchField.AUDIO -> "Audio: ${tagParts.audioMeta.joinToString(" · ").take(48)}"
                 MatchField.NOTE -> "Note: ${file.userNote.orEmpty().replace('\n', ' ').take(48)}"

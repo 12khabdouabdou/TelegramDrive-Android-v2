@@ -13,27 +13,52 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.tgdrive.core.telegram.TelegramClient
 import java.io.File
 
 /**
- * Lightweight inline Media3 ExoPlayer surface for muted video previews in
- * MemoryStoryViewer and mixed-media image/video pagers.
+ * Lightweight inline Media3 ExoPlayer surface supporting both local files and on-demand
+ * TDLib byte-range streaming for MemoryStoryViewer and mixed-media image/video pagers.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun InlineVideoPlayerView(
-    localPath: String,
+    localPath: String?,
     playWhenReady: Boolean = true,
     muted: Boolean = true,
     modifier: Modifier = Modifier,
+    useController: Boolean = false,
+    remoteId: String = "",
+    chatId: Long = 0L,
+    messageId: Long = 0L,
+    fallbackBytes: Long = 0L,
+    telegramClient: TelegramClient? = null,
 ) {
     val context = LocalContext.current
-    val player = remember(localPath) {
+    val player = remember(localPath, remoteId, chatId, messageId) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(File(localPath).toUri()))
+            val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+            if (localFile != null) {
+                setMediaItem(MediaItem.fromUri(localFile.toUri()))
+            } else if (remoteId.isNotBlank() && telegramClient != null) {
+                val factory = DataSource.Factory {
+                    TdLibVideoDataSource(
+                        telegramClient = telegramClient,
+                        remoteId = remoteId,
+                        fallbackTotalBytes = fallbackBytes,
+                        chatId = chatId,
+                        messageId = messageId,
+                    )
+                }
+                val source = ProgressiveMediaSource.Factory(factory)
+                    .createMediaSource(MediaItem.fromUri("tgstream://$chatId/$messageId"))
+                setMediaSource(source)
+            }
             repeatMode = Player.REPEAT_MODE_ONE
             volume = if (muted) 0f else 1f
             prepare()
@@ -54,7 +79,7 @@ fun InlineVideoPlayerView(
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
-                useController = false
+                this.useController = useController
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -64,6 +89,9 @@ fun InlineVideoPlayerView(
             }
         },
         update = { view ->
+            if (view.useController != useController) {
+                view.useController = useController
+            }
             if (view.player !== player) {
                 view.player = player
             }

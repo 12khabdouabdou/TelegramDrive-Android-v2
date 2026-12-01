@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.documentfile)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.mlkit.image.labeling)
+    implementation(libs.mlkit.face.detection)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

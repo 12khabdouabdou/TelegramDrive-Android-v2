@@ -516,4 +516,10 @@
     <string name="home_tab_offline">Offline</string>
     <string name="home_tab_starred">Starred</string>
     <string name="home_offline_empty">Pin files or folders for instant offline access.</string>
+    <string name="photos_tab_people">People</string>
+    <string name="photos_zoom_day">Day</string>
+    <string name="photos_zoom_month">Month</string>
+    <string name="photos_zoom_year">Year</string>
+    <string name="photos_device_media">Device photos</string>
+    <string name="photos_delete_device_copy">Delete from device</string>
 </resources>
