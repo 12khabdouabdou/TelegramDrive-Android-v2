@@ -94,10 +94,10 @@ class TrashViewModelTest {
     )
 
     @Test
-    fun `filters by query including virtual path and sorts accurately`() = runTest {
+    fun `filters by query including virtual path and sorts accurately`() = runTest(testDispatcher) {
         trashFlow.value = sampleEntries()
         val vm = TrashViewModel(trashEntryDao, fileCacheDao, telegramClient, cloudSyncManager, dispatchers)
-        val collectJob = backgroundScope.launch { vm.state.collect {} }
+        val collectJob = backgroundScope.launch(testDispatcher) { vm.state.collect {} }
 
         // Default DATE_DESC order: 3_000 (10L), 2_000 (30L), 1_000 (20L)
         assertThat(vm.state.value.items.map { it.messageId }).containsExactly(10L, 30L, 20L).inOrder()
@@ -121,10 +121,10 @@ class TrashViewModelTest {
     }
 
     @Test
-    fun `restoreSelected and deleteSelectedForever handle multi-select targets`() = runTest {
+    fun `restoreSelected and deleteSelectedForever handle multi-select targets`() = runTest(testDispatcher) {
         trashFlow.value = sampleEntries()
         val vm = TrashViewModel(trashEntryDao, fileCacheDao, telegramClient, cloudSyncManager, dispatchers)
-        val collectJob = backgroundScope.launch { vm.state.collect {} }
+        val collectJob = backgroundScope.launch(testDispatcher) { vm.state.collect {} }
 
         vm.toggleSelect(1L, 10L)
         assertThat(vm.state.value.selectedKeys).containsExactly(1L to 10L)
