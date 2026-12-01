@@ -315,7 +315,7 @@ fun MoveToFolderSheet(
                         showCreateSubfolder = false
                     },
                 ) {
-                    Text(stringResource(R.string.folders_save))
+                    Text(stringResource(R.string.folders_create_action))
                 }
             },
             dismissButton = {

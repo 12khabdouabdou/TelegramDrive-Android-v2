@@ -45,6 +45,7 @@ import com.tgdrive.core.zip.ZipSelectionSummary
 import com.tgdrive.core.zip.ZipUploader
 import com.tgdrive.feature.browser.search.SearchScopeFilter
 import com.tgdrive.feature.browser.search.SmartSearchEngine
+import com.tgdrive.feature.browser.search.SmartSearchHit
 import com.tgdrive.feature.upload.FileReviewAction
 import com.tgdrive.feature.upload.ZipUploadOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -735,7 +736,7 @@ class FolderViewModel
                             zipEntries = emptyList(),
                             scope = SearchScopeFilter.ALL,
                             includeLocked = false,
-                        ).mapNotNull { it.file }
+                        ).filterIsInstance<SmartSearchHit.CloudFileHit>().map { it.entity }
                     }
                 val filtered = applyFilter(searched, prefs.fileFilter)
                 val sorted = applySort(filtered, prefs.fileSort)

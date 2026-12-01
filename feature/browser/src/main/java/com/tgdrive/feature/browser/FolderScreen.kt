@@ -592,7 +592,11 @@ fun FolderScreen(
                                     leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        HomeShortcutHelper.pinFolderShortcut(context, chatId, folderDisplayTitle)
+                                        HomeShortcutHelper.pinFolderShortcut(
+                                            context,
+                                            chatId,
+                                            title.ifBlank { "Folder $chatId" },
+                                        )
                                     },
                                 )
                                 if (state.folderLockReady) {
