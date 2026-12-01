@@ -1221,6 +1221,9 @@ class PhotosTimelineViewModel @Inject constructor(
             for (item in items) {
                 fileCacheDao.deleteById(item.chatId, item.messageId)
             }
+            items.groupBy { it.chatId }.forEach { (cid, list) ->
+                runCatching { cloudSyncManager.onFilesDeleted(cid, list.map { it.messageId }, permanent = false) }
+            }
             _selected.value = emptySet()
             lastTrashedBatch = trashed
             cloudSyncManager.schedulePushMetadata()

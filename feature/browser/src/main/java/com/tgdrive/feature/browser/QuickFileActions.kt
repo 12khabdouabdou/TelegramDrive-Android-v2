@@ -154,6 +154,7 @@ class QuickFileActions @Inject constructor(
         )
         trashEntryDao.upsertAll(listOf(entry))
         fileCacheDao.deleteById(item.chatId, item.messageId)
+        runCatching { cloudSyncManager.onFilesDeleted(item.chatId, listOf(item.messageId), permanent = false) }
         cloudSyncManager.schedulePushMetadata()
         appContext.getString(R.string.trash_moved_snackbar, 1)
     }

@@ -16,9 +16,11 @@ import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
+import com.tgdrive.core.db.dao.PinnedSmartFolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.dao.ZipEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.PinnedSmartFolderEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
@@ -95,6 +97,7 @@ class GlobalSearchViewModel
         private val faceClusterDao: FaceClusterDao,
         private val zipEntryDao: ZipEntryDao,
         private val trashEntryDao: TrashEntryDao,
+        private val pinnedSmartFolderDao: PinnedSmartFolderDao,
         private val zipIndexService: ZipIndexService,
         private val mediaAiIndexer: MediaAiIndexer,
         private val downloadManager: DownloadManager,
@@ -203,6 +206,23 @@ class GlobalSearchViewModel
         }
 
         fun hasSavedPassphrase(): Boolean = backupCrypto.hasVaultPassphrase()
+
+        fun pinCurrentSearchAsSmartFolder(title: String = _query.value) {
+            val q = _query.value.trim()
+            if (q.isEmpty()) return
+            val label = title.trim().ifBlank { q }.take(40)
+            viewModelScope.launch(dispatchers.io) {
+                pinnedSmartFolderDao.upsert(
+                    PinnedSmartFolderEntity(
+                        id = java.util.UUID.randomUUID().toString(),
+                        title = label,
+                        query = q,
+                        createdAtMs = System.currentTimeMillis(),
+                    ),
+                )
+                _snackbar.value = "Pinned smart folder '$label'"
+            }
+        }
 
         @OptIn(ExperimentalCoilApi::class)
         fun saveVaultPassphrase(passphrase: String) {

@@ -8,10 +8,12 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.zip.SurgicalZipExtractor
 import com.tgdrive.core.zip.ZipEntryInfo
 import com.tgdrive.core.zip.ZipUploader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -152,8 +154,74 @@ class ZipIndexService @Inject constructor(
         totalIndexedEntries
     }
 
+    /**
+     * Surgically extracts a single unencrypted entry (`STORED` or `DEFLATED`) from a remote ZIP
+     * via TDLib byte-range reads over its Central Directory + Local File Header slice without
+     * downloading the entire archive.
+     */
+    suspend fun extractSingleEntrySurgical(
+        zipFile: FileCacheEntity,
+        entryPath: String,
+        outputFile: File,
+    ): Boolean = withContext(dispatchers.io) {
+        if (zipFile.remoteId.isBlank()) return@withContext false
+        try {
+            val totalSize = if (zipFile.fileSize > 0L) {
+                zipFile.fileSize
+            } else {
+                telegramClient.openStreamFile(zipFile.remoteId)?.size ?: 0L
+            }
+            if (totalSize < 22L) return@withContext false
+
+            val tailLen = minOf(TAIL_PEEK_BYTES, totalSize)
+            val tailOffset = (totalSize - tailLen).coerceAtLeast(0L)
+            val tailBytes = telegramClient.downloadFileRangeBytes(zipFile.remoteId, tailOffset, tailLen)
+                ?: return@withContext false
+            val range = ZipUploader.findCentralDirectoryRange(tailBytes, tailOffset) ?: return@withContext false
+            if (range.size <= 0L || range.size > MAX_REMOTE_CD_BYTES) return@withContext false
+            val cdBytes = telegramClient.downloadFileRangeBytes(zipFile.remoteId, range.offset, range.size)
+                ?: return@withContext false
+            val target = SurgicalZipExtractor.parseCentralDirectoryDetailed(cdBytes)
+                .firstOrNull { it.name == entryPath && !it.isDirectory }
+                ?: return@withContext false
+
+            if (target.isEncrypted) return@withContext false
+            if (target.compressedSize > MAX_SURGICAL_ENTRY_BYTES) return@withContext false
+            if (target.compressionMethod != SurgicalZipExtractor.METHOD_STORED &&
+                target.compressionMethod != SurgicalZipExtractor.METHOD_DEFLATED
+            ) {
+                return@withContext false
+            }
+
+            val maxHeaderPad = 30L + target.name.toByteArray(Charsets.UTF_8).size + 1024L
+            val sliceLen = minOf(totalSize - target.localHeaderOffset, maxHeaderPad + target.compressedSize)
+            val localSlice = telegramClient.downloadFileRangeBytes(
+                zipFile.remoteId,
+                target.localHeaderOffset,
+                sliceLen,
+            ) ?: return@withContext false
+
+            val plaintext = SurgicalZipExtractor.inflateLocalFileHeaderAndPayload(
+                localSlice = localSlice,
+                compressionMethod = target.compressionMethod,
+                expectedCompressedSize = target.compressedSize,
+                expectedCrc32 = target.crc32,
+            )
+            outputFile.parentFile?.mkdirs()
+            outputFile.writeBytes(plaintext)
+            Log.i("ZipIndexService: surgically extracted '${target.name}' (${sliceLen}B fetched)")
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("ZipIndexService: extractSingleEntrySurgical failed for '$entryPath'", t)
+            false
+        }
+    }
+
     companion object {
         private const val TAIL_PEEK_BYTES = 65_536L
         private const val MAX_REMOTE_CD_BYTES = 4L * 1024L * 1024L
+        private const val MAX_SURGICAL_ENTRY_BYTES = 64L * 1024L * 1024L
     }
 }

@@ -6,6 +6,9 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
+import com.tgdrive.core.telegram.ChunkPart
+import com.tgdrive.core.telegram.ChunkedFileManifest
+import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.StreamFileState
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
@@ -31,6 +34,7 @@ class TdLibVideoDataSource(
     private val chatId: Long = 0L,
     private val messageId: Long = 0L,
     private val onOpenedFileId: (Int) -> Unit = {},
+    private val chunkManifest: ChunkedFileManifest? = null,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     @Volatile
@@ -52,6 +56,8 @@ class TdLibVideoDataSource(
     private var cachedState: StreamFileState? = null
     private var raf: RandomAccessFile? = null
     private var openedPath: String? = null
+    private val chunkInfos = mutableMapOf<Int, StreamFileInfo>()
+    private val chunkStates = mutableMapOf<Int, StreamFileState>()
 
     override fun open(dataSpec: DataSpec): Long {
         closed = false
@@ -60,6 +66,30 @@ class TdLibVideoDataSource(
         lookaheadJob = null
         transferInitializing(dataSpec)
         dataUri = dataSpec.uri
+        val manifest = chunkManifest
+        if (manifest != null && manifest.parts.isNotEmpty()) {
+            totalSize = manifest.totalSize.coerceAtLeast(fallbackTotalBytes)
+            position = dataSpec.position.coerceAtLeast(0L)
+            if (totalSize in 1 until position) {
+                throw IOException("Requested offset $position exceeds chunked size $totalSize")
+            }
+            bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                dataSpec.length
+            } else if (totalSize > 0L) {
+                (totalSize - position).coerceAtLeast(0L)
+            } else {
+                C.LENGTH_UNSET.toLong()
+            }
+            val firstPart = ChunkedFileManifest.locateOffset(manifest, position)?.first ?: manifest.parts.first()
+            val partInfo = resolvePartInfo(firstPart)
+            if (partInfo != null) {
+                fileId = partInfo.fileId
+                onOpenedFileId(fileId)
+            }
+            opened = true
+            transferStarted(dataSpec)
+            return bytesRemaining
+        }
         val info = try {
             runBlocking {
                 activeJob = coroutineContext[Job]
@@ -125,6 +155,11 @@ class TdLibVideoDataSource(
             length.toLong()
         } else {
             minOf(length.toLong(), bytesRemaining)
+        }
+
+        val manifest = chunkManifest
+        if (manifest != null && manifest.parts.isNotEmpty()) {
+            return readFromChunkManifest(manifest, buffer, offset, maxToRead)
         }
 
         var readCount = -1
@@ -227,6 +262,140 @@ class TdLibVideoDataSource(
         return null
     }
 
+    private fun resolvePartInfo(part: ChunkPart): StreamFileInfo? {
+        chunkInfos[part.index]?.let { return it }
+        val info = try {
+            runBlocking {
+                activeJob = coroutineContext[Job]
+                try {
+                    telegramClient.openStreamFile(part.remoteId) ?: run {
+                        if (chatId != 0L && part.messageId != 0L) {
+                            val refreshed = telegramClient.refreshMessageRemoteId(chatId, part.messageId)
+                            if (!refreshed.isNullOrBlank() && refreshed != part.remoteId) {
+                                telegramClient.openStreamFile(refreshed)
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
+                    }
+                } finally {
+                    activeJob = null
+                }
+            }
+        } catch (e: CancellationException) {
+            throw IOException("Stream cancelled", e)
+        }
+        if (info != null) {
+            chunkInfos[part.index] = info
+            if (info.isCompleted && info.localPath.isNotEmpty()) {
+                chunkStates[part.index] = StreamFileState(
+                    localPath = info.localPath,
+                    downloadOffset = 0L,
+                    downloadedPrefixSize = part.size.coerceAtLeast(info.size),
+                    isCompleted = true,
+                )
+            }
+        }
+        return info
+    }
+
+    private fun readFromChunkManifest(
+        manifest: ChunkedFileManifest,
+        buffer: ByteArray,
+        offset: Int,
+        maxToRead: Long,
+    ): Int {
+        val located = ChunkedFileManifest.locateOffset(manifest, position)
+            ?: return C.RESULT_END_OF_INPUT
+        val (part, localOffset) = located
+        val info = resolvePartInfo(part)
+            ?: throw IOException("Unable to open chunk ${part.index} for stream")
+        val partRemaining = (part.size - localOffset).coerceAtLeast(0L)
+        if (partRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val boundedMax = minOf(maxToRead, partRemaining)
+
+        var readCount = -1
+        var attempt = 0
+        while (attempt < 3) {
+            if (closed) throw IOException("Stream closed")
+            val state = ensurePartByteAvailable(part, info, localOffset, boundedMax)
+                ?: throw IOException("Timed out waiting for chunk ${part.index} at offset $localOffset")
+            if (state.localPath.isEmpty()) {
+                throw IOException("Chunk ${part.index} local path unavailable")
+            }
+            val fileHandle = ensureRandomAccessFile(state.localPath)
+            val avail = if (state.isCompleted) {
+                boundedMax
+            } else {
+                (state.downloadOffset + state.downloadedPrefixSize - localOffset).coerceIn(1L, boundedMax)
+            }
+            fileHandle.seek(localOffset)
+            readCount = fileHandle.read(buffer, offset, avail.toInt())
+            if (readCount > 0) break
+            chunkStates.remove(part.index)
+            attempt++
+            try {
+                Thread.sleep(50L)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Stream interrupted", e)
+            }
+        }
+        if (readCount <= 0) {
+            throw IOException("Incomplete TDLib chunk read at global offset $position")
+        }
+        position += readCount
+        if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
+            bytesRemaining -= readCount
+        }
+        bytesTransferred(readCount)
+        return readCount
+    }
+
+    private fun ensurePartByteAvailable(
+        part: ChunkPart,
+        info: StreamFileInfo,
+        localOffset: Long,
+        requestedBytes: Long,
+    ): StreamFileState? {
+        val current = chunkStates[part.index]
+        val covered = current != null && current.localPath.isNotEmpty() && (
+            current.isCompleted || (
+                current.downloadOffset <= localOffset &&
+                    current.downloadOffset + current.downloadedPrefixSize > localOffset
+                )
+            )
+        if (covered) return current
+
+        val remainingInPart = (part.size - localOffset).coerceAtLeast(1L)
+        val chunkLen = minOf(maxOf(requestedBytes, PREFETCH_CHUNK_BYTES), remainingInPart)
+        val refreshed = try {
+            runBlocking {
+                activeJob = coroutineContext[Job]
+                try {
+                    telegramClient.ensureFileRangeDownloaded(info.fileId, localOffset, chunkLen)
+                } finally {
+                    activeJob = null
+                }
+            }
+        } catch (e: CancellationException) {
+            throw IOException("Stream cancelled", e)
+        }
+        if (refreshed != null && refreshed.localPath.isNotEmpty() && (
+                refreshed.isCompleted || (
+                    refreshed.downloadOffset <= localOffset &&
+                        refreshed.downloadOffset + refreshed.downloadedPrefixSize > localOffset
+                    )
+                )
+        ) {
+            chunkStates[part.index] = refreshed
+            return refreshed
+        }
+        return null
+    }
+
     private fun ensureRandomAccessFile(path: String): RandomAccessFile {
         val existing = raf
         if (existing != null && openedPath == path) return existing
@@ -247,6 +416,8 @@ class TdLibVideoDataSource(
         lookaheadJob = null
         dataUri = null
         cachedState = null
+        chunkStates.clear()
+        chunkInfos.clear()
         openedPath = null
         try {
             raf?.close()

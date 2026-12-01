@@ -323,4 +323,35 @@ class SmartSearchEngineTest {
         val hits = SmartSearchEngine.search("Alex in Paris", files, emptyList(), criteria = criteria)
         assertThat(hits.map { it.displayName }).containsExactly("IMG_001.jpg")
     }
+
+    @Test
+    fun `folder search handles short tokens extensions and years reliably`() {
+        val nowMs = System.currentTimeMillis()
+        val files = listOf(
+            FileCacheEntity(
+                messageId = 1L,
+                chatId = 10L,
+                fileName = "Annual_Report_2025.pdf",
+                fileSize = 100_000L,
+                mimeType = "application/pdf",
+                thumbnailPath = null,
+                date = nowMs,
+            ),
+            FileCacheEntity(
+                messageId = 2L,
+                chatId = 10L,
+                fileName = "X_Ray_Scan.png",
+                fileSize = 200_000L,
+                mimeType = "image/png",
+                thumbnailPath = null,
+                date = nowMs,
+            ),
+        )
+        assertThat(SmartSearchEngine.search("2025", files, emptyList()).map { it.displayName })
+            .containsExactly("Annual_Report_2025.pdf")
+        assertThat(SmartSearchEngine.search(".pdf", files, emptyList()).map { it.displayName })
+            .containsExactly("Annual_Report_2025.pdf")
+        assertThat(SmartSearchEngine.search("X", files, emptyList()).map { it.displayName })
+            .containsExactly("X_Ray_Scan.png")
+    }
 }

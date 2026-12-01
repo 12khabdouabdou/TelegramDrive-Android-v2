@@ -924,4 +924,64 @@ class UploadManagerTest {
         assertThat(tracker.state.value.items.last().status).isEqualTo(UploadStatus.DONE)
         assertThat(tracker.state.value.items.last().statusDetail).contains("Skipped")
     }
+
+    @Test
+    fun `stopping batch upload releases in-flight reservations for re-upload`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val firstGate = CompletableDeferred<UploadResult>()
+        val allowFinish = CompletableDeferred<Boolean>()
+        val files = (1..4).map { idx ->
+            File(tmp, "batch_$idx.bin").apply { writeBytes("payload-$idx".toByteArray()) }
+        }
+        val stored = mutableListOf<FileCacheEntity>()
+        val uploadedNames = mutableListOf<String>()
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } coAnswers {
+                val name = thirdArg<String>()
+                if (!allowFinish.isCompleted && name == "batch_1.bin") {
+                    firstGate.await()
+                }
+                uploadedNames += name
+                UploadResult(messageId = (900 + uploadedNames.size).toLong(), remoteId = "rem_${uploadedNames.size}")
+            }
+        }
+        val dao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { countForChat(95L) } answers { stored.size }
+            coEvery { forChat(95L) } answers { stored.toList() }
+            coEvery { upsertAll(any()) } answers {
+                stored.addAll(firstArg<List<FileCacheEntity>>())
+            }
+        }
+        val (manager, tracker) = createManager(tmp, d, tg, dao)
+        runCurrent()
+
+        val items = files.map { f -> UploadFileItem(fileUri(f), f.name, "application/octet-stream", f.length()) }
+        manager.enqueueFiles(
+            chatId = 95L,
+            files = items,
+            options = NormalUploadOptions(conflictStrategy = UploadConflictStrategy.SKIP),
+        )
+        runCurrent()
+
+        // Cancel the whole batch before any file finishes uploading.
+        manager.cancelAll()
+        advanceUntilIdle()
+        assertThat(uploadedNames).isEmpty()
+
+        // Re-enqueue the exact same batch; none of the un-uploaded files may be skipped as IN_FLIGHT.
+        allowFinish.complete(true)
+        manager.enqueueFiles(
+            chatId = 95L,
+            files = items,
+            options = NormalUploadOptions(conflictStrategy = UploadConflictStrategy.SKIP),
+        )
+        advanceUntilIdle()
+
+        assertThat(uploadedNames).containsExactly("batch_1.bin", "batch_2.bin", "batch_3.bin", "batch_4.bin")
+        val reuploaded = tracker.state.value.items.takeLast(4)
+        assertThat(
+            reuploaded.all { it.status == UploadStatus.DONE && it.statusDetail != "Skipped — already uploaded" },
+        ).isTrue()
+    }
 }

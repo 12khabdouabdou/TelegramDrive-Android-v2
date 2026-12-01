@@ -16,9 +16,11 @@ import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
+import com.tgdrive.core.db.dao.PinnedSmartFolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.FolderEntity
+import com.tgdrive.core.db.entity.PinnedSmartFolderEntity
 import com.tgdrive.core.download.BulkDeleteManager
 import com.tgdrive.core.download.BulkDeleteProgress
 import com.tgdrive.core.download.DownloadItem
@@ -26,6 +28,7 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.SavedMessagesInboxService
 import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadFileItem
 import com.tgdrive.core.download.UploadManager
@@ -119,6 +122,8 @@ class HomeViewModel
         private val folderDao: FolderDao,
         private val fileCacheDao: FileCacheDao,
         private val trashEntryDao: TrashEntryDao,
+        private val pinnedSmartFolderDao: PinnedSmartFolderDao,
+        private val savedMessagesInboxService: SavedMessagesInboxService,
         private val cloudSyncManager: CloudSyncManager,
         private val downloadManager: DownloadManager,
         private val uploadManager: UploadManager,
@@ -272,6 +277,19 @@ class HomeViewModel
                         _snackbar.value = msg
                     }
                 }
+            }
+        }
+
+        val pinnedSmartFolders: StateFlow<List<PinnedSmartFolderEntity>> =
+            pinnedSmartFolderDao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+        val clientForForward: TelegramClient get() = telegramClient
+
+        suspend fun runSavedMessagesInbox(): Int = savedMessagesInboxService.scanAndRouteSavedMessages()
+
+        fun deletePinnedSmartFolder(id: String) {
+            viewModelScope.launch(dispatchers.io) {
+                pinnedSmartFolderDao.deleteById(id)
             }
         }
 

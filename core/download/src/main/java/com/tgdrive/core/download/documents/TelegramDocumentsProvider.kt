@@ -477,6 +477,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 ),
             )
             ep.fileCacheDao().deleteById(cid, mid)
+            ep.cloudSyncManager().onFilesDeleted(cid, listOf(mid), permanent = false)
             ep.cloudSyncManager().schedulePushMetadata()
         }
     }

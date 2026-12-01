@@ -1,0 +1,213 @@
+package com.tgdrive.feature.browser
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ForwardToInbox
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.telegram.TelegramFolder
+import com.tgdrive.core.telegram.TelegramMessage
+import kotlinx.coroutines.launch
+
+/**
+ * Zero-byte Forward-to-Drive chat browser: browses recent Telegram chats and copies
+ * messages directly into the active Drive channel using `copyFile` without downloading.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForwardToDriveSheet(
+    targetChatId: Long,
+    targetFolderTitle: String,
+    telegramClient: TelegramClient,
+    onRunSavedMessagesInbox: suspend () -> Int,
+    onCopiedCount: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var chats by remember { mutableStateOf<List<TelegramFolder>>(emptyList()) }
+    var selectedChat by remember { mutableStateOf<TelegramFolder?>(null) }
+    var messages by remember { mutableStateOf<List<TelegramMessage>>(emptyList()) }
+    var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var loading by remember { mutableStateOf(true) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        chats = runCatching { telegramClient.listRecentTelegramChats(40) }
+            .getOrDefault(emptyList())
+            .filter { it.channelId != targetChatId }
+        val first = chats.firstOrNull()
+        selectedChat = first
+        if (first != null) {
+            messages = runCatching { telegramClient.fetchMessages(first.channelId, 0L, 40) }.getOrDefault(emptyList())
+        }
+        loading = false
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Filled.ForwardToInbox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = "Forward to $targetFolderTitle (0-Byte Copy)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        val routed = onRunSavedMessagesInbox()
+                        statusText = "Saved Messages #hashtag inbox routed $routed file(s)"
+                        loading = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text("Scan Saved Messages #hashtags")
+            }
+
+            if (!statusText.isNullOrBlank()) {
+                Text(
+                    text = statusText.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (chats.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(chats, key = { it.channelId }) { chat ->
+                        FilterChip(
+                            selected = selectedChat?.channelId == chat.channelId,
+                            onClick = {
+                                selectedChat = chat
+                                selectedMessageIds = emptySet()
+                                scope.launch {
+                                    loading = true
+                                    messages = runCatching { telegramClient.fetchMessages(chat.channelId, 0L, 40) }
+                                        .getOrDefault(emptyList())
+                                    loading = false
+                                }
+                            },
+                            label = { Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+            }
+
+            if (loading) {
+                Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                    items(messages, key = { it.id }) { msg ->
+                        val picked = msg.id in selectedMessageIds
+                        ListItem(
+                            modifier = Modifier.clickable {
+                                selectedMessageIds = if (picked) {
+                                    selectedMessageIds - msg.id
+                                } else {
+                                    selectedMessageIds + msg.id
+                                }
+                            },
+                            headlineContent = {
+                                Text(msg.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            supportingContent = {
+                                Text(
+                                    msg.caption.takeIf { it.isNotBlank() } ?: "${msg.fileSize / 1024} KB",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = if (picked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    val srcChat = selectedChat ?: return@Button
+                    val picks = selectedMessageIds.toList()
+                    scope.launch {
+                        loading = true
+                        var copied = 0
+                        for (mid in picks) {
+                            val res = runCatching { telegramClient.copyFile(srcChat.channelId, mid, targetChatId) }.getOrDefault(0L)
+                            if (res != 0L) copied++
+                        }
+                        loading = false
+                        onCopiedCount(copied)
+                        onDismiss()
+                    }
+                },
+                enabled = selectedMessageIds.isNotEmpty() && selectedChat != null && !loading,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Copy ${selectedMessageIds.size} File(s) to Drive")
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}

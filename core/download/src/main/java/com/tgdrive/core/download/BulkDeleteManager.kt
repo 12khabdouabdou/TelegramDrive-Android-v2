@@ -134,6 +134,7 @@ class BulkDeleteManager
                         for (chunk in trashedAll.chunked(250)) {
                             trashEntryDao.upsertAll(chunk)
                             fileCacheDao.deleteByIds(chatId, chunk.map { it.messageId })
+                            runCatching { cloudSyncManager.onFilesDeleted(chatId, chunk.map { it.messageId }, permanent = false) }
                             doneCount += chunk.size
                             updateProgress(jobId, doneCount)
                         }
@@ -213,6 +214,13 @@ class BulkDeleteManager
                                     if (item.isPinnedOffline) {
                                         runCatching { offlinePinStore.unpinFile(chatId, item.messageId) }
                                     }
+                                }
+                                runCatching {
+                                    cloudSyncManager.onFilesDeleted(
+                                        chatId = chatId,
+                                        messageIds = succeeded.map { it.messageId },
+                                        permanent = true,
+                                    )
                                 }
                                 deletedCount += succeeded.size
                             }

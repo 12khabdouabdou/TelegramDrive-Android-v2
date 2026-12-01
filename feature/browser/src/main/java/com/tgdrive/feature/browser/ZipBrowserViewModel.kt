@@ -481,9 +481,35 @@ class ZipBrowserViewModel
             entryName: String,
             password: String? = null,
         ) {
-            val zipPath = currentZipPath ?: return
+            val zipPath = currentZipPath
             if (_state.value.extractingEntry != null) return
             val effectivePassword = password ?: cachedPassword
+            if (zipPath == null) {
+                if (effectivePassword != null || currentChatId == 0L || currentMessageId == 0L) return
+                _state.update { it.copy(extractingEntry = entryName, error = null) }
+                viewModelScope.launch(dispatchers.io) {
+                    try {
+                        val entity = fileCacheDao.getById(currentChatId, currentMessageId)
+                        val outDir = File(appContext.cacheDir, "zip_extracts").apply { mkdirs() }
+                        val safeName = entryName.substringAfterLast('/').ifBlank { "entry.bin" }
+                        val outFile = File(outDir, "${currentMessageId}_$safeName")
+                        val ok = entity != null && zipIndexService.extractSingleEntrySurgical(entity, entryName, outFile)
+                        if (ok) {
+                            _state.update { it.copy(extractingEntry = null, extractedPath = outFile.absolutePath) }
+                        } else {
+                            _state.update {
+                                it.copy(extractingEntry = null, error = "Download archive to extract '$entryName'")
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        _state.update { it.copy(extractingEntry = null) }
+                        throw e
+                    } catch (t: Throwable) {
+                        _state.update { it.copy(extractingEntry = null, error = t.message ?: "Extraction failed") }
+                    }
+                }
+                return
+            }
             _state.update { it.copy(extractingEntry = entryName, error = null) }
             viewModelScope.launch(dispatchers.io) {
                 try {

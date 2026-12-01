@@ -74,6 +74,12 @@ interface SyncedFileDao {
     """)
     suspend fun deleteByPathAndFolder(path: String, folderId: Long): Int
 
+    @Query("DELETE FROM synced_files WHERE telegram_message_id = :messageId")
+    suspend fun deleteByMessageId(messageId: Long): Int
+
+    @Query("DELETE FROM synced_files WHERE telegram_message_id IN (:messageIds)")
+    suspend fun deleteByMessageIds(messageIds: List<Long>): Int
+
     @Query("SELECT * FROM synced_files ORDER BY synced_at DESC")
     fun observeAll(): Flow<List<SyncedFileEntity>>
 

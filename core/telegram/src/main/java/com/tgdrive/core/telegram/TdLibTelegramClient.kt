@@ -1174,6 +1174,9 @@ class TdLibTelegramClient(
                     onProgress(totalSize, totalSize)
                     return@withContext UploadResult(serverId, remoteId, readyThumbPath())
                 } catch (e: kotlinx.coroutines.CancellationException) {
+                    runCatching {
+                        client?.send(TdApi.CancelUploadFile(fileId, false)) { }
+                    }
                     if (!uploadConfirmed && localMsgId != 0L) {
                         try {
                             client?.send(TdApi.DeleteMessages(chatId, longArrayOf(localMsgId), true)) { }
@@ -1960,6 +1963,64 @@ class TdLibTelegramClient(
             Log.w("generateShareLink failed", t)
             null
         }
+    }
+
+    override suspend fun createChatInviteLink(
+        chatId: Long,
+        name: String,
+        expirationDate: Int,
+        memberLimit: Int,
+        createsJoinRequest: Boolean,
+    ): String? = withContext(dispatchers.io) {
+        try {
+            val req = TdApi.CreateChatInviteLink(
+                chatId,
+                name,
+                expirationDate,
+                memberLimit,
+                createsJoinRequest,
+            )
+            val link = send<TdApi.ChatInviteLink>(req)
+            link.inviteLink.takeIf { it.isNotBlank() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("createChatInviteLink failed for chat $chatId", t)
+            null
+        }
+    }
+
+    override suspend fun listRecentTelegramChats(limit: Int): List<TelegramFolder> = withContext(dispatchers.io) {
+        val me = myUserId()
+        val resp = send<TdApi.Chats>(TdApi.GetChats(TdApi.ChatListMain(), limit.coerceIn(1, 200)))
+        val out = mutableListOf(TelegramFolder(me, "Saved Messages", true, false, System.currentTimeMillis()))
+        val loaded = coroutineScope {
+            resp.chatIds.map { id ->
+                async {
+                    try {
+                        val chat = send<TdApi.Chat>(TdApi.GetChat(id))
+                        if (chat.id == me || chat.title == TelegramClient.SYSTEM_CHANNEL_TITLE) {
+                            null
+                        } else {
+                            val isChannel = (chat.type as? TdApi.ChatTypeSupergroup)?.isChannel == true
+                            TelegramFolder(
+                                channelId = chat.id,
+                                name = chat.title.ifBlank { "Chat ${chat.id}" },
+                                isSavedMessages = false,
+                                isManagedChannel = isChannel,
+                                createdAt = System.currentTimeMillis(),
+                            )
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        out.addAll(loaded)
+        out
     }
 
     override suspend fun close() = withContext(dispatchers.io) {

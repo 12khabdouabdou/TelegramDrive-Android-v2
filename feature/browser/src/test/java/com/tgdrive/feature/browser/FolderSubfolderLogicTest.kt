@@ -8,6 +8,7 @@ import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.AppPreferencesData
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.BulkDeleteManager
@@ -216,6 +217,7 @@ class FolderSubfolderLogicTest {
         FolderViewModel(
             telegramClient = telegramClient,
             fileCacheDao = fileCacheDao,
+            folderDao = mockk<FolderDao>(relaxed = true),
             preferences = preferences,
             dispatchers = dispatchers,
             downloadManager = downloadManager,

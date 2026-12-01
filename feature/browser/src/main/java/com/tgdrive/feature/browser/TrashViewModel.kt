@@ -189,6 +189,9 @@ class TrashViewModel @Inject constructor(
                     trashEntryDao.deleteById(entry.chatId, entry.messageId)
                     cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
                 }
+                targets.groupBy { it.chatId }.forEach { (cid, list) ->
+                    runCatching { cloudSyncManager.onFilesDeleted(cid, list.map { it.messageId }, permanent = true) }
+                }
                 _selected.value = emptySet()
                 _error.value = null
             } catch (e: CancellationException) {
@@ -260,6 +263,7 @@ class TrashViewModel @Inject constructor(
                 }
                 trashEntryDao.deleteById(entry.chatId, entry.messageId)
                 cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                runCatching { cloudSyncManager.onFilesDeleted(entry.chatId, listOf(entry.messageId), permanent = true) }
                 _error.value = null
             } catch (e: CancellationException) {
                 throw e
@@ -287,6 +291,9 @@ class TrashViewModel @Inject constructor(
                     }
                     trashEntryDao.deleteById(entry.chatId, entry.messageId)
                     cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                }
+                all.groupBy { it.chatId }.forEach { (cid, list) ->
+                    runCatching { cloudSyncManager.onFilesDeleted(cid, list.map { it.messageId }, permanent = true) }
                 }
                 _error.value = null
             } catch (e: CancellationException) {

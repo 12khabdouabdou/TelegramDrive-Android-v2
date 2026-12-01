@@ -288,6 +288,19 @@ class MediaThumbnailCache @Inject constructor(
         return f.takeIf { it.isFile && it.length() > 0L }?.also(::touchIfStale)?.absolutePath
     }
 
+    fun deleteThumbnail(chatId: Long, messageId: Long) {
+        val encFile = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
+        runCatching { decryptedThumbCache.remove(encFile.absolutePath) }
+        if (encFile.exists()) {
+            runCatching { encFile.delete() }
+        }
+        runCatching {
+            thumbsDir.listFiles { _, name ->
+                name.startsWith("${chatId}_${messageId}.") || name.startsWith("${chatId}_${messageId}_")
+            }?.forEach { f -> runCatching { f.delete() } }
+        }
+    }
+
     /**
      * Encodes a scaled JPEG preview in memory and writes an AES-256 `TGE1` encrypted sidecar
      * under `encrypted_thumbs/` without ever storing plaintext thumbnail bytes on disk.

@@ -1011,6 +1011,7 @@ private fun VideoPlayerBody(
                         chatId = entry.chatId,
                         messageId = entry.messageId,
                         onOpenedFileId = { fid -> mainHandler.post { streamFileId = fid } },
+                        chunkManifest = com.tgdrive.core.telegram.ChunkedFileManifest.fromJson(entry.chunkManifestJson),
                     )
                 }
                 val videoSource = ProgressiveMediaSource.Factory(factory)

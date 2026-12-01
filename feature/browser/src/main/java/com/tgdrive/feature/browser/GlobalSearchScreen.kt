@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -129,8 +130,14 @@ fun GlobalSearchScreen(
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
+    initialQuery: String = "",
     vm: GlobalSearchViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank() && vm.query.value != initialQuery) {
+            vm.search(initialQuery, immediate = true)
+        }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val activeScope by vm.scopeFilter.collectAsStateWithLifecycle()
@@ -241,6 +248,13 @@ fun GlobalSearchScreen(
                                 )
                             }
                             if (query.isNotEmpty()) {
+                                IconButton(onClick = { vm.pinCurrentSearchAsSmartFolder() }) {
+                                    Icon(
+                                        Icons.Filled.PushPin,
+                                        contentDescription = "Pin as Smart Folder",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 IconButton(onClick = { vm.search("") }) {
                                     Icon(
                                         Icons.Filled.Close,

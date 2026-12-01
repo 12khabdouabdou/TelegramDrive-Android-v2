@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChevronRight
@@ -46,12 +47,14 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UploadFile
@@ -150,9 +153,12 @@ fun HomeScreen(
     onOpenTrash: () -> Unit = {},
     onOpenFreeUpSpace: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onOpenSmartRules: () -> Unit = {},
+    onOpenSearchQuery: (String) -> Unit = { onOpenSearch() },
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val pinnedSmartFolders by vm.pinnedSmartFolders.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbar.collectAsStateWithLifecycle()
     val decryptDialog by vm.decryptDialog.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
@@ -167,6 +173,7 @@ fun HomeScreen(
     var showQuickCreate by remember { mutableStateOf(false) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
+    var showForwardToDriveSheet by remember { mutableStateOf(false) }
     var selectedTargetChatId by remember { mutableLongStateOf(0L) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
@@ -440,6 +447,58 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                             onClick = onOpenTrash,
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        QuickActionPill(
+                            label = "Import from Chat",
+                            icon = Icons.Filled.ForwardToInbox,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showForwardToDriveSheet = true },
+                        )
+                        QuickActionPill(
+                            label = "Smart Rules",
+                            icon = Icons.Filled.AutoAwesome,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenSmartRules,
+                        )
+                    }
+                    if (pinnedSmartFolders.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            items(pinnedSmartFolders, key = { it.id }) { sf ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onOpenSearchQuery(sf.query) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.PushPin,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { vm.deletePinnedSmartFolder(sf.id) },
+                                            modifier = Modifier.size(18.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "Unpin",
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    },
+                                    label = { Text(sf.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -974,6 +1033,22 @@ fun HomeScreen(
             imagePaths = listOf(path),
             onDismiss = { decryptedImageViewerPath = null },
         )
+    }
+
+    if (showForwardToDriveSheet) {
+        val targetFolder = state.folders.firstOrNull { !it.isVault }
+        val targetChat = targetFolder?.channelId ?: state.savedMessagesChatId
+        val targetTitle = targetFolder?.title ?: "Saved Messages"
+        if (targetChat != 0L) {
+            ForwardToDriveSheet(
+                targetChatId = targetChat,
+                targetFolderTitle = targetTitle,
+                telegramClient = vm.clientForForward,
+                onRunSavedMessagesInbox = vm::runSavedMessagesInbox,
+                onCopiedCount = { count -> vm.showMessage("Copied $count file(s) to $targetTitle") },
+                onDismiss = { showForwardToDriveSheet = false },
+            )
+        }
     }
 }
 

@@ -142,6 +142,7 @@ fun MainBottomNav(
     onOpenTrash: () -> Unit = {},
     onOpenFreeUpSpace: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onOpenSmartRules: () -> Unit = {},
 ) {
     val nav = mainNav
     val backStack by nav.currentBackStackEntryAsState()
@@ -246,6 +247,8 @@ fun MainBottomNav(
                     onOpenTrash = onOpenTrash,
                     onOpenFreeUpSpace = onOpenFreeUpSpace,
                     onOpenVault = onOpenVault,
+                    onOpenSmartRules = onOpenSmartRules,
+                    onOpenSearchQuery = { q -> nav.navigate("search?q=${Uri.encode(q)}") },
                 )
             }
             composable(Tab.PHOTOS.route) {
@@ -303,8 +306,13 @@ fun MainBottomNav(
                 )
             }
 
-            composable("search") {
+            composable(
+                "search?q={q}",
+                arguments = listOf(navArgument("q") { defaultValue = "" }),
+            ) { entry ->
+                val initQ = entry.arguments?.getString("q").orEmpty()
                 GlobalSearchScreen(
+                    initialQuery = initQ,
                     onBack = { nav.popBackStack() },
                     onOpenFolder = { chatId, folderTitle ->
                         nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")

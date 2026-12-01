@@ -46,6 +46,7 @@ dependencies {
     // :core:zip uses `implementation` (not `api`) so consumers must
     // re-declare it if they touch zip4j types directly.
     implementation(libs.zip4j)
+    implementation(libs.zxing.core)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

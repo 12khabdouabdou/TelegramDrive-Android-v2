@@ -15,8 +15,10 @@ import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.BulkDeleteManager
 import com.tgdrive.core.download.BulkDeleteProgress
@@ -156,6 +158,9 @@ data class FolderUiState(
     val accessLockBiometricEnabled: Boolean = true,
     val lockError: String? = null,
     val isFolderPinnedOffline: Boolean = false,
+    val isReadOnlyMember: Boolean = false,
+    val folderAccessRole: String = "OWNER",
+    val folderInviteLink: String? = null,
 )
 
 @Immutable
@@ -186,6 +191,7 @@ class FolderViewModel
     constructor(
         private val telegramClient: TelegramClient,
         private val fileCacheDao: FileCacheDao,
+        private val folderDao: FolderDao,
         private val preferences: AppPreferences,
         private val dispatchers: DispatchersProvider,
         val downloadManager: DownloadManager,
@@ -219,6 +225,7 @@ class FolderViewModel
         private val _refreshing = MutableStateFlow(false)
         private val _error = MutableStateFlow<String?>(null)
         private val _search = MutableStateFlow("")
+        val searchQuery: StateFlow<String> = _search.asStateFlow()
         private val _virtualPath = MutableStateFlow("")
         private val _createdVirtualFolders = MutableStateFlow<Map<Long, Set<String>>>(emptyMap())
         private val _snackbarEvent = MutableStateFlow<FolderSnackbarEvent?>(null)
@@ -243,6 +250,7 @@ class FolderViewModel
         private val _syncingHistory = MutableStateFlow(false)
         private val _hasMoreMessages = MutableStateFlow(false)
         private val _isFolderPinnedOffline = MutableStateFlow(false)
+        private val _folderMeta = MutableStateFlow<FolderEntity?>(null)
 
         private val decryptFlow = DecryptFlowCoordinator(
             scope = viewModelScope,
@@ -723,20 +731,34 @@ class FolderViewModel
                     }
                 }
                 val childFolders = childCounts.entries
+                    .filter { (folderName, _) ->
+                        search.isBlank() || folderName.contains(search.trim(), ignoreCase = true)
+                    }
                     .sortedBy { it.key.lowercase() }
                     .map { it.key to it.value }
 
+                val trimmedSearch = search.trim()
                 val searched =
-                    if (search.isBlank()) {
+                    if (trimmedSearch.isEmpty()) {
                         folderScoped
                     } else {
-                        SmartSearchEngine.search(
-                            query = search,
+                        val lowerQ = trimmedSearch.lowercase()
+                        val directMatches = folderScoped.filter { item ->
+                            item.fileName.lowercase().contains(lowerQ) ||
+                                SmartSearchEngine.effectiveFileName(item.fileName).lowercase().contains(lowerQ) ||
+                                item.virtualPath.lowercase().contains(lowerQ) ||
+                                item.userNote.orEmpty().lowercase().contains(lowerQ) ||
+                                item.ocrText.orEmpty().lowercase().contains(lowerQ) ||
+                                item.aiTags.orEmpty().lowercase().contains(lowerQ)
+                        }
+                        val semanticMatches = SmartSearchEngine.search(
+                            query = trimmedSearch,
                             files = folderScoped,
                             zipEntries = emptyList(),
                             scope = SearchScopeFilter.ALL,
-                            includeLocked = false,
+                            includeLocked = isUnlockedNow,
                         ).filterIsInstance<SmartSearchHit.CloudFileHit>().map { it.entity }
+                        (directMatches + semanticMatches).distinctBy { it.chatId to it.messageId }
                     }
                 val filtered = applyFilter(searched, prefs.fileFilter)
                 val sorted = applySort(filtered, prefs.fileSort)
@@ -815,6 +837,7 @@ class FolderViewModel
                     _thumbReadyVersions,
                     bulkDeleteManager.activeJobs,
                     _isFolderPinnedOffline,
+                    _folderMeta,
                 ) { array ->
                     array
                 },
@@ -828,6 +851,8 @@ class FolderViewModel
                 @Suppress("UNCHECKED_CAST")
                 val allBulkDeletes = fastTail[4] as List<BulkDeleteProgress>
                 val folderPinnedOffline = fastTail[5] as Boolean
+                val folderMeta = fastTail[6] as FolderEntity?
+                val role = folderMeta?.accessRole?.uppercase() ?: "OWNER"
                 val boundId = derived.boundId
                 val chatUploads = uploadQueue.items.filter {
                     boundId == null || it.chatId == boundId || it.chatId == 0L
@@ -875,6 +900,9 @@ class FolderViewModel
                     accessLockBiometricEnabled = derived.accessLockBiometricEnabled,
                     lockError = chrome.lockError,
                     isFolderPinnedOffline = folderPinnedOffline,
+                    isReadOnlyMember = role == "MEMBER",
+                    folderAccessRole = role,
+                    folderInviteLink = folderMeta?.inviteLink,
                 )
             }.flowOn(dispatchers.io)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FolderUiState())
@@ -961,6 +989,31 @@ class FolderViewModel
                 preferences.update { it.withFolderLocked(chatId, locked) }
                 _isFolderUnlocked.value = true
                 _lockConfigVersion.value += 1
+            }
+        }
+
+        fun updateFolderShareRole(role: String) {
+            val chatId = currentChatId ?: return
+            viewModelScope.launch(dispatchers.io) {
+                val cleanRole = role.uppercase()
+                val current = _folderMeta.value ?: folderDao.getByChannelId(chatId)
+                val link = current?.inviteLink
+                folderDao.updateShareState(chatId, isShared = current?.isShared == true || !link.isNullOrBlank(), accessRole = cleanRole, inviteLink = link)
+                _folderMeta.value = folderDao.getByChannelId(chatId)
+            }
+        }
+
+        fun generateFolderInviteLink(role: String) {
+            val chatId = currentChatId ?: return
+            viewModelScope.launch(dispatchers.io) {
+                val cleanRole = role.uppercase()
+                val link = telegramClient.createChatInviteLink(chatId = chatId, name = "Team Drive ($cleanRole)")
+                if (link.isNullOrBlank()) {
+                    _error.value = "Could not create invite link for this folder"
+                    return@launch
+                }
+                folderDao.updateShareState(chatId, isShared = true, accessRole = cleanRole, inviteLink = link)
+                _folderMeta.value = folderDao.getByChannelId(chatId)
             }
         }
 
@@ -1058,6 +1111,7 @@ class FolderViewModel
                 _isFolderUnlocked.value = !lockRequired
                 _folderLockReady.value = true
                 _isFolderPinnedOffline.value = cloudSyncManager.isFolderPinnedOffline(chatId)
+                _folderMeta.value = runCatching { folderDao.getByChannelId(chatId) }.getOrNull()
                 if (!lockRequired && !hasRefreshedSinceBind) {
                     hasRefreshedSinceBind = true
                     refresh()

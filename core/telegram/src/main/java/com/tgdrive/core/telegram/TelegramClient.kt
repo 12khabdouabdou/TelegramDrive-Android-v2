@@ -138,6 +138,16 @@ interface TelegramClient : TelegramAuthObserver {
      * can't be shared via link — the recipient would need to be in the channel).
      */
     suspend fun generateShareLink(chatId: Long, messageId: Long): String?
+
+    suspend fun createChatInviteLink(
+        chatId: Long,
+        name: String = "",
+        expirationDate: Int = 0,
+        memberLimit: Int = 0,
+        createsJoinRequest: Boolean = false,
+    ): String? = null
+
+    suspend fun listRecentTelegramChats(limit: Int = 50): List<TelegramFolder> = listFolders()
 }
 
 private val EMPTY_THUMBNAIL_UPDATES: kotlinx.coroutines.flow.SharedFlow<ThumbnailUpdate> =

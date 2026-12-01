@@ -151,6 +151,7 @@ fun RootNavHost(
                     onOpenTrash = { nav.navigate("trash") },
                     onOpenFreeUpSpace = { nav.navigate("free_up_space") },
                     onOpenVault = { nav.navigate("vault") },
+                    onOpenSmartRules = { nav.navigate("smart_rules") },
                 )
             }
 
@@ -413,6 +414,10 @@ fun RootNavHost(
 
             composable("about") {
                 AboutScreen(onBack = { nav.popBackStack() })
+            }
+
+            composable("smart_rules") {
+                com.tgdrive.feature.browser.SmartRulesScreen(onBack = { nav.popBackStack() })
             }
         }
     }

@@ -8,6 +8,8 @@ import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -29,6 +31,8 @@ class StorageAnalyticsViewModel
         private val folderDao: FolderDao,
         private val syncedFileDao: SyncedFileDao,
         private val telegramClient: TelegramClient,
+        private val cloudSyncManager: CloudSyncManager,
+        private val mediaThumbnailCache: MediaThumbnailCache,
         private val dispatchers: DispatchersProvider,
     ) : ViewModel() {
         private val _state = MutableStateFlow<UiState>(UiState.Loading)
@@ -116,6 +120,16 @@ class StorageAnalyticsViewModel
                             Log.w("StorageAnalyticsVM: deleteMessage failed for ${copy.chatId}/${copy.messageId}", t)
                         }
                         fileCacheDao.deleteById(copy.chatId, copy.messageId)
+                        runCatching { mediaThumbnailCache.deleteThumbnail(copy.chatId, copy.messageId) }
+                    }
+                    toDelete.groupBy { it.chatId }.forEach { (cid, list) ->
+                        runCatching {
+                            cloudSyncManager.onFilesDeleted(
+                                chatId = cid,
+                                messageIds = list.map { it.messageId },
+                                permanent = true,
+                            )
+                        }
                     }
                     _duplicateDialog.value = null
                     refresh()

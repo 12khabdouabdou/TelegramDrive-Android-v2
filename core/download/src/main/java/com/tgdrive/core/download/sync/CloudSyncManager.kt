@@ -203,6 +203,7 @@ class CloudSyncManager private constructor(
                 telegramClient.deletedMessages.collect { ev ->
                     if (ev.chatId != 0L && ev.messageIds.isNotEmpty()) {
                         runCatching { fileCacheDao.deleteByIds(ev.chatId, ev.messageIds) }
+                        onFilesDeleted(ev.chatId, ev.messageIds, permanent = true)
                         _cloudMetaVersion.value += 1
                     }
                 }
@@ -604,6 +605,64 @@ class CloudSyncManager private constructor(
             Log.w("CloudSyncManager: restoreEncryptedThumbBytes failed for ${chatId}_$messageId", t)
             null
         }
+    }
+
+    /**
+     * Cleans local AutoBackup synced tracking rows whenever files are trashed or deleted,
+     * and when [permanent] is true also deletes local/remote encrypted `.tgethumb` thumbnails
+     * and records LWW tombstones so deleted thumbnails are never resurrected.
+     */
+    suspend fun onFilesDeleted(
+        chatId: Long,
+        messageIds: List<Long>,
+        permanent: Boolean,
+    ) = withContext(dispatchers.io) {
+        if (messageIds.isEmpty()) return@withContext
+        val distinctIds = messageIds.distinct()
+        for (chunk in distinctIds.chunked(250)) {
+            runCatching { syncedFileDao.deleteByMessageIds(chunk) }
+        }
+        if (!permanent) return@withContext
+
+        val now = System.currentTimeMillis()
+        val encDir = File(ctx.cacheDir, "encrypted_thumbs")
+        val plainDir = File(ctx.cacheDir, "media_thumbs")
+        val remoteNames = HashSet<String>(distinctIds.size)
+        for (msgId in distinctIds) {
+            val fileName = "${chatId}_${msgId}.tgethumb"
+            remoteNames.add(fileName)
+            runCatching { File(encDir, fileName).delete() }
+            runCatching {
+                plainDir.listFiles { _, name ->
+                    name.startsWith("${chatId}_${msgId}.") || name.startsWith("${chatId}_${msgId}_")
+                }?.forEach { runCatching { it.delete() } }
+            }
+            localEncryptedThumbTimestamps[chatId to msgId] =
+                CloudSyncCodec.CloudEncryptedThumbRecord(
+                    chatId = chatId,
+                    messageId = msgId,
+                    remoteId = "",
+                    updatedAtMs = now,
+                )
+        }
+
+        val systemChatId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull() ?: 0L
+        if (systemChatId != 0L) {
+            val sysIdsToDelete = ArrayList<Long>()
+            for (name in remoteNames) {
+                runCatching {
+                    telegramClient.searchMessages(systemChatId, name, 20)
+                        .filter { it.fileName == name }
+                        .forEach { sysIdsToDelete += it.id }
+                }
+            }
+            if (sysIdsToDelete.isNotEmpty()) {
+                for (chunk in sysIdsToDelete.distinct().chunked(100)) {
+                    runCatching { telegramClient.deleteMessages(systemChatId, chunk) }
+                }
+            }
+        }
+        schedulePushMetadata()
     }
 
     fun schedulePushMetadata() {
@@ -1311,7 +1370,9 @@ class CloudSyncManager private constructor(
             }
         }
 
+        val allTrashedMsgIds = trashedIdsByChat.values.flatten().toHashSet()
         merged.syncedFiles.forEach { sf ->
+            if (sf.telegramMessageId in allTrashedMsgIds) return@forEach
             val folderDbId = sf.channelId?.let { foldersByChannel[it]?.id }
             runCatching {
                 val existing = syncedFileDao.findByPathAndSize(sf.localPath, sf.size)
@@ -1533,6 +1594,7 @@ class CloudSyncManager private constructor(
             if (deletedRemotely) {
                 runCatching { trashEntryDao.deleteById(item.chatId, item.messageId) }
                 localTrashTombstones[item.chatId to item.messageId] = System.currentTimeMillis()
+                runCatching { onFilesDeleted(item.chatId, listOf(item.messageId), permanent = true) }
             }
         }
     }

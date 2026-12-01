@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.List
@@ -206,6 +207,7 @@ fun FolderScreen(
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val snackbarEvent by vm.snackbarEvent.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val isSavedMessages by vm.isSavedMessages.collectAsStateWithLifecycle()
@@ -238,6 +240,7 @@ fun FolderScreen(
     var showSubfolderMovePicker by remember { mutableStateOf(false) }
     var showSetFolderLockDialog by remember { mutableStateOf(false) }
     var showRemoveFolderLockDialog by remember { mutableStateOf(false) }
+    var showShareFolderSheet by remember { mutableStateOf(false) }
     var removeFolderLockError by remember { mutableStateOf<String?>(null) }
     var lockPromptFired by remember(chatId) { mutableStateOf(false) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -417,12 +420,12 @@ fun FolderScreen(
                         }
                         searchOpen -> {
                             OutlinedTextField(
-                                value = state.search,
+                                value = searchQuery,
                                 onValueChange = vm::setSearch,
                                 placeholder = { Text(stringResource(R.string.browser_search)) },
                                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                 trailingIcon = {
-                                    if (state.search.isNotEmpty()) {
+                                    if (searchQuery.isNotEmpty()) {
                                         IconButton(onClick = { vm.setSearch("") }) {
                                             Icon(
                                                 Icons.Filled.Close,
@@ -599,6 +602,16 @@ fun FolderScreen(
                                         )
                                     },
                                 )
+                                if (!isSavedMessages && !state.isReadOnlyMember) {
+                                    DropdownMenuItem(
+                                        text = { Text("Share Family / Team Drive") },
+                                        leadingIcon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showShareFolderSheet = true
+                                        },
+                                    )
+                                }
                                 if (state.folderLockReady) {
                                     DropdownMenuItem(
                                         text = {
@@ -671,7 +684,7 @@ fun FolderScreen(
             }
         },
         floatingActionButton = {
-            if (!selectionMode && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
+            if (!selectionMode && !state.isReadOnlyMember && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
                 Box {
                     FloatingActionButton(
                         onClick = { showUploadMenu = true },
@@ -755,6 +768,19 @@ fun FolderScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background),
         ) {
+            if (state.isReadOnlyMember) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "View-only Team Drive (Member) — uploads & edits disabled",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
             if (state.uploads.isNotEmpty()) {
                 UploadsStrip(
                     uploads = state.uploads,
@@ -1598,6 +1624,17 @@ fun FolderScreen(
                 showRemoveFolderLockDialog = false
                 removeFolderLockError = null
             },
+        )
+    }
+
+    if (showShareFolderSheet) {
+        ShareFolderSheet(
+            folderName = title.ifBlank { "Folder $chatId" },
+            accessRole = state.folderAccessRole,
+            inviteLink = state.folderInviteLink,
+            onSelectRole = vm::updateFolderShareRole,
+            onGenerateInviteLink = vm::generateFolderInviteLink,
+            onDismiss = { showShareFolderSheet = false },
         )
     }
 }

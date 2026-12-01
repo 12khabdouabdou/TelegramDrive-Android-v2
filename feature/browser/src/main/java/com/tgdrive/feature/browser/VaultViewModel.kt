@@ -31,6 +31,9 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.BiometricHelper
+import com.tgdrive.core.security.Bip39RecoveryKit
+import com.tgdrive.core.security.ShamirSecretSharing
+import com.tgdrive.core.security.ZeroKnowledgeShareLink
 import com.tgdrive.feature.browser.search.SearchFilterCriteria
 import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.browser.search.SmartSearchHit
@@ -84,6 +87,10 @@ data class VaultUiState(
     val accessLockBiometricEnabled: Boolean = true,
     val biometricAvailable: Boolean = false,
     val error: String? = null,
+    val recoveryWords: List<String> = emptyList(),
+    val shamirShares: List<String> = emptyList(),
+    val zkShareUrl: String? = null,
+    val pv2Status: String? = null,
 )
 
 enum class VaultPassphraseSaveStatus {
@@ -127,6 +134,15 @@ class VaultViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     private val _snackbar = MutableStateFlow<String?>(null)
     val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+    private val _recoveryWords = MutableStateFlow<List<String>>(emptyList())
+    private val _shamirShares = MutableStateFlow<List<String>>(emptyList())
+    private val _zkShareUrl = MutableStateFlow<String?>(null)
+    private val _pv2Status = MutableStateFlow<String?>(null)
+
+    val recoveryWords: StateFlow<List<String>> = _recoveryWords.asStateFlow()
+    val shamirShares: StateFlow<List<String>> = _shamirShares.asStateFlow()
+    val zkShareUrl: StateFlow<String?> = _zkShareUrl.asStateFlow()
+    val pv2Status: StateFlow<String?> = _pv2Status.asStateFlow()
 
     private val decryptFlow = DecryptFlowCoordinator(
         scope = viewModelScope,
@@ -705,6 +721,68 @@ class VaultViewModel @Inject constructor(
                 totalBytes = item.fileSize,
             ),
         )
+    }
+
+    fun generateRecoveryKit() {
+        viewModelScope.launch(dispatchers.io) {
+            runCatching {
+                val vmk = backupCrypto.getOrCreateVaultMasterKey()
+                try {
+                    _recoveryWords.value = Bip39RecoveryKit.encodeRecoveryPhrase(vmk)
+                    _shamirShares.value = ShamirSecretSharing.split(vmk, threshold = 2, shareCount = 3)
+                    _pv2Status.value = "Generated 24-word Recovery Kit & 2-of-3 Shamir shares"
+                } finally {
+                    vmk.fill(0)
+                }
+            }.onFailure { t ->
+                _pv2Status.value = t.message ?: "Set a PassVault passphrase first"
+            }
+        }
+    }
+
+    fun rotatePassphraseInstant(oldPass: String, newPass: String) {
+        viewModelScope.launch(dispatchers.io) {
+            runCatching {
+                backupCrypto.rotateVaultPassphraseInstant(oldPass, newPass)
+                _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+                _hasVaultPassphrase.value = true
+                _pv2Status.value = "Passphrase rotated instantly (TGE3 VMK re-wrapped)"
+            }.onFailure { t ->
+                _pv2Status.value = t.message ?: "Passphrase rotation failed"
+            }
+        }
+    }
+
+    fun generateZkShareLink() {
+        viewModelScope.launch(dispatchers.io) {
+            val firstSelected = state.value.selectedIds.firstOrNull()?.let { (cid, mid) ->
+                state.value.items.firstOrNull { it.chatId == cid && it.messageId == mid }
+            } ?: state.value.items.firstOrNull()
+            val base = if (firstSelected != null) {
+                "https://t.me/c/${kotlin.math.abs(firstSelected.chatId)}/${firstSelected.messageId}"
+            } else {
+                "https://tgdrive.app/vault/share"
+            }
+            val key = ZeroKnowledgeShareLink.generateEphemeralKey()
+            try {
+                _zkShareUrl.value = ZeroKnowledgeShareLink.buildShareUrl(base, key)
+                _pv2Status.value = "Created zero-knowledge #k= share link"
+            } finally {
+                key.fill(0)
+            }
+        }
+    }
+
+    suspend fun decryptItemThumbnailToMemory(entity: FileCacheEntity): ByteArray? = withContext(dispatchers.io) {
+        val local = getLocalPath(entity.chatId, entity.messageId)?.let(::File)?.takeIf { it.isFile }
+        if (local != null && !BackupCrypto.isEncryptedFileName(entity.fileName)) {
+            return@withContext runCatching { local.readBytes() }.getOrNull()
+        }
+        val thumbPath = mediaThumbnailCache.restoreEncryptedThumbFromCloud(entity.chatId, entity.messageId)
+        if (!thumbPath.isNullOrBlank()) {
+            return@withContext runCatching { File(thumbPath).readBytes() }.getOrNull()
+        }
+        null
     }
 
     override fun onCleared() {

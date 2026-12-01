@@ -5,6 +5,8 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import com.google.common.truth.Truth.assertThat
+import com.tgdrive.core.telegram.ChunkPart
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.TelegramClient
 import io.mockk.coEvery
@@ -52,5 +54,47 @@ class TdLibVideoDataSourceTest {
 
         assertThat(n2).isEqualTo(17)
         assertThat(String(seekBuf)).isEqualTo("moov_atom_payload")
+    }
+
+    @Test
+    fun `streams arbitrary byte ranges and seeks seamlessly across multi-chunk manifest`(@TempDir tmp: File) {
+        val c0 = File(tmp, "p0.bin").apply { writeBytes("AAAAAAAAAA".toByteArray()) }
+        val c1 = File(tmp, "p1.bin").apply { writeBytes("BBBBBBBBBB".toByteArray()) }
+        val c2 = File(tmp, "p2.bin").apply { writeBytes("CCCCCC".toByteArray()) }
+        val manifest = ChunkedFileManifest(
+            fileName = "big_4k_film.mp4",
+            mimeType = "video/mp4",
+            totalSize = 26L,
+            parts = listOf(
+                ChunkPart(0, 11L, "r0", 0L, 10L, "p0"),
+                ChunkPart(1, 12L, "r1", 10L, 10L, "p1"),
+                ChunkPart(2, 13L, "r2", 20L, 6L, "p2"),
+            ),
+        )
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { openStreamFile("r0") } returns StreamFileInfo(1, 10L, c0.absolutePath, isCompleted = true)
+            coEvery { openStreamFile("r1") } returns StreamFileInfo(2, 10L, c1.absolutePath, isCompleted = true)
+            coEvery { openStreamFile("r2") } returns StreamFileInfo(3, 6L, c2.absolutePath, isCompleted = true)
+        }
+        val ds = TdLibVideoDataSource(
+            telegramClient = tg,
+            remoteId = "r0",
+            fallbackTotalBytes = 26L,
+            chunkManifest = manifest,
+        )
+        val uri = mockk<Uri>(relaxed = true)
+
+        ds.open(DataSpec.Builder().setUri(uri).setPosition(7L).setLength(16L).build())
+        val out = ByteArray(16)
+        var total = 0
+        while (total < 16) {
+            val n = ds.read(out, total, 16 - total)
+            if (n <= 0) break
+            total += n
+        }
+        ds.close()
+
+        assertThat(total).isEqualTo(16)
+        assertThat(String(out)).isEqualTo("AAABBBBBBBBBBCCC")
     }
 }

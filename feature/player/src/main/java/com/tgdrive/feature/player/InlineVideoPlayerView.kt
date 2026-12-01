@@ -37,15 +37,17 @@ fun InlineVideoPlayerView(
     chatId: Long = 0L,
     messageId: Long = 0L,
     fallbackBytes: Long = 0L,
+    chunkManifestJson: String? = null,
     telegramClient: TelegramClient? = null,
 ) {
     val context = LocalContext.current
-    val player = remember(localPath, remoteId, chatId, messageId) {
+    val player = remember(localPath, remoteId, chatId, messageId, chunkManifestJson) {
         ExoPlayer.Builder(context).build().apply {
             val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
             if (localFile != null) {
                 setMediaItem(MediaItem.fromUri(localFile.toUri()))
             } else if (remoteId.isNotBlank() && telegramClient != null) {
+                val parsedManifest = com.tgdrive.core.telegram.ChunkedFileManifest.fromJson(chunkManifestJson)
                 val factory = DataSource.Factory {
                     TdLibVideoDataSource(
                         telegramClient = telegramClient,
@@ -53,6 +55,7 @@ fun InlineVideoPlayerView(
                         fallbackTotalBytes = fallbackBytes,
                         chatId = chatId,
                         messageId = messageId,
+                        chunkManifest = parsedManifest,
                     )
                 }
                 val source = ProgressiveMediaSource.Factory(factory)

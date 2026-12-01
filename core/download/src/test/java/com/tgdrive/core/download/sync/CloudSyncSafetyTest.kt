@@ -87,4 +87,70 @@ class CloudSyncSafetyTest {
         coVerify(exactly = 0) { tg.uploadFile(999L, any(), CloudSyncCodec.META_SNAPSHOT_FILE, any(), any()) }
         coVerify(exactly = 0) { tg.deleteMessage(999L, 55L) }
     }
+
+    @Test
+    fun `onFilesDeleted removes synced tracking and deletes local and remote thumbs`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val d = UnconfinedTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val main: CoroutineDispatcher = d
+            override val io: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val cacheRoot = File(tmp, "cache").apply { mkdirs() }
+        val ctx = mockk<Context>(relaxed = true) {
+            every { filesDir } returns File(tmp, "files").apply { mkdirs() }
+            every { cacheDir } returns cacheRoot
+        }
+        val encThumb = File(File(cacheRoot, "encrypted_thumbs").apply { mkdirs() }, "42_101.tgethumb").apply {
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val plainThumb = File(File(cacheRoot, "media_thumbs").apply { mkdirs() }, "42_101.jpg").apply {
+            writeBytes(byteArrayOf(4, 5, 6))
+        }
+        val remoteThumbMsg = TelegramMessage(
+            id = 8801L,
+            chatId = 999L,
+            fileName = "42_101.tgethumb",
+            fileSize = 3L,
+            mimeType = "application/octet-stream",
+            date = 1_700_000_000L,
+            thumbnailPath = null,
+            fileRemoteId = "rem_t_101",
+            isImage = false,
+            isVideo = false,
+            isAudio = false,
+            isDocument = true,
+        )
+        val syncedDao = mockk<SyncedFileDao>(relaxed = true)
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { getOrCreateSystemChannel() } returns 999L
+            coEvery { searchMessages(999L, "42_101.tgethumb", 20) } returns listOf(remoteThumbMsg)
+        }
+        val prefs = mockk<AppPreferences>(relaxed = true) {
+            every { data } returns MutableStateFlow(AppPreferencesData())
+        }
+        val mgr = CloudSyncManager(
+            ctx = ctx,
+            telegramClient = tg,
+            folderDao = mockk<FolderDao>(relaxed = true),
+            fileCacheDao = mockk<FileCacheDao>(relaxed = true),
+            zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
+            trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
+            syncedFileDao = syncedDao,
+            albumDao = mockk<AlbumDao>(relaxed = true),
+            preferences = prefs,
+            backupCrypto = mockk<BackupCrypto>(relaxed = true),
+            dispatchers = dispatchers,
+        )
+
+        mgr.onFilesDeleted(chatId = 42L, messageIds = listOf(101L), permanent = true)
+
+        assertThat(encThumb.exists()).isFalse()
+        assertThat(plainThumb.exists()).isFalse()
+        coVerify { syncedDao.deleteByMessageIds(listOf(101L)) }
+        coVerify { tg.deleteMessages(999L, listOf(8801L)) }
+    }
 }

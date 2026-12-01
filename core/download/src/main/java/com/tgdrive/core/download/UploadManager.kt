@@ -26,6 +26,8 @@ import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.security.WrongPassphraseException
 import com.tgdrive.core.telegram.AuthorizationState
+import com.tgdrive.core.telegram.ChunkPart
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramPathTag
 import com.tgdrive.core.telegram.UploadResult
@@ -138,6 +140,7 @@ class UploadManager @Inject constructor(
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
     private val waitingForWifiIds = ConcurrentHashMap.newKeySet<String>()
     private val interruptedOnRestartIds = ConcurrentHashMap.newKeySet<String>()
+    private val activeReservations = ConcurrentHashMap<String, DuplicateDetector.InFlightReservation>()
 
     val uploads: StateFlow<UploadQueueState> = uploadTracker.state
 
@@ -487,6 +490,7 @@ class UploadManager @Inject constructor(
         waitingForWifiIds.remove(uploadId)
         pausedIds.add(uploadId)
         activeJobs.remove(uploadId)?.cancel()
+        activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
         uploadTracker.markPaused(uploadId)
         scope.launch { runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.PAUSED.name) } }
     }
@@ -504,6 +508,7 @@ class UploadManager @Inject constructor(
         interruptedOnRestartIds.remove(uploadId)
         cancelledIds.add(uploadId)
         activeJobs.remove(uploadId)?.cancel()
+        activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
         uploadTracker.markCancelled(uploadId)
         runCatching {
             val taskDir = File(File(ctx.cacheDir, STAGING_DIR_NAME), safeTaskDirName(uploadId))
@@ -527,6 +532,9 @@ class UploadManager @Inject constructor(
         batchJobs.values.toList().forEach { it.cancel() }
         batchJobs.clear()
         uploads.value.items.filter { it.status.isInQueue }.forEach { cancel(it.id) }
+        activeReservations.keys.toList().forEach { k ->
+            activeReservations.remove(k)?.let { duplicateDetector.releaseInFlight(it) }
+        }
     }
 
     fun retry(uploadId: String) {
@@ -798,6 +806,7 @@ class UploadManager @Inject constructor(
                 )
             }
         }
+        inFlightReservation?.let { activeReservations[id] = it }
 
         val isHeavy = item.sizeBytes >= LARGE_FILE_THRESHOLD_BYTES ||
             (item.sizeBytes > maxLimit && options.autoSplitOversized)
@@ -818,8 +827,8 @@ class UploadManager @Inject constructor(
         val taskDir = File(stagingDir, safeTaskDirName(id)).apply { mkdirs() }
         var stagedFile: File? = null
         var encryptedFile: File? = null
-        return diskSlotSemaphore.withPermit {
-            try {
+        try {
+            return diskSlotSemaphore.withPermit {
             val prepared = stagingSemaphore.withPermit {
                 if (id in cancelledIds) {
                     uploadTracker.markCancelled(id)
@@ -1069,6 +1078,7 @@ class UploadManager @Inject constructor(
                             chatId = chatId,
                             sourceFile = splitSrc,
                             displayName = rawName,
+                            mimeType = effectiveMime,
                             maxPartBytes = (maxLimit * 92L / 100L),
                             options = options,
                             virtualPath = spec.virtualPath,
@@ -1085,6 +1095,7 @@ class UploadManager @Inject constructor(
                                 chatId = chatId,
                                 sourceFile = splitSrc,
                                 displayName = rawName,
+                                mimeType = effectiveMime,
                                 maxPartBytes = (maxLimit * 92L / 100L),
                                 options = options,
                                 virtualPath = spec.virtualPath,
@@ -1292,6 +1303,15 @@ class UploadManager @Inject constructor(
                             runCatching { telegramClient.deleteMessage(chatId, old.messageId) }
                             runCatching { fileCacheDao.deleteById(chatId, old.messageId) }
                         }
+                        if (replaceTargets.isNotEmpty()) {
+                            runCatching {
+                                cloudSyncManager.onFilesDeleted(
+                                    chatId = chatId,
+                                    messageIds = replaceTargets.map { it.messageId },
+                                    permanent = true,
+                                )
+                            }
+                        }
                     }
 
                     waitingForWifiIds.remove(id)
@@ -1305,6 +1325,7 @@ class UploadManager @Inject constructor(
                 } else {
                     smallFileSemaphore.withPermit { performSingleUpload() }
                 }
+            }
             } catch (e: CancellationException) {
                 val isWifiWait = id in waitingForWifiIds
                 if (id in pausedIds) {
@@ -1330,9 +1351,10 @@ class UploadManager @Inject constructor(
                 withContext(NonCancellable) {
                     runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
                 }
-                return@withPermit SingleTaskOutcome.OTHER
+                return SingleTaskOutcome.OTHER
             } finally {
                 activeJobs.remove(id)
+                activeReservations.remove(id)?.let { duplicateDetector.releaseInFlight(it) }
                 duplicateDetector.releaseInFlight(inFlightReservation)
                 if (id !in pausedIds) {
                     runCatching { stagedFile?.delete() }
@@ -1340,7 +1362,6 @@ class UploadManager @Inject constructor(
                     runCatching { taskDir.deleteRecursively() }
                 }
             }
-        }
     }
 
     private suspend fun uploadOversizedSingleFileSplit(
@@ -1348,6 +1369,7 @@ class UploadManager @Inject constructor(
         chatId: Long,
         sourceFile: File,
         displayName: String,
+        mimeType: String = "application/octet-stream",
         maxPartBytes: Long,
         options: NormalUploadOptions,
         virtualPath: String,
@@ -1374,15 +1396,128 @@ class UploadManager @Inject constructor(
         } else {
             null
         }
+        val isStreamableMedia = !isEncrypted && (mimeType.startsWith("video/") || mimeType.startsWith("audio/"))
         uploadTracker.updatePhase(
             id = id,
             status = UploadStatus.PACKING,
-            detail = "Splitting oversized file into volumes…",
+            detail = if (isStreamableMedia) "Preparing streamable chunks…" else "Splitting oversized file into volumes…",
             isEncrypted = isEncrypted,
         )
         val splitWorkDir = File(stagingDir, "split_${id.take(16)}").apply { mkdirs() }
         return try {
+            if (isStreamableMedia) {
+                val totalLen = sourceFile.length()
+                val chunkParts = mutableListOf<ChunkPart>()
+                val buf = ByteArray(1024 * 1024)
+                var globalOffset = 0L
+                var partIndex = 1
+                sourceFile.inputStream().buffered().use { input ->
+                    while (globalOffset < totalLen) {
+                        val partLenTarget = minOf(maxPartBytes, totalLen - globalOffset)
+                        val partName = "${displayName}.tgpart${partIndex.toString().padStart(3, '0')}"
+                        val partFile = File(splitWorkDir, partName)
+                        var written = 0L
+                        partFile.outputStream().buffered().use { out ->
+                            while (written < partLenTarget) {
+                                val toRead = minOf(buf.size.toLong(), partLenTarget - written).toInt()
+                                val n = input.read(buf, 0, toRead)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                written += n
+                            }
+                        }
+                        if (written <= 0L) {
+                            partFile.delete()
+                            break
+                        }
+                        uploadTracker.updatePhase(
+                            id = id,
+                            status = UploadStatus.UPLOADING,
+                            detail = "Stream chunk $partIndex",
+                            progress = 0f,
+                            totalBytes = written,
+                            fileName = partName,
+                            isEncrypted = false,
+                        )
+                        val isFirstPart = partIndex == 1
+                        val partCaption = TelegramPathTag.formatMetadataCaption(
+                            virtualPath = if (isFirstPart) virtualPath else ".tgdrive_chunks",
+                            plaintextSha256 = if (isFirstPart) plaintextSha256 else null,
+                            isEncrypted = false,
+                        )
+                        if (partCaption.isNotEmpty()) {
+                            telegramClient.registerUploadMetadata(partFile.absolutePath, caption = partCaption)
+                        }
+                        val res = uploadWithRetry(
+                            id = id,
+                            chatId = chatId,
+                            localPath = partFile.absolutePath,
+                            fileName = partName,
+                            mimeType = "application/octet-stream",
+                        )
+                        runCatching { partFile.delete() }
+                        chunkParts += ChunkPart(
+                            index = partIndex - 1,
+                            messageId = res.messageId,
+                            remoteId = res.remoteId,
+                            offset = globalOffset,
+                            size = written,
+                            fileName = partName,
+                        )
+                        globalOffset += written
+                        partIndex++
+                    }
+                }
+                val headPart = chunkParts.firstOrNull() ?: return false
+                val manifest = ChunkedFileManifest(
+                    fileName = displayName,
+                    mimeType = mimeType,
+                    totalSize = totalLen,
+                    sha256 = plaintextSha256,
+                    isEncrypted = false,
+                    parts = chunkParts,
+                )
+                val manifestJson = manifest.toJson()
+                val primaryEntity = FileCacheEntity(
+                    messageId = headPart.messageId,
+                    chatId = chatId,
+                    fileName = displayName,
+                    fileSize = totalLen,
+                    mimeType = mimeType,
+                    thumbnailPath = null,
+                    remoteId = headPart.remoteId,
+                    date = captureDateMs,
+                    lastAccessed = System.currentTimeMillis(),
+                    virtualPath = virtualPath,
+                    isEncryptedVault = false,
+                    contentSha256 = plaintextSha256,
+                    originalSize = originalSize,
+                    chunkManifestJson = manifestJson,
+                )
+                fileCacheDao.upsertAll(listOf(primaryEntity))
+                if (dupIndex != null) {
+                    duplicateDetector.recordUploaded(dupIndex, primaryEntity, plaintextSha256 = plaintextSha256)
+                }
+                if (virtualPath.isNotBlank()) {
+                    cloudSyncManager.noteVirtualPathChanged(chatId, headPart.messageId, virtualPath, schedulePush = false)
+                }
+                if (!plaintextSha256.isNullOrBlank()) {
+                    cloudSyncManager.noteContentHashRecorded(
+                        chatId = chatId,
+                        messageId = headPart.messageId,
+                        sha256 = plaintextSha256,
+                        originalSize = originalSize,
+                        isPrivateOrEncrypted = false,
+                        schedulePush = false,
+                    )
+                }
+                uploadTracker.completeUpload(id, detail = "Streamable (${chunkParts.size} chunks)")
+                return true
+            }
+
             val uploadedParts = mutableListOf<UploadedZipPartRecord>()
+            val chunkParts = mutableListOf<ChunkPart>()
+            var zipOffset = 0L
             ZipUploader.zipSingleFileSplit(
                 sourceFile = sourceFile,
                 displayName = displayName,
@@ -1437,6 +1572,15 @@ class UploadManager @Inject constructor(
                     originalSize = partOrigSize,
                 )
                 fileCacheDao.upsertAll(listOf(entity))
+                chunkParts += ChunkPart(
+                    index = part.partIndex - 1,
+                    messageId = res.messageId,
+                    remoteId = res.remoteId,
+                    offset = zipOffset,
+                    size = partSize,
+                    fileName = partName,
+                )
+                zipOffset += partSize
                 if (dupIndex != null) {
                     duplicateDetector.recordUploaded(dupIndex, entity, plaintextSha256 = partSha)
                 }
@@ -1464,6 +1608,17 @@ class UploadManager @Inject constructor(
                     messageId = res.messageId,
                     entries = part.entries,
                 )
+            }
+            if (chunkParts.size > 1) {
+                val manifestJson = ChunkedFileManifest(
+                    fileName = displayName,
+                    mimeType = "application/zip",
+                    totalSize = zipOffset,
+                    sha256 = plaintextSha256,
+                    isEncrypted = isEncrypted,
+                    parts = chunkParts,
+                ).toJson()
+                runCatching { fileCacheDao.updateChunkManifest(chatId, chunkParts.first().messageId, manifestJson) }
             }
             uploadTracker.completeUpload(id, detail = "Split into ${uploadedParts.size} volumes")
             true

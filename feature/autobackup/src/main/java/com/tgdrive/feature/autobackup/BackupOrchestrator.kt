@@ -405,10 +405,27 @@ class BackupOrchestrator @Inject constructor(
                 for ((targetPrefId, urisForTarget) in urisByTargetPref) {
                     val destChatId = resolveTargetCached(targetPrefId)
                     val queryFolderId = targetPrefId.takeIf { it > 0 } ?: -1L
-                    val already = if (onlyLocalPaths != null) {
+                    val dupIndex = dupIndexByChat.getOrPut(destChatId) {
+                        duplicateDetector.buildIndex(destChatId)
+                    }
+                    val rawAlready = if (onlyLocalPaths != null) {
                         emptyList()
                     } else {
                         syncedFileDao.forFolder(queryFolderId)
+                    }
+                    val already = if (duplicateDetector.isChatHydrated(destChatId) && rawAlready.isNotEmpty()) {
+                        val liveMsgIds = dupIndex.allRows.mapTo(HashSet()) { it.messageId }
+                        val stillLive = ArrayList<SyncedFileEntity>(rawAlready.size)
+                        for (sf in rawAlready) {
+                            if (sf.telegramMessageId > 0L && sf.telegramMessageId !in liveMsgIds) {
+                                runCatching { syncedFileDao.deleteById(sf.id) }
+                            } else {
+                                stillLive += sf
+                            }
+                        }
+                        stillLive
+                    } else {
+                        rawAlready
                     }
                     val localForGroup = urisForTarget.flatMap { scannedByUri[it].orEmpty() }
                     val groupDiff = diffEngine.compute(
@@ -417,9 +434,6 @@ class BackupOrchestrator @Inject constructor(
                         strict = prefs.backupStrictMode,
                     )
                     totalSkippedCount += groupDiff.toSkip.size
-                    val dupIndex = dupIndexByChat.getOrPut(destChatId) {
-                        duplicateDetector.buildIndex(destChatId)
-                    }
                     val folderDbId = targetPrefId.takeIf { it > 0 }
                     val claimedInFolder = HashSet<Pair<String, String>>()
                     val claimedHashesInChat = HashSet<String>()

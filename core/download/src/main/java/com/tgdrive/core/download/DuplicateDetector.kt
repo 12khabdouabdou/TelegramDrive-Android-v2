@@ -96,6 +96,8 @@ class DuplicateDetector @Inject constructor(
     private val hydratedChats = ConcurrentHashMap.newKeySet<Long>()
     private val blindedPathTagsByMsgKey = ConcurrentHashMap<Pair<Long, Long>, String>()
 
+    fun isChatHydrated(chatId: Long): Boolean = chatId in hydratedChats
+
     private val inFlightLock = Any()
     private val inFlightFolderNameKeys = ConcurrentHashMap<Long, MutableSet<Pair<String, String>>>()
     private val inFlightHashes = ConcurrentHashMap<Long, MutableSet<String>>()
