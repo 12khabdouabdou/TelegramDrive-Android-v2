@@ -1174,9 +1174,6 @@ class TdLibTelegramClient(
                     onProgress(totalSize, totalSize)
                     return@withContext UploadResult(serverId, remoteId, readyThumbPath())
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    runCatching {
-                        client?.send(TdApi.CancelUploadFile(fileId, false)) { }
-                    }
                     if (!uploadConfirmed && localMsgId != 0L) {
                         try {
                             client?.send(TdApi.DeleteMessages(chatId, longArrayOf(localMsgId), true)) { }
@@ -2004,11 +2001,11 @@ class TdLibTelegramClient(
                         } else {
                             val isChannel = (chat.type as? TdApi.ChatTypeSupergroup)?.isChannel == true
                             TelegramFolder(
-                                channelId = chat.id,
-                                name = chat.title.ifBlank { "Chat ${chat.id}" },
-                                isSavedMessages = false,
-                                isManagedChannel = isChannel,
-                                createdAt = System.currentTimeMillis(),
+                                chatId = chat.id,
+                                title = chat.title.ifBlank { "Chat ${chat.id}" },
+                                isSelf = false,
+                                isChannel = isChannel,
+                                createdAtMs = System.currentTimeMillis(),
                             )
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {

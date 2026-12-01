@@ -73,11 +73,11 @@ fun ForwardToDriveSheet(
         loading = true
         chats = runCatching { telegramClient.listRecentTelegramChats(40) }
             .getOrDefault(emptyList())
-            .filter { it.channelId != targetChatId }
+            .filter { it.chatId != targetChatId }
         val first = chats.firstOrNull()
         selectedChat = first
         if (first != null) {
-            messages = runCatching { telegramClient.fetchMessages(first.channelId, 0L, 40) }.getOrDefault(emptyList())
+            messages = runCatching { telegramClient.fetchMessages(first.chatId, 0L, 40) }.getOrDefault(emptyList())
         }
         loading = false
     }
@@ -129,20 +129,21 @@ fun ForwardToDriveSheet(
 
             if (chats.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(chats, key = { it.channelId }) { chat ->
+                    items(chats, key = { it.chatId }) { chat ->
                         FilterChip(
-                            selected = selectedChat?.channelId == chat.channelId,
+                            selected = selectedChat?.chatId == chat.chatId,
                             onClick = {
                                 selectedChat = chat
                                 selectedMessageIds = emptySet()
                                 scope.launch {
                                     loading = true
-                                    messages = runCatching { telegramClient.fetchMessages(chat.channelId, 0L, 40) }
-                                        .getOrDefault(emptyList())
+                                    messages = runCatching {
+                                        telegramClient.fetchMessages(chat.chatId, 0L, 40)
+                                    }.getOrDefault(emptyList())
                                     loading = false
                                 }
                             },
-                            label = { Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -194,7 +195,9 @@ fun ForwardToDriveSheet(
                         loading = true
                         var copied = 0
                         for (mid in picks) {
-                            val res = runCatching { telegramClient.copyFile(srcChat.channelId, mid, targetChatId) }.getOrDefault(0L)
+                            val res = runCatching {
+                                telegramClient.copyFile(srcChat.chatId, mid, targetChatId)
+                            }.getOrDefault(0L)
                             if (res != 0L) copied++
                         }
                         loading = false
