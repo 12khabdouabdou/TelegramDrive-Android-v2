@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
@@ -286,12 +285,12 @@ private fun EditorialDashboard(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (t in report.perType) {
                             val targetFilter = when (t.bucket) {
-                                FileBucket.IMAGES -> FileFilter.IMAGES
-                                FileBucket.VIDEOS -> FileFilter.VIDEOS
-                                FileBucket.AUDIO -> FileFilter.AUDIO
-                                FileBucket.PDF, FileBucket.DOCUMENTS -> FileFilter.DOCUMENTS
-                                FileBucket.ARCHIVES -> FileFilter.ARCHIVES
-                                FileBucket.OTHER -> FileFilter.ALL
+                                StorageAnalytics.FileBucket.IMAGES -> FileFilter.IMAGES
+                                StorageAnalytics.FileBucket.VIDEOS -> FileFilter.VIDEOS
+                                StorageAnalytics.FileBucket.AUDIO -> FileFilter.AUDIO
+                                StorageAnalytics.FileBucket.PDF, StorageAnalytics.FileBucket.DOCUMENTS -> FileFilter.DOCUMENTS
+                                StorageAnalytics.FileBucket.ARCHIVES -> FileFilter.ARCHIVES
+                                StorageAnalytics.FileBucket.OTHER -> FileFilter.ALL
                             }
                             Row(
                                 modifier = Modifier

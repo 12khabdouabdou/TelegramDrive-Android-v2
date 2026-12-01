@@ -1,6 +1,6 @@
 package com.tgdrive.feature.autobackup
 
-import androidx.exifinterface.media.ExifInterface
+import android.media.ExifInterface
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
