@@ -126,4 +126,8 @@
     <string name="player_audio_sleep_badge_mins">%d min left</string>
     <string name="player_audio_sleep_badge_track">Stops after track</string>
     <string name="player_audio_remove_track">Remove from queue</string>
+    <string name="player_action_vault">Vault</string>
+    <string name="player_action_unhide">Unhide</string>
+    <string name="player_vault_hidden_toast">Moved to Private Vault</string>
+    <string name="player_vault_unhidden_toast">Unhidden from Private Vault</string>
 </resources>

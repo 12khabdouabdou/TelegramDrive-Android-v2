@@ -17,6 +17,39 @@ import javax.inject.Singleton
 class AccessLockManager @Inject constructor(
     private val keystoreHelper: KeystoreHelper,
 ) {
+    @Volatile
+    private var appSessionUnlocked: Boolean = false
+
+    fun markAppUnlocked() {
+        appSessionUnlocked = true
+    }
+
+    fun markAppLocked() {
+        appSessionUnlocked = false
+    }
+
+    /**
+     * Returns whether SAF / background entry points may access unlocked content given
+     * [biometricEnabled], the last background timestamp, and [timeoutSeconds].
+     */
+    fun isAppSessionUnlocked(
+        biometricEnabled: Boolean,
+        biometricLastBgTimeMs: Long = 0L,
+        timeoutSeconds: Int = 60,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!biometricEnabled) return true
+        if (!appSessionUnlocked) return false
+        if (biometricLastBgTimeMs > 0L) {
+            val timeoutMs = timeoutSeconds.coerceAtLeast(0).toLong() * 1000L
+            if (nowMs < biometricLastBgTimeMs || (nowMs - biometricLastBgTimeMs) >= timeoutMs) {
+                appSessionUnlocked = false
+                return false
+            }
+        }
+        return true
+    }
+
     fun hasPassword(): Boolean = !keystoreHelper.getString(KEY_ACCESS_LOCK_HASH).isNullOrBlank()
 
     fun setPassword(password: String): Boolean {

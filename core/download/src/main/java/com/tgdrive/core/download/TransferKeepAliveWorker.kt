@@ -37,50 +37,56 @@ class TransferKeepAliveWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         try {
             setForeground(buildForegroundInfo("Preparing transfers…", 0, 0, true))
+            isForegroundActive.set(true)
         } catch (t: Throwable) {
+            isForegroundActive.set(false)
             Log.w("TransferKeepAliveWorker: setForeground failed (continuing)", t)
         }
 
-        // Brief grace window for enqueue/beginUpload state propagation, then wait until idle
-        delay(250L)
-        var lastUpdateMs = 0L
-        var lastActiveCount = -1
-        combine(
-            downloadManager.state,
-            uploadTracker.state,
-            bulkDeleteManager.activeJobs,
-        ) { dlState, ulState, activeDeletes ->
-            val activeDl = dlState.items.filter {
-                it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
-            }
-            val activeUl = ulState.items.filter { it.status.isActive }
-            val activeCount = activeDl.size + activeUl.size + activeDeletes.size
-            val now = System.currentTimeMillis()
-            if (activeCount > 0 && (activeCount != lastActiveCount || now - lastUpdateMs >= 400L)) {
-                lastUpdateMs = now
-                lastActiveCount = activeCount
-                val (label, progressPct) = if (activeUl.isEmpty() && activeDl.isEmpty() && activeDeletes.isNotEmpty()) {
-                    val first = activeDeletes.first()
-                    val pct = ((first.completed * 100) / first.total.coerceAtLeast(1)).coerceIn(0, 100)
-                    val verb = if (first.permanent) "Deleting" else "Moving to Trash"
-                    "$verb ${first.label} (${first.completed}/${first.total})…" to pct
-                } else {
-                    formatTransferSummary(activeUl, activeDl)
+        try {
+            // Brief grace window for enqueue/beginUpload state propagation, then wait until idle
+            delay(250L)
+            var lastUpdateMs = 0L
+            var lastActiveCount = -1
+            combine(
+                downloadManager.state,
+                uploadTracker.state,
+                bulkDeleteManager.activeJobs,
+            ) { dlState, ulState, activeDeletes ->
+                val activeDl = dlState.items.filter {
+                    it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
                 }
-                runCatching {
-                    setForeground(
-                        buildForegroundInfo(
-                            text = label,
-                            progress = progressPct,
-                            max = 100,
-                            indeterminate = progressPct == 0,
-                            hasActiveTransfers = true,
-                        ),
-                    )
+                val activeUl = ulState.items.filter { it.status.isActive }
+                val activeCount = activeDl.size + activeUl.size + activeDeletes.size
+                val now = System.currentTimeMillis()
+                if (activeCount > 0 && (activeCount != lastActiveCount || now - lastUpdateMs >= 400L)) {
+                    lastUpdateMs = now
+                    lastActiveCount = activeCount
+                    val (label, progressPct) = if (activeUl.isEmpty() && activeDl.isEmpty() && activeDeletes.isNotEmpty()) {
+                        val first = activeDeletes.first()
+                        val pct = ((first.completed * 100) / first.total.coerceAtLeast(1)).coerceIn(0, 100)
+                        val verb = if (first.permanent) "Deleting" else "Moving to Trash"
+                        "$verb ${first.label} (${first.completed}/${first.total})…" to pct
+                    } else {
+                        formatTransferSummary(activeUl, activeDl)
+                    }
+                    runCatching {
+                        setForeground(
+                            buildForegroundInfo(
+                                text = label,
+                                progress = progressPct,
+                                max = 100,
+                                indeterminate = progressPct == 0,
+                                hasActiveTransfers = true,
+                            ),
+                        )
+                    }.onSuccess { isForegroundActive.set(true) }
                 }
-            }
-            activeCount
-        }.first { it == 0 }
+                activeCount
+            }.first { it == 0 }
+        } finally {
+            isForegroundActive.set(false)
+        }
 
         return Result.success()
     }
@@ -142,6 +148,7 @@ class TransferKeepAliveWorker @AssistedInject constructor(
     }
 
     companion object {
+        internal val isForegroundActive = java.util.concurrent.atomic.AtomicBoolean(false)
         private const val UNIQUE_NAME = "tgdrive_transfer_keepalive"
         private const val NOTIF_ID = 50002
         private const val REQ_OPEN_APP = 50010

@@ -1,6 +1,8 @@
 package com.tgdrive.feature.autobackup
 
 import com.tgdrive.core.common.Log
+import com.tgdrive.core.download.BackupProgressBridge
+import com.tgdrive.core.download.BackupProgressSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +36,11 @@ import javax.inject.Singleton
  * the pipeline (and re-create its entry here).
  */
 @Singleton
-class ActiveBackupRegistry @Inject constructor() {
+class ActiveBackupRegistry @Inject constructor(
+    private val progressBridge: BackupProgressBridge,
+) {
+
+    constructor() : this(BackupProgressBridge())
 
     private val _active = MutableStateFlow<BackupJobState?>(null)
     val active: StateFlow<BackupJobState?> = _active.asStateFlow()
@@ -78,6 +84,30 @@ class ActiveBackupRegistry @Inject constructor() {
         _active.update { current ->
             current?.copy(phase = phase)
         }
+        val snap = when (phase) {
+            is BackupPhase.Scanning -> BackupProgressSnapshot(
+                active = true,
+                label = "Scanning ${phase.scannedFiles} files…",
+                current = phase.foldersDone,
+                total = phase.foldersTotal,
+            )
+            is BackupPhase.Diffing -> BackupProgressSnapshot(
+                active = true,
+                label = "Checking ${phase.filesFound} files…",
+            )
+            is BackupPhase.Uploading -> BackupProgressSnapshot(
+                active = true,
+                label = "Backing up ${phase.current}/${phase.total}",
+                current = phase.current,
+                total = phase.total,
+            )
+            is BackupPhase.Idle,
+            is BackupPhase.Done,
+            is BackupPhase.Failed,
+            is BackupPhase.Cancelled,
+            -> BackupProgressSnapshot(active = false)
+        }
+        progressBridge.publish(snap)
     }
 
     /**
@@ -89,6 +119,7 @@ class ActiveBackupRegistry @Inject constructor() {
     fun finish() {
         _active.value = null
         _cancelRequested.value = null
+        progressBridge.clear()
         Log.i("ActiveBackupRegistry: finished")
     }
 

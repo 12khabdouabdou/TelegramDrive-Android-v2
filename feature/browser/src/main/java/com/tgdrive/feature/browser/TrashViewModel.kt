@@ -20,12 +20,23 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+enum class TrashSort {
+    DATE_DESC,
+    NAME_ASC,
+    SIZE_DESC,
+}
+
 data class TrashUiState(
     val items: List<TrashEntryEntity> = emptyList(),
+    val query: String = "",
+    val sort: TrashSort = TrashSort.DATE_DESC,
+    val selectedKeys: Set<Pair<Long, Long>> = emptySet(),
+    val virtualPaths: Map<Pair<Long, Long>, String> = emptyMap(),
     val busy: Boolean = false,
     val error: String? = null,
 )
@@ -39,16 +50,157 @@ class TrashViewModel @Inject constructor(
     private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
 
+    private val _query = MutableStateFlow("")
+    private val _sort = MutableStateFlow(TrashSort.DATE_DESC)
+    private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _busy = MutableStateFlow(false)
     private val _error = MutableStateFlow<String?>(null)
 
+    private data class TrashControls(
+        val query: String,
+        val sort: TrashSort,
+        val selected: Set<Pair<Long, Long>>,
+        val busy: Boolean,
+        val error: String?,
+    )
+
     val state: StateFlow<TrashUiState> = combine(
-        trashEntryDao.observeAll(),
-        _busy,
-        _error,
-    ) { items, busy, error ->
-        TrashUiState(items = items, busy = busy, error = error)
+        combine(trashEntryDao.observeAll(), cloudSyncManager.cloudMetaVersion) { items, _ -> items },
+        combine(_query, _sort, _selected, _busy, _error) { q, s, sel, busy, err ->
+            TrashControls(q, s, sel, busy, err)
+        },
+    ) { rawItems, ctrl ->
+        val paths = HashMap<Pair<Long, Long>, String>(rawItems.size)
+        for (item in rawItems) {
+            val vp = runCatching {
+                cloudSyncManager.getCloudVirtualPath(item.chatId, item.messageId)
+            }.getOrNull().orEmpty()
+            if (vp.isNotBlank()) {
+                paths[item.chatId to item.messageId] = vp
+            }
+        }
+        val q = ctrl.query.trim().lowercase()
+        val filtered = rawItems.filter { entry ->
+            if (q.isEmpty()) true
+            else {
+                val vp = paths[entry.chatId to entry.messageId].orEmpty().lowercase()
+                entry.fileName.lowercase().contains(q) || vp.contains(q)
+            }
+        }
+        val sorted = when (ctrl.sort) {
+            TrashSort.DATE_DESC -> filtered.sortedByDescending { it.deletedAt }
+            TrashSort.NAME_ASC -> filtered.sortedBy { it.fileName.lowercase() }
+            TrashSort.SIZE_DESC -> filtered.sortedByDescending { it.fileSize }
+        }
+        val validKeys = sorted.mapTo(HashSet()) { it.chatId to it.messageId }
+        TrashUiState(
+            items = sorted,
+            query = ctrl.query,
+            sort = ctrl.sort,
+            selectedKeys = ctrl.selected.intersect(validKeys),
+            virtualPaths = paths,
+            busy = ctrl.busy,
+            error = ctrl.error,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrashUiState())
+
+    fun setQuery(query: String) {
+        _query.value = query
+    }
+
+    fun setSort(sort: TrashSort) {
+        _sort.value = sort
+    }
+
+    fun toggleSelect(chatId: Long, messageId: Long) {
+        val key = chatId to messageId
+        _selected.update { if (key in it) it - key else it + key }
+    }
+
+    fun selectAll() {
+        _selected.value = state.value.items.mapTo(HashSet()) { it.chatId to it.messageId }
+    }
+
+    fun clearSelection() {
+        _selected.value = emptySet()
+    }
+
+    fun restoreSelected() {
+        val keys = _selected.value.toSet()
+        if (keys.isEmpty()) return
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in keys }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            _busy.value = true
+            try {
+                val entities = targets.map { entry ->
+                    val restoredVpath = runCatching {
+                        cloudSyncManager.getCloudVirtualPath(entry.chatId, entry.messageId)
+                    }.getOrNull().orEmpty()
+                    FileCacheEntity(
+                        messageId = entry.messageId,
+                        chatId = entry.chatId,
+                        fileName = entry.fileName,
+                        fileSize = entry.fileSize,
+                        mimeType = entry.mimeType,
+                        bucket = classifyFile(entry.mimeType, entry.fileName).name,
+                        thumbnailPath = entry.thumbnailPath,
+                        remoteId = entry.remoteId,
+                        date = entry.originalDate,
+                        isStarred = entry.isStarred,
+                        virtualPath = restoredVpath,
+                        isEncryptedVault = BackupCrypto.isEncryptedFileName(entry.fileName),
+                    )
+                }
+                fileCacheDao.upsertAll(entities)
+                for (entry in targets) {
+                    trashEntryDao.deleteById(entry.chatId, entry.messageId)
+                    cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                }
+                _selected.value = emptySet()
+                _error.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("TrashViewModel: restoreSelected failed", t)
+                _error.value = t.message ?: "Restore failed"
+            } finally {
+                withContext(NonCancellable) { _busy.value = false }
+            }
+        }
+    }
+
+    fun deleteSelectedForever() {
+        val keys = _selected.value.toSet()
+        if (keys.isEmpty()) return
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in keys }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            _busy.value = true
+            try {
+                for (entry in targets) {
+                    try {
+                        telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Log.w("TrashViewModel: remote delete failed for msgId=${entry.messageId}", t)
+                    }
+                    trashEntryDao.deleteById(entry.chatId, entry.messageId)
+                    cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                }
+                _selected.value = emptySet()
+                _error.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("TrashViewModel: deleteSelectedForever failed", t)
+                _error.value = t.message ?: "Delete failed"
+            } finally {
+                withContext(NonCancellable) { _busy.value = false }
+            }
+        }
+    }
 
     fun daysRemaining(entry: TrashEntryEntity): Int {
         val remainingMs = (entry.deletedAt + CloudSyncManager.TRASH_RETENTION_MS) - System.currentTimeMillis()

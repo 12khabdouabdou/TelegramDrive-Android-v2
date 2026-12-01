@@ -1,7 +1,11 @@
 package com.tgdrive.feature.browser
 
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +37,11 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,9 +50,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.core.content.FileProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -89,17 +99,23 @@ import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.UploadManager
+import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import com.tgdrive.feature.player.ImageViewer
+import com.tgdrive.feature.upload.DecryptFileDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -119,6 +135,7 @@ data class CategoryFilesUiState(
     val query: String = "",
     val sort: FileSort = FileSort.DATE_DESC,
     val viewMode: FileViewMode = FileViewMode.GRID,
+    val hasSavedPassphrase: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -128,9 +145,13 @@ class CategoryFilesViewModel @Inject constructor(
     private val folderDao: FolderDao,
     private val telegramClient: TelegramClient,
     private val downloadManager: DownloadManager,
+    private val uploadManager: UploadManager,
+    private val backupCrypto: BackupCrypto,
     private val mediaThumbnailCache: MediaThumbnailCache,
+    private val quickFileActions: QuickFileActions,
     private val preferences: AppPreferences,
     private val dispatchers: DispatchersProvider,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(FileFilter.VIDEOS)
@@ -138,6 +159,30 @@ class CategoryFilesViewModel @Inject constructor(
     private val _sort = MutableStateFlow(FileSort.DATE_DESC)
     private val _systemChatId = MutableStateFlow<Long?>(null)
     private val _savedChatId = MutableStateFlow(0L)
+    private val _snackbar = MutableStateFlow<String?>(null)
+    val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+
+    private val decryptFlow = DecryptFlowCoordinator(
+        scope = viewModelScope,
+        ioDispatcher = dispatchers.io,
+        downloadState = downloadManager.state,
+        detectFormat = { file -> uploadManager.detectEncryptedFormat(file) },
+        hasSavedPassphrase = { backupCrypto.hasVaultPassphrase() },
+        decryptFile = { encryptedFile, originalDisplayName, passphrase, saveToDownloads, chatId, messageId ->
+            uploadManager.decryptLocalFile(
+                encryptedFile = encryptedFile,
+                originalDisplayName = originalDisplayName,
+                passphrase = passphrase,
+                saveToDownloads = saveToDownloads,
+                chatId = chatId,
+                messageId = messageId,
+            )
+        },
+        onSavedMessage = { msg -> _snackbar.value = msg },
+        onMissingRemoteId = { _snackbar.value = "File has no remote ID" },
+    )
+    internal val decryptDialog: StateFlow<DecryptDialogState?> = decryptFlow.dialog
+    internal val decryptedOpenEvent: StateFlow<DecryptedOpenEvent?> = decryptFlow.openEvent
     private val attemptedThumbKeys = Collections.synchronizedSet(HashSet<Pair<Long, Long>>())
     private val thumbChannel = Channel<FileCacheEntity>(capacity = 64)
     private val thumbSemaphore = Semaphore(2)
@@ -226,6 +271,7 @@ class CategoryFilesViewModel @Inject constructor(
             query = controls.query,
             sort = controls.sort,
             viewMode = controls.viewMode,
+            hasSavedPassphrase = backupCrypto.hasVaultPassphrase(),
         )
     }.flowOn(dispatchers.default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryFilesUiState())
@@ -262,13 +308,12 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             runCatching { fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis()) }
         }
-        val bucket = classifyFile(file.mimeType, file.fileName)
-        val needsDownload = run {
-            val item = downloadManager.findItem(file.chatId, file.messageId)
-                ?.takeIf { it.status == DownloadStatus.DONE }
-            val path = item?.localPath
-            path == null || !File(path).exists()
+        if (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName)) {
+            startDecryptFlow(file)
+            return
         }
+        val bucket = classifyFile(file.mimeType, file.fileName)
+        val needsDownload = quickFileActions.resolveLocalPath(file) == null
         fun enqueueIfNeeded() {
             if (needsDownload && file.remoteId.isNotEmpty()) {
                 downloadManager.enqueue(
@@ -292,6 +337,11 @@ class CategoryFilesViewModel @Inject constructor(
                 enqueueIfNeeded()
                 onOpenImage(file.chatId, file.messageId)
             }
+            bucket == FileBucket.AUDIO -> {
+                viewModelScope.launch {
+                    quickFileActions.playAudio(file)?.let { _snackbar.value = it }
+                }
+            }
             bucket == FileBucket.PDF -> {
                 enqueueIfNeeded()
                 onOpenPdf(file.chatId, file.messageId)
@@ -303,6 +353,49 @@ class CategoryFilesViewModel @Inject constructor(
             else -> onOpenFolder(file.chatId, folderTitle)
         }
     }
+
+    fun isDownloaded(item: FileCacheEntity): Boolean = quickFileActions.isDownloaded(item)
+
+    fun startDecryptFlow(item: FileCacheEntity) {
+        decryptFlow.start(
+            item = item,
+            resolveLocalFile = { quickFileActions.resolveLocalPath(item)?.let(::File) },
+            enqueueDownload = {
+                downloadManager.enqueue(
+                    DownloadItem(
+                        id = item.messageId,
+                        chatId = item.chatId,
+                        remoteId = item.remoteId,
+                        fileName = item.fileName,
+                        totalBytes = item.fileSize,
+                    ),
+                )
+            },
+        )
+    }
+
+    fun decryptTarget(passphrase: String?, saveToDownloads: Boolean) = decryptFlow.decrypt(passphrase, saveToDownloads)
+    fun dismissDecryptDialog() = decryptFlow.dismiss()
+    fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
+    fun clearSnackbar() { _snackbar.value = null }
+    fun showMessage(msg: String) { _snackbar.value = msg }
+    fun saveVaultPassphrase(passphrase: String) {
+        val clean = passphrase.trim()
+        if (clean.length >= 8) backupCrypto.setVaultPassphrase(clean)
+    }
+    fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
+    fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item) } }
+    fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.togglePinOffline(item) } }
+    fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) } }
+    fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } } }
+    fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.trashItem(item) } }
+    fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note) } }
+    fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked) } }
+    fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName) } }
+    fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) { viewModelScope.launch { _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId) } }
+    fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
+    suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
+        runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
 
     private fun matchesFilter(entity: FileCacheEntity, filter: FileFilter): Boolean {
         val bucket = classifyFile(entity.mimeType, entity.fileName)
@@ -338,14 +431,68 @@ fun CategoryFilesScreen(
     onOpenZip: (Long) -> Unit,
     onOpenText: (Long, Long) -> Unit,
     onOpenFolder: (Long, String) -> Unit,
+    onOpenLocalVideo: (String) -> Unit = {},
+    onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     vm: CategoryFilesViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(filter) { vm.setFilter(filter) }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    val snackbarMsg by vm.snackbar.collectAsStateWithLifecycle()
+    val decryptDialog by vm.decryptDialog.collectAsStateWithLifecycle()
+    val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val noAppMsg = stringResource(R.string.browser_no_app_error)
     var searchExpanded by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
     val savedTitle = stringResource(R.string.browser_saved_messages)
+
+    LaunchedEffect(snackbarMsg) {
+        val msg = snackbarMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        vm.clearSnackbar()
+    }
+
+    LaunchedEffect(decryptedOpenEvent?.id) {
+        val ev = decryptedOpenEvent ?: return@LaunchedEffect
+        vm.clearDecryptedOpenEvent()
+        val file = ev.outcome.file
+        val ext = file.extension.lowercase()
+        val isVideo = ev.outcome.mimeType.startsWith("video/", ignoreCase = true) ||
+            ext in setOf("mp4", "m4v", "mkv", "mov", "webm", "avi", "3gp", "ts", "flv")
+        val isAudio = ev.outcome.mimeType.startsWith("audio/", ignoreCase = true) ||
+            ext in setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff")
+        val isPdf = ev.outcome.mimeType.equals("application/pdf", ignoreCase = true) || ext == "pdf"
+        val isText = isTextPreviewable(ev.outcome.mimeType, ev.outcome.displayName)
+        when {
+            ev.outcome.mimeType.startsWith("image/", ignoreCase = true) -> {
+                decryptedImageViewerPath = file.absolutePath
+            }
+            isVideo -> onOpenLocalVideo(file.absolutePath)
+            isAudio -> onPlayLocalAudio(file.absolutePath, ev.outcome.displayName)
+            isPdf -> onOpenLocalPdf(file.absolutePath, ev.outcome.displayName)
+            isText -> onOpenLocalText(file.absolutePath, ev.outcome.displayName)
+            else -> {
+                runCatching {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, ev.outcome.mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }.onFailure {
+                    vm.showMessage(noAppMsg)
+                }
+            }
+        }
+    }
 
     val titleRes = when (state.filter) {
         FileFilter.VIDEOS -> R.string.category_title_videos
@@ -359,6 +506,7 @@ fun CategoryFilesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -511,6 +659,7 @@ fun CategoryFilesScreen(
                                 onOpenFolder = onOpenFolder,
                             )
                         },
+                        onMore = { detailsItem = item },
                     )
                 }
             }
@@ -541,18 +690,109 @@ fun CategoryFilesScreen(
                                 onOpenFolder = onOpenFolder,
                             )
                         },
+                        onMore = { detailsItem = item },
                     )
                 }
             }
         }
     }
+
+    detailsItem?.let { item ->
+        val isEncrypted = BackupCrypto.isEncryptedFileName(item.fileName)
+        FileDetailsSheet(
+            item = item,
+            isDownloaded = vm.isDownloaded(item),
+            isPinnedOffline = item.isPinnedOffline,
+            onDownload = { vm.downloadFile(item) },
+            onCopyToDownloads = { vm.copyToDownloads(item) },
+            onMove = { moveTarget = item },
+            onDelete = { vm.deleteFile(item) },
+            onToggleStar = { vm.toggleStar(item) },
+            onTogglePinOffline = { vm.togglePinOffline(item) },
+            onShareLink = { vm.shareLink(item) },
+            onDecrypt = if (isEncrypted) ({ vm.startDecryptFlow(item) }) else null,
+            onSaveNote = { note -> vm.saveNote(item, note) },
+            onToggleLock = { vm.setLocked(item, !item.isLocked) },
+            onRename = { renameTarget = item },
+            onSendCopy = if (isEncrypted) null else ({ vm.sendCopy(item, context) }),
+            onDismiss = { detailsItem = null },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.details_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.renameFile(target, nameDraft)
+                        renameTarget = null
+                    },
+                ) { Text(stringResource(R.string.details_rename)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+
+    moveTarget?.let { target ->
+        MoveTargetPickerDialog(
+            excludeChatId = target.chatId,
+            loadFolders = vm::listFoldersForMove,
+            onPick = { folder ->
+                vm.moveFileToFolder(target, folder.chatId)
+                moveTarget = null
+            },
+            onDismiss = { moveTarget = null },
+        )
+    }
+
+    decryptDialog?.let { dlg ->
+        DecryptFileDialog(
+            fileName = dlg.item.fileName,
+            detectedFormat = dlg.format,
+            hasSavedBackupPassphrase = state.hasSavedPassphrase,
+            inProgress = dlg.downloading || dlg.decrypting,
+            progressMessage = if (dlg.downloading) {
+                stringResource(R.string.browser_downloading_file, dlg.item.fileName)
+            } else {
+                null
+            },
+            errorMessage = dlg.error,
+            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
+            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDismiss = vm::dismissDecryptDialog,
+            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
+        )
+    }
+
+    decryptedImageViewerPath?.let { path ->
+        ImageViewer(
+            imagePaths = listOf(path),
+            onDismiss = { decryptedImageViewerPath = null },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CategoryGridItem(
     item: FileCacheEntity,
     folderTitle: String,
     onClick: () -> Unit,
+    onMore: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
@@ -572,7 +812,7 @@ private fun CategoryGridItem(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
             .padding(10.dp),
     ) {
         Box(
@@ -614,11 +854,13 @@ private fun CategoryGridItem(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CategoryListItem(
     item: FileCacheEntity,
     folderTitle: String,
     onClick: () -> Unit,
+    onMore: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
@@ -639,8 +881,8 @@ private fun CategoryListItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -681,6 +923,14 @@ private fun CategoryListItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onMore) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.browser_action_more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

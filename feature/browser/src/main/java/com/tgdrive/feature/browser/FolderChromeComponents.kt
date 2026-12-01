@@ -486,6 +486,8 @@ internal fun FolderMultiSelectBottomBar(
     hasSelectedEncrypted: Boolean,
     onDownload: () -> Unit,
     onDecrypt: () -> Unit,
+    onStar: (() -> Unit)? = null,
+    onPinOffline: (() -> Unit)? = null,
     onExportZip: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -516,6 +518,24 @@ internal fun FolderMultiSelectBottomBar(
                     modifier = Modifier.weight(1f),
                     onClick = onDownload,
                 )
+                if (onStar != null) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.Star,
+                        label = stringResource(R.string.browser_action_star_short),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                        onClick = onStar,
+                    )
+                }
+                if (onPinOffline != null) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.OfflinePin,
+                        label = stringResource(R.string.browser_action_pin_short),
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f),
+                        onClick = onPinOffline,
+                    )
+                }
                 if (hasSelectedEncrypted) {
                     MultiSelectBarAction(
                         icon = Icons.Filled.LockOpen,

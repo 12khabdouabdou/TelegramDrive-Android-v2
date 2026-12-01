@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PieChartOutline
@@ -57,8 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
+import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.feature.browser.R
@@ -73,6 +76,7 @@ import com.tgdrive.feature.browser.R
 fun StorageAnalyticsScreen(
     onBack: () -> Unit = {},
     onOpenFolder: (Long, String) -> Unit = { _, _ -> },
+    onOpenCategory: (FileFilter) -> Unit = {},
     vm: StorageAnalyticsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -102,6 +106,7 @@ fun StorageAnalyticsScreen(
                         onBack = onBack,
                         onRefresh = { vm.refresh() },
                         onOpenFolder = onOpenFolder,
+                        onOpenCategory = onOpenCategory,
                         onInspectDuplicate = { fileName, fileSize -> vm.inspectDuplicate(fileName, fileSize) },
                     )
                 }
@@ -214,6 +219,7 @@ private fun EditorialDashboard(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenFolder: (Long, String) -> Unit,
+    onOpenCategory: (FileFilter) -> Unit,
     onInspectDuplicate: (String, Long) -> Unit,
 ) {
     LazyColumn(
@@ -279,8 +285,20 @@ private fun EditorialDashboard(
                     Spacer(Modifier.height(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (t in report.perType) {
+                            val targetFilter = when (t.bucket) {
+                                FileBucket.IMAGES -> FileFilter.IMAGES
+                                FileBucket.VIDEOS -> FileFilter.VIDEOS
+                                FileBucket.AUDIO -> FileFilter.AUDIO
+                                FileBucket.PDF, FileBucket.DOCUMENTS -> FileFilter.DOCUMENTS
+                                FileBucket.ARCHIVES -> FileFilter.ARCHIVES
+                                FileBucket.OTHER -> FileFilter.ALL
+                            }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenCategory(targetFilter) }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
@@ -304,12 +322,23 @@ private fun EditorialDashboard(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(
-                                    text = stringResource(R.string.analytics_files_bytes, t.fileCount, t.totalBytes.toHumanSize()),
-                                    style = TgTypography.Display.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.analytics_files_bytes, t.fileCount, t.totalBytes.toHumanSize()),
+                                        style = TgTypography.Display.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                    Icon(
+                                        Icons.Filled.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }

@@ -28,6 +28,7 @@ import javax.inject.Inject
  */
 data class FolderEditorState(
     val title: String = "",
+    val color: Int = 0xFF2D8CF0.toInt(),
     val loading: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
@@ -49,8 +50,11 @@ class FolderEditorViewModel @Inject constructor(
 
     fun setTitle(v: String) = _state.update { it.copy(title = v, error = null) }
 
+    fun setColor(color: Int) = _state.update { it.copy(color = color) }
+
     fun create() {
         val title = _state.value.title.trim()
+        val chosenColor = _state.value.color
         if (title.isEmpty()) {
             _state.update { it.copy(error = "Title required") }
             return
@@ -63,6 +67,7 @@ class FolderEditorViewModel @Inject constructor(
                     FolderEntity(
                         channelId = folder.chatId,
                         title = folder.title,
+                        color = chosenColor,
                         createdAt = folder.createdAtMs,
                     )
                 )

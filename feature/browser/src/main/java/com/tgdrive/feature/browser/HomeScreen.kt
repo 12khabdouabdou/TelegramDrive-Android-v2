@@ -1,10 +1,13 @@
 package com.tgdrive.feature.browser
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -63,13 +68,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.core.content.FileProvider
+import com.tgdrive.core.common.isTextPreviewable
+import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.feature.player.ImageViewer
+import com.tgdrive.feature.upload.DecryptFileDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +137,10 @@ fun HomeScreen(
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenZip: (Long) -> Unit = {},
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenLocalVideo: (String) -> Unit = {},
+    onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     onOpenAnalytics: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenCategory: (FileFilter) -> Unit = {},
@@ -137,6 +153,8 @@ fun HomeScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbar.collectAsStateWithLifecycle()
+    val decryptDialog by vm.decryptDialog.collectAsStateWithLifecycle()
+    val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val pendingReview by vm.pendingReviewFiles.collectAsStateWithLifecycle()
     val pendingZipFolder by vm.pendingZipFolder.collectAsStateWithLifecycle()
     val zipPreviewSummary by vm.zipPreviewSummary.collectAsStateWithLifecycle()
@@ -144,10 +162,49 @@ fun HomeScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val noAppMsg = stringResource(R.string.browser_no_app_error)
     var showQuickCreate by remember { mutableStateOf(false) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var selectedTargetChatId by remember { mutableLongStateOf(0L) }
+    var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(decryptedOpenEvent?.id) {
+        val ev = decryptedOpenEvent ?: return@LaunchedEffect
+        vm.clearDecryptedOpenEvent()
+        val file = ev.outcome.file
+        val ext = file.extension.lowercase()
+        val isVideo = ev.outcome.mimeType.startsWith("video/", ignoreCase = true) ||
+            ext in setOf("mp4", "m4v", "mkv", "mov", "webm", "avi", "3gp", "ts", "flv")
+        val isAudio = ev.outcome.mimeType.startsWith("audio/", ignoreCase = true) ||
+            ext in setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff")
+        val isPdf = ev.outcome.mimeType.equals("application/pdf", ignoreCase = true) || ext == "pdf"
+        val isText = isTextPreviewable(ev.outcome.mimeType, ev.outcome.displayName)
+        when {
+            ev.outcome.mimeType.startsWith("image/", ignoreCase = true) -> {
+                decryptedImageViewerPath = file.absolutePath
+            }
+            isVideo -> onOpenLocalVideo(file.absolutePath)
+            isAudio -> onPlayLocalAudio(file.absolutePath, ev.outcome.displayName)
+            isPdf -> onOpenLocalPdf(file.absolutePath, ev.outcome.displayName)
+            isText -> onOpenLocalText(file.absolutePath, ev.outcome.displayName)
+            else -> {
+                try {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, ev.outcome.mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                } catch (_: Throwable) {
+                    vm.showMessage(noAppMsg)
+                }
+            }
+        }
+    }
     var zipExcludesDraft by remember { mutableStateOf("") }
     var zipPartCapDraft by remember { mutableStateOf<Long?>(null) }
 
@@ -407,17 +464,21 @@ fun HomeScreen(
                             key = { "star_${it.messageId}_${it.chatId}" },
                             contentType = { "home_starred_card" },
                         ) { file ->
-                            StarredCard(file) {
-                                vm.openOrPreviewFile(
-                                    file = file,
-                                    onOpenVideo = onOpenVideo,
-                                    onOpenImage = onOpenImage,
-                                    onOpenPdf = onOpenPdf,
-                                    onOpenZip = onOpenZip,
-                                    onOpenText = onOpenText,
-                                    onOpenFolder = onOpenFolder,
-                                )
-                            }
+                            StarredCard(
+                                file = file,
+                                onClick = {
+                                    vm.openOrPreviewFile(
+                                        file = file,
+                                        onOpenVideo = onOpenVideo,
+                                        onOpenImage = onOpenImage,
+                                        onOpenPdf = onOpenPdf,
+                                        onOpenZip = onOpenZip,
+                                        onOpenText = onOpenText,
+                                        onOpenFolder = onOpenFolder,
+                                    )
+                                },
+                                onLongClick = { detailsItem = file },
+                            )
                         }
                     }
                 }
@@ -431,17 +492,21 @@ fun HomeScreen(
                     key = { "recent_${it.messageId}_${it.chatId}" },
                     contentType = { "home_recent_row" },
                 ) { file ->
-                    FileRow(file) {
-                        vm.openOrPreviewFile(
-                            file = file,
-                            onOpenVideo = onOpenVideo,
-                            onOpenImage = onOpenImage,
-                            onOpenPdf = onOpenPdf,
-                            onOpenZip = onOpenZip,
-                            onOpenText = onOpenText,
-                            onOpenFolder = onOpenFolder,
-                        )
-                    }
+                    FileRow(
+                        file = file,
+                        onClick = {
+                            vm.openOrPreviewFile(
+                                file = file,
+                                onOpenVideo = onOpenVideo,
+                                onOpenImage = onOpenImage,
+                                onOpenPdf = onOpenPdf,
+                                onOpenZip = onOpenZip,
+                                onOpenText = onOpenText,
+                                onOpenFolder = onOpenFolder,
+                            )
+                        },
+                        onMore = { detailsItem = file },
+                    )
                 }
             }
 
@@ -685,6 +750,94 @@ fun HomeScreen(
             onConfirm = vm::confirmZipFolderUpload,
         )
     }
+
+    detailsItem?.let { item ->
+        val isEncrypted = BackupCrypto.isEncryptedFileName(item.fileName)
+        FileDetailsSheet(
+            item = item,
+            isDownloaded = vm.isDownloaded(item),
+            isPinnedOffline = item.isPinnedOffline,
+            onDownload = { vm.downloadFile(item) },
+            onCopyToDownloads = { vm.copyFileToDownloads(item) },
+            onMove = { moveTarget = item },
+            onDelete = { vm.deleteFile(item) },
+            onToggleStar = { vm.toggleStar(item) },
+            onTogglePinOffline = { vm.togglePinOffline(item) },
+            onShareLink = if (item.chatId == state.savedMessagesChatId) null else ({ vm.shareFileLink(item) }),
+            onDecrypt = if (isEncrypted) ({ vm.startDecryptFlow(item) }) else null,
+            onSaveNote = { note -> vm.saveFileNote(item, note) },
+            onToggleLock = { vm.setFileLocked(item, !item.isLocked) },
+            onRename = { renameTarget = item },
+            onSendCopy = if (isEncrypted) null else ({ vm.sendFileCopy(item, context) }),
+            onDismiss = { detailsItem = null },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.details_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.renameFileItem(target, nameDraft)
+                        renameTarget = null
+                    },
+                ) { Text(stringResource(R.string.details_rename)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+
+    moveTarget?.let { target ->
+        MoveTargetPickerDialog(
+            excludeChatId = target.chatId,
+            loadFolders = vm::listFoldersForMove,
+            onPick = { folder ->
+                vm.moveFileToFolder(target, folder.chatId)
+                moveTarget = null
+            },
+            onDismiss = { moveTarget = null },
+        )
+    }
+
+    decryptDialog?.let { dlg ->
+        DecryptFileDialog(
+            fileName = dlg.item.fileName,
+            detectedFormat = dlg.format,
+            hasSavedBackupPassphrase = state.hasSavedPassphrase,
+            inProgress = dlg.downloading || dlg.decrypting,
+            progressMessage = if (dlg.downloading) {
+                stringResource(R.string.browser_downloading_file, dlg.item.fileName)
+            } else {
+                null
+            },
+            errorMessage = dlg.error,
+            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
+            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDismiss = vm::dismissDecryptDialog,
+            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
+        )
+    }
+
+    decryptedImageViewerPath?.let { path ->
+        ImageViewer(
+            imagePaths = listOf(path),
+            onDismiss = { decryptedImageViewerPath = null },
+        )
+    }
 }
 
 @Composable
@@ -796,6 +949,7 @@ private fun CategoriesGrid(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -804,7 +958,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.IMAGES] ?: 0).toString(),
             icon = Icons.Filled.Image,
             tint = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(86.dp),
             onClick = { onPickCategory(FileFilter.IMAGES) },
         )
         CategoryCard(
@@ -812,7 +966,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
             icon = Icons.Filled.Movie,
             tint = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(86.dp),
             onClick = { onPickCategory(FileFilter.VIDEOS) },
         )
         CategoryCard(
@@ -820,7 +974,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
             icon = Icons.Filled.Description,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(86.dp),
             onClick = { onPickCategory(FileFilter.DOCUMENTS) },
         )
         CategoryCard(
@@ -828,8 +982,16 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.AUDIO] ?: 0).toString(),
             icon = Icons.Filled.AudioFile,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(86.dp),
             onClick = { onPickCategory(FileFilter.AUDIO) },
+        )
+        CategoryCard(
+            label = stringResource(R.string.browser_cat_archives),
+            count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
+            icon = Icons.Filled.FolderZip,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.width(86.dp),
+            onClick = { onPickCategory(FileFilter.ARCHIVES) },
         )
     }
 }
@@ -880,10 +1042,12 @@ private fun CategoryCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StarredCard(
     file: FileCacheEntity,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val (icon, tint) = fileTypeVisual(file)
@@ -903,7 +1067,7 @@ private fun StarredCard(
         modifier = Modifier
             .width(156.dp)
             .clip(TgShapes.XLarge)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             if (!loadFailed && thumbRequest != null) {
@@ -991,10 +1155,12 @@ private fun SectionHeader(title: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     file: FileCacheEntity,
     onClick: () -> Unit,
+    onMore: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val (icon, tint) = fileTypeVisual(file)
@@ -1015,7 +1181,7 @@ private fun FileRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(TgShapes.XLarge)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onMore),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1061,12 +1227,14 @@ private fun FileRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            IconButton(onClick = onMore) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.browser_action_more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

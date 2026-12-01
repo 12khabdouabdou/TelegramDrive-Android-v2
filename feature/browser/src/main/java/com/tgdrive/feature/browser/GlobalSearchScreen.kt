@@ -1,8 +1,10 @@
 package com.tgdrive.feature.browser
 
 import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,9 +40,11 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +116,9 @@ import java.io.File
 fun GlobalSearchScreen(
     onBack: () -> Unit,
     onOpenFolder: (chatId: Long, folderTitle: String) -> Unit,
+    onOpenFolderSubpath: (chatId: Long, folderTitle: String, virtualPath: String) -> Unit = { cid, title, _ ->
+        onOpenFolder(cid, title)
+    },
     onOpenVideo: (Long, Long) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
@@ -144,6 +151,9 @@ fun GlobalSearchScreen(
     val noAppMsg = stringResource(R.string.browser_no_app_error)
     var showFiltersRow by remember { mutableStateOf(false) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
+    var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
 
     val parsed = remember(query, folderNames) {
         SmartSearchEngine.parseQuery(query, knownFolderNames = folderNames.values)
@@ -612,7 +622,10 @@ fun GlobalSearchScreen(
                                                     onOpenFolder = onOpenFolder,
                                                 )
                                             },
-                                            onShowInFolder = { onOpenFolder(msg.chatId, folderTitle) },
+                                            onShowInFolder = {
+                                                onOpenFolderSubpath(msg.chatId, folderTitle, msg.virtualPath)
+                                            },
+                                            onMore = { detailsItem = msg },
                                         )
                                     }
                                     is SmartSearchHit.ZipMemberHit -> {
@@ -676,6 +689,68 @@ fun GlobalSearchScreen(
         ImageViewer(
             imagePaths = listOf(path),
             onDismiss = { decryptedImageViewerPath = null },
+        )
+    }
+
+    detailsItem?.let { item ->
+        val isEncrypted = SmartSearchEngine.isEncrypted(item)
+        FileDetailsSheet(
+            item = item,
+            isDownloaded = vm.isDownloaded(item),
+            isPinnedOffline = item.isPinnedOffline,
+            onDownload = { vm.downloadFile(item) },
+            onCopyToDownloads = { vm.copyToDownloads(item) },
+            onMove = { moveTarget = item },
+            onDelete = { vm.deleteFile(item) },
+            onToggleStar = { vm.toggleStar(item) },
+            onTogglePinOffline = { vm.togglePinOffline(item) },
+            onShareLink = { vm.shareLink(item) },
+            onDecrypt = if (isEncrypted) ({ vm.startDecryptItem(item) }) else null,
+            onSaveNote = { note -> vm.saveNote(item, note) },
+            onToggleLock = { vm.setLocked(item, !item.isLocked) },
+            onRename = { renameTarget = item },
+            onSendCopy = if (isEncrypted) null else ({ vm.sendCopy(item, context) }),
+            onDismiss = { detailsItem = null },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.details_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.renameFile(target, nameDraft)
+                        renameTarget = null
+                    },
+                ) { Text(stringResource(R.string.details_rename)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+
+    moveTarget?.let { target ->
+        MoveTargetPickerDialog(
+            excludeChatId = target.chatId,
+            loadFolders = vm::listFoldersForMove,
+            onPick = { folder ->
+                vm.moveFileToFolder(target, folder.chatId)
+                moveTarget = null
+            },
+            onDismiss = { moveTarget = null },
         )
     }
 }
@@ -899,6 +974,7 @@ private fun rememberHighlightedText(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CloudFileResultRow(
     msg: FileCacheEntity,
@@ -908,6 +984,7 @@ private fun CloudFileResultRow(
     highlightTokens: List<String>,
     onClick: () -> Unit,
     onShowInFolder: () -> Unit,
+    onMore: () -> Unit = {},
 ) {
     val isEncrypted = remember(msg) { SmartSearchEngine.isEncrypted(msg) }
     val (icon, tint) = searchVisual(
@@ -944,7 +1021,7 @@ private fun CloudFileResultRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1026,6 +1103,14 @@ private fun CloudFileResultRow(
             Icon(
                 Icons.Filled.FolderOpen,
                 contentDescription = stringResource(R.string.search_show_in_folder),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(onClick = onMore) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.browser_action_more),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )

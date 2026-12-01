@@ -1515,6 +1515,106 @@ class FolderViewModel
             }
         }
 
+        fun starSelected() {
+            val chatId = currentChatId ?: return
+            val ids = _selected.value.toList()
+            if (ids.isEmpty()) return
+            viewModelScope.launch(dispatchers.io) {
+                try {
+                    val items = ids.mapNotNull { id -> _items.value.find { it.messageId == id } }
+                    val targetStar = items.any { !it.isStarred }
+                    for (item in items) {
+                        if (item.isStarred != targetStar) {
+                            fileCacheDao.setStarred(chatId, item.messageId, targetStar)
+                            cloudSyncManager.noteStarChanged(chatId, item.messageId, targetStar)
+                        }
+                    }
+                    _selected.value = emptySet()
+                    showSnackbar(
+                        if (targetStar) {
+                            "Starred ${items.size} item(s)"
+                        } else {
+                            "Unstarred ${items.size} item(s)"
+                        },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w("starSelected failed", t)
+                }
+            }
+        }
+
+        fun pinSelectedOffline() {
+            val ids = _selected.value.toList()
+            if (ids.isEmpty()) return
+            viewModelScope.launch(dispatchers.io) {
+                try {
+                    val items = ids.mapNotNull { id -> _items.value.find { it.messageId == id } }
+                    val shouldPin = items.any { !it.isPinnedOffline }
+                    for (item in items) {
+                        if (shouldPin && !item.isPinnedOffline) {
+                            val local = getLocalPath(item.messageId)
+                            if (local != null) {
+                                offlinePinStore.pinFile(item.chatId, item.messageId, local, item.fileName)
+                            } else if (item.remoteId.isNotEmpty()) {
+                                downloadManager.enqueue(
+                                    DownloadItem(
+                                        id = item.messageId,
+                                        chatId = item.chatId,
+                                        remoteId = item.remoteId,
+                                        fileName = item.fileName,
+                                        totalBytes = item.fileSize,
+                                        pinOfflineWhenDone = true,
+                                    ),
+                                )
+                                fileCacheDao.setPinnedOffline(item.chatId, item.messageId, true)
+                            }
+                        } else if (!shouldPin && item.isPinnedOffline) {
+                            offlinePinStore.unpinFile(item.chatId, item.messageId)
+                        }
+                    }
+                    _selected.value = emptySet()
+                    showSnackbar(
+                        if (shouldPin) {
+                            "Saved ${items.size} item(s) for offline access"
+                        } else {
+                            "Removed offline copies"
+                        },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w("pinSelectedOffline failed", t)
+                }
+            }
+        }
+
+        fun sendCopy(item: FileCacheEntity, uiContext: Context) {
+            viewModelScope.launch(dispatchers.io) {
+                val alreadyLocal = getLocalPath(item.messageId)
+                if (alreadyLocal == null) {
+                    showSnackbar(appContext.getString(R.string.browser_preparing_share))
+                }
+                val resolved = alreadyLocal ?: com.tgdrive.core.download.LocalFileResolver.resolveOrDownload(
+                    offlinePinStore = offlinePinStore,
+                    downloadManager = downloadManager,
+                    entity = item,
+                )
+                if (resolved == null) {
+                    showSnackbar(appContext.getString(R.string.browser_share_failed))
+                    return@launch
+                }
+                withContext(dispatchers.main) {
+                    com.tgdrive.core.download.ShareCopyHelper.shareFiles(
+                        uiContext = uiContext,
+                        files = listOf(File(resolved) to item.mimeType),
+                        chooserTitle = uiContext.getString(R.string.details_send_copy),
+                    )
+                }
+            }
+        }
+
         fun markAccessed(messageId: Long) {
             val chatId = currentChatId ?: return
             viewModelScope.launch(dispatchers.io) {

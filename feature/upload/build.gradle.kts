@@ -29,6 +29,7 @@ dependencies {
 
     implementation(libs.documentfile)
     implementation(libs.zip4j)
+    implementation(libs.coil.compose)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

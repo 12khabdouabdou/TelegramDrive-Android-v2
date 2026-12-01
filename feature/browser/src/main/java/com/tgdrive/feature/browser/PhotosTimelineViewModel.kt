@@ -19,11 +19,15 @@ import com.tgdrive.core.db.entity.AlbumEntity
 import com.tgdrive.core.db.entity.AlbumItemEntity
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
+import com.tgdrive.core.download.BackupProgressBridge
+import com.tgdrive.core.download.BackupProgressSnapshot
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.LocalFileResolver
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.VideoDurationCache
 import com.tgdrive.core.download.ai.MediaAiIndexer
 import com.tgdrive.core.download.ai.SimilarPhotoDetector
@@ -73,6 +77,12 @@ enum class MediaFilter {
     VIDEOS,
     FAVORITES,
     OFFLINE,
+}
+
+enum class AlbumSortOrder {
+    NEWEST,
+    OLDEST,
+    NAME_ASC,
 }
 
 data class MediaDateSection(
@@ -126,6 +136,8 @@ data class PhotosTimelineUiState(
     val similarScanRunning: Boolean = false,
     val similarGroups: List<SimilarPhotoGroup>? = null,
     val snackbarEvent: FolderSnackbarEvent? = null,
+    val albumSort: AlbumSortOrder = AlbumSortOrder.NEWEST,
+    val backupProgress: BackupProgressSnapshot = BackupProgressSnapshot(),
 ) {
     val activeAlbum: AlbumCollection?
         get() = openedAlbumId?.let { id -> albums.firstOrNull { it.id == id } }
@@ -146,6 +158,7 @@ class PhotosTimelineViewModel @Inject constructor(
     private val mediaAiIndexer: MediaAiIndexer,
     private val similarPhotoDetector: SimilarPhotoDetector,
     private val videoDurationCache: VideoDurationCache,
+    private val backupProgressBridge: BackupProgressBridge,
     private val telegramClient: TelegramClient,
     private val preferences: AppPreferences,
     private val dispatchers: DispatchersProvider,
@@ -164,6 +177,7 @@ class PhotosTimelineViewModel @Inject constructor(
     private val _filter = MutableStateFlow(MediaFilter.ALL)
     private val _openedAlbumId = MutableStateFlow<String?>(null)
     private val _openedPlaceId = MutableStateFlow<String?>(null)
+    private val _albumSort = MutableStateFlow(AlbumSortOrder.NEWEST)
     private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _isRefreshing = MutableStateFlow(false)
     private val _scanningExif = MutableStateFlow(false)
@@ -222,6 +236,8 @@ class PhotosTimelineViewModel @Inject constructor(
         val similarRunning: Boolean,
         val similarGroups: List<SimilarPhotoGroup>?,
         val snackbar: FolderSnackbarEvent?,
+        val albumSort: AlbumSortOrder,
+        val backupProgress: BackupProgressSnapshot,
     )
 
     private val mediaAndAlbumsFlow = combine(
@@ -272,8 +288,10 @@ class PhotosTimelineViewModel @Inject constructor(
         _similarScanRunning,
         _similarGroups,
         _snackbarEvent,
-    ) { running, groups, snackbar ->
-        OverlayControls(running, groups, snackbar)
+        _albumSort,
+        backupProgressBridge.snapshot,
+    ) { running, groups, snackbar, albSort, backupSnap ->
+        OverlayControls(running, groups, snackbar, albSort, backupSnap)
     }
 
     val state: StateFlow<PhotosTimelineUiState> = combine(
@@ -328,9 +346,13 @@ class PhotosTimelineViewModel @Inject constructor(
         val smartAlbums = buildSmartCollections(activeMedia)
         val itemsByAlbumId = dbAlbumItems.groupBy { it.albumId }
         val customAlbums = dbAlbums.map { alb ->
-            val albMedia = itemsByAlbumId[alb.id].orEmpty()
+            val rawMedia = itemsByAlbumId[alb.id].orEmpty()
                 .mapNotNull { itemsByKey[it.chatId to it.messageId] }
-                .sortedByDescending { it.date }
+            val albMedia = when (ovCtrl.albumSort) {
+                AlbumSortOrder.NEWEST -> rawMedia.sortedByDescending { it.date }
+                AlbumSortOrder.OLDEST -> rawMedia.sortedBy { it.date }
+                AlbumSortOrder.NAME_ASC -> rawMedia.sortedBy { it.fileName.lowercase() }
+            }
             val explicitCover = if (alb.coverChatId != null && alb.coverMessageId != null) {
                 itemsByKey[alb.coverChatId!! to alb.coverMessageId!!]
             } else {
@@ -367,6 +389,8 @@ class PhotosTimelineViewModel @Inject constructor(
             similarScanRunning = ovCtrl.similarRunning,
             similarGroups = ovCtrl.similarGroups,
             snackbarEvent = ovCtrl.snackbar,
+            albumSort = ovCtrl.albumSort,
+            backupProgress = ovCtrl.backupProgress,
         )
     }
         .flowOn(dispatchers.default)
@@ -413,16 +437,41 @@ class PhotosTimelineViewModel @Inject constructor(
             val sorted = list.sortedByDescending { it.date }
             val avgLat = sorted.mapNotNull { it.exifLat }.average()
             val avgLng = sorted.mapNotNull { it.exifLng }.average()
+            val placeName = resolveBucketPlaceName(sorted)
             val latStr = String.format(Locale.US, "%.2f", avgLat)
             val lngStr = String.format(Locale.US, "%.2f", avgLng)
             PlaceCluster(
                 id = "place_$bucketKey",
-                title = "$latStr, $lngStr",
+                title = placeName ?: "$latStr, $lngStr",
                 lat = avgLat,
                 lng = avgLng,
                 items = sorted,
             )
         }.sortedByDescending { it.items.size }
+    }
+
+    internal fun resolveBucketPlaceName(items: List<FileCacheEntity>): String? {
+        val locCounts = LinkedHashMap<String, Int>()
+        for (item in items) {
+            val rawTags = item.aiTags ?: continue
+            val firstLoc = rawTags.split(',')
+                .asSequence()
+                .map { it.trim() }
+                .filter { it.startsWith("loc:", ignoreCase = true) }
+                .map { it.substringAfter(':').trim() }
+                .firstOrNull { it.isNotEmpty() }
+                ?: continue
+            locCounts[firstLoc] = (locCounts[firstLoc] ?: 0) + 1
+        }
+        val topLoc = locCounts.maxByOrNull { it.value }?.key ?: return null
+        return topLoc.split(' ')
+            .filter { it.isNotEmpty() }
+            .joinToString(" ") { word ->
+                word.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
+                }
+            }
+            .ifBlank { null }
     }
 
     private fun buildMemories(
@@ -696,6 +745,57 @@ class PhotosTimelineViewModel @Inject constructor(
         }
     }
 
+    fun renameCustomAlbum(albumId: String, newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            runCatching {
+                val existing = albumDao.getById(albumId) ?: return@launch
+                val updated = existing.copy(name = cleaned, updatedAt = System.currentTimeMillis())
+                albumDao.upsert(updated)
+                cloudSyncManager.noteAlbumUpserted(updated)
+            }
+        }
+    }
+
+    fun setAlbumCover(albumId: String, coverChatId: Long, coverMessageId: Long) {
+        viewModelScope.launch(dispatchers.io) {
+            runCatching {
+                val existing = albumDao.getById(albumId) ?: return@launch
+                val updated = existing.copy(
+                    coverChatId = coverChatId,
+                    coverMessageId = coverMessageId,
+                    updatedAt = System.currentTimeMillis(),
+                )
+                albumDao.upsert(updated)
+                cloudSyncManager.noteAlbumUpserted(updated)
+            }
+        }
+    }
+
+    fun setAlbumSort(sort: AlbumSortOrder) {
+        _albumSort.value = sort
+    }
+
+    fun moveSelectedToVault() {
+        val keys = _selected.value.toList()
+        if (keys.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            var hiddenCount = 0
+            for ((chatId, msgId) in keys) {
+                runCatching {
+                    fileCacheDao.setLocked(chatId, msgId, true)
+                    cloudSyncManager.noteLockedChanged(chatId, msgId, true)
+                    hiddenCount++
+                }
+            }
+            _selected.value = emptySet()
+            if (hiddenCount > 0) {
+                showMessage(appContext.getString(R.string.photos_moved_to_vault, hiddenCount))
+            }
+        }
+    }
+
     fun addSelectedToAlbum(albumId: String) {
         val keys = _selected.value.toList()
         if (keys.isEmpty()) return
@@ -780,8 +880,12 @@ class PhotosTimelineViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             var savedCount = 0
             val items = keys.mapNotNull { latestItemsByKey[it] ?: fileCacheDao.getById(it.first, it.second) }
+            val missingCount = items.count { resolveLocalFilePath(it) == null && it.remoteId.isNotBlank() }
+            if (missingCount > 0) {
+                showMessage(appContext.getString(R.string.photos_downloading_count, missingCount))
+            }
             for (item in items) {
-                val localPath = resolveLocalFilePath(item) ?: continue
+                val localPath = LocalFileResolver.resolveOrDownload(offlinePinStore, downloadManager, item) ?: continue
                 if (copyFileToDownloads(File(localPath), item.fileName, item.mimeType)) {
                     savedCount++
                 }
@@ -790,7 +894,7 @@ class PhotosTimelineViewModel @Inject constructor(
             if (savedCount > 0) {
                 showMessage(appContext.getString(R.string.photos_saved_downloads, savedCount))
             } else {
-                showMessage(appContext.getString(R.string.photos_download_first_hint))
+                showMessage(appContext.getString(R.string.browser_share_failed))
             }
         }
     }
@@ -800,39 +904,31 @@ class PhotosTimelineViewModel @Inject constructor(
         if (keys.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
             val items = keys.mapNotNull { latestItemsByKey[it] ?: fileCacheDao.getById(it.first, it.second) }
-            val localFiles = items.mapNotNull { resolveLocalFilePath(it)?.let(::File) }
-            if (localFiles.isEmpty()) {
-                showMessage(appContext.getString(R.string.photos_download_first_hint))
+            val missingCount = items.count { resolveLocalFilePath(it) == null && it.remoteId.isNotBlank() }
+            if (missingCount > 0) {
+                showMessage(appContext.getString(R.string.photos_downloading_count, missingCount))
+            }
+            val localPairs = items.mapNotNull { item ->
+                val resolved = LocalFileResolver.resolveOrDownload(offlinePinStore, downloadManager, item)
+                resolved?.let { File(it) to item.mimeType }
+            }
+            if (localPairs.isEmpty()) {
+                showMessage(appContext.getString(R.string.browser_share_failed))
                 return@launch
             }
+            _selected.value = emptySet()
             withContext(dispatchers.main) {
-                runCatching {
-                    val uris = ArrayList(
-                        localFiles.map { f ->
-                            FileProvider.getUriForFile(uiContext, "${uiContext.packageName}.fileprovider", f)
-                        },
-                    )
-                    val intent = if (uris.size == 1) {
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "*/*"
-                            putExtra(Intent.EXTRA_STREAM, uris.first())
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    } else {
-                        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                            type = "*/*"
-                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    }
-                    uiContext.startActivity(
-                        Intent.createChooser(intent, uiContext.getString(R.string.photos_action_share)),
-                    )
-                }.onFailure {
-                    Log.w("PhotosTimelineViewModel: shareSelected failed", it)
-                }
+                ShareCopyHelper.shareFiles(
+                    uiContext = uiContext,
+                    files = localPairs,
+                    chooserTitle = uiContext.getString(R.string.photos_action_share),
+                )
             }
         }
+    }
+
+    suspend fun resolveStoryLocalPath(item: FileCacheEntity): String? = withContext(dispatchers.io) {
+        LocalFileResolver.resolveOrDownload(offlinePinStore, downloadManager, item)
     }
 
     suspend fun listFoldersForMove(): List<TelegramFolder> =
@@ -887,6 +983,16 @@ class PhotosTimelineViewModel @Inject constructor(
     fun trashSimilarDuplicates() {
         val groups = _similarGroups.value.orEmpty()
         val duplicates = groups.flatMap { it.items.drop(1) }
+        _similarGroups.value = null
+        if (duplicates.isEmpty()) return
+        trashEntities(duplicates)
+    }
+
+    fun trashSimilarKeeping(keepKeys: Set<Pair<Long, Long>>) {
+        val groups = _similarGroups.value.orEmpty()
+        val duplicates = groups.flatMap { g ->
+            g.items.filterNot { (it.chatId to it.messageId) in keepKeys }
+        }
         _similarGroups.value = null
         if (duplicates.isEmpty()) return
         trashEntities(duplicates)

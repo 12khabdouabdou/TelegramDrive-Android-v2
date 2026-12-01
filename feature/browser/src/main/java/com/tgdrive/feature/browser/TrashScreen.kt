@@ -1,6 +1,9 @@
 package com.tgdrive.feature.browser
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -28,14 +34,21 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,7 +78,7 @@ import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TrashScreen(
     onBack: () -> Unit,
@@ -73,36 +86,116 @@ fun TrashScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showEmptyConfirm by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val selectionMode = state.selectedKeys.isNotEmpty()
+
+    BackHandler(enabled = selectionMode || showSearch) {
+        when {
+            selectionMode -> vm.clearSelection()
+            showSearch -> {
+                showSearch = false
+                vm.setQuery("")
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = stringResource(R.string.trash_title),
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    when {
+                        selectionMode -> Text(
+                            text = stringResource(R.string.trash_selected_count, state.selectedKeys.size),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        showSearch -> OutlinedTextField(
+                            value = state.query,
+                            onValueChange = vm::setQuery,
+                            placeholder = { Text(stringResource(R.string.trash_search_hint)) },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (state.query.isNotEmpty()) {
+                                    IconButton(onClick = { vm.setQuery("") }) {
+                                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_clear))
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        else -> Text(
+                            text = stringResource(R.string.trash_title),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            when {
+                                selectionMode -> vm.clearSelection()
+                                showSearch -> {
+                                    showSearch = false
+                                    vm.setQuery("")
+                                }
+                                else -> onBack()
+                            }
+                        },
+                    ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = if (selectionMode) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.browser_back),
                         )
                     }
                 },
                 actions = {
-                    if (state.items.isNotEmpty()) {
-                        TextButton(
-                            enabled = !state.busy,
-                            onClick = { showEmptyConfirm = true },
-                        ) {
-                            Text(
-                                text = stringResource(R.string.trash_empty_all),
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                    if (selectionMode) {
+                        IconButton(onClick = vm::selectAll, enabled = !state.busy) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = stringResource(R.string.browser_action_select_all))
+                        }
+                    } else {
+                        if (!showSearch) {
+                            IconButton(onClick = { showSearch = true }) {
+                                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browser_search))
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.browser_action_sort))
+                            }
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                listOf(
+                                    TrashSort.DATE_DESC to R.string.trash_sort_newest,
+                                    TrashSort.NAME_ASC to R.string.trash_sort_name,
+                                    TrashSort.SIZE_DESC to R.string.trash_sort_size,
+                                ).forEach { (opt, labelRes) ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(labelRes)) },
+                                        trailingIcon = if (state.sort == opt) {
+                                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            vm.setSort(opt)
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (state.items.isNotEmpty()) {
+                            TextButton(
+                                enabled = !state.busy,
+                                onClick = { showEmptyConfirm = true },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.trash_empty_all),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 },
@@ -112,6 +205,49 @@ fun TrashScreen(
                     navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                Surface(
+                    tonalElevation = 3.dp,
+                    shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TextButton(
+                            onClick = vm::restoreSelected,
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.trash_restore_selected, state.selectedKeys.size))
+                        }
+                        TextButton(
+                            onClick = vm::deleteSelectedForever,
+                            enabled = !state.busy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                Icons.Filled.DeleteForever,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.trash_delete_selected, state.selectedKeys.size),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
         },
     ) { padding ->
         Column(
@@ -206,10 +342,15 @@ fun TrashScreen(
                         items = state.items,
                         key = { "${it.chatId}_${it.messageId}" },
                     ) { entry ->
+                        val key = entry.chatId to entry.messageId
                         TrashEntryRow(
                             entry = entry,
+                            virtualPath = state.virtualPaths[key].orEmpty(),
                             daysLeft = vm.daysRemaining(entry),
                             enabled = !state.busy,
+                            selectionMode = selectionMode,
+                            selected = key in state.selectedKeys,
+                            onToggleSelect = { vm.toggleSelect(entry.chatId, entry.messageId) },
                             onRestore = { vm.restore(entry) },
                             onDeleteForever = { vm.deleteForever(entry) },
                         )
@@ -258,11 +399,16 @@ fun TrashScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrashEntryRow(
     entry: TrashEntryEntity,
+    virtualPath: String,
     daysLeft: Int,
     enabled: Boolean,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onToggleSelect: () -> Unit,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
 ) {
@@ -270,10 +416,25 @@ private fun TrashEntryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surfaceContainer,
+            )
+            .combinedClickable(
+                enabled = enabled,
+                onClick = { if (selectionMode) onToggleSelect() else onToggleSelect() },
+                onLongClick = onToggleSelect,
+            )
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggleSelect() },
+                modifier = Modifier.padding(end = 6.dp),
+            )
+        }
         val thumbFile = remember(entry.thumbnailPath) {
             entry.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
         }
@@ -330,6 +491,15 @@ private fun TrashEntryRow(
                     color = if (daysLeft <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                )
+            }
+            if (virtualPath.isNotBlank()) {
+                Text(
+                    text = virtualPath,
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

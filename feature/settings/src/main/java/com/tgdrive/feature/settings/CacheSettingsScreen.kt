@@ -71,12 +71,13 @@ fun CacheSettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var breakdown by remember { mutableStateOf(CacheBreakdown(0L, 0L, 0L)) }
+    var breakdown by remember { mutableStateOf(CacheBreakdown(0L, 0L, 0L, 0L)) }
     var pinnedCount by remember { mutableStateOf(0) }
     var pinnedBytes by remember { mutableLongStateOf(0L) }
     var showClearDialog by remember { mutableStateOf(false) }
 
     val clearedMsg = stringResource(R.string.settings_cache_cleared)
+    val thumbsClearedMsg = stringResource(R.string.settings_cache_thumbs_cleared)
     val pinsClearedMsg = stringResource(R.string.settings_cache_pins_cleared)
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -204,6 +205,32 @@ fun CacheSettingsScreen(
                 )
 
                 CalloutCard(
+                    label = stringResource(R.string.settings_cache_thumbs_label),
+                    value = breakdown.thumbBytes.toHumanSize(),
+                    subtitle = stringResource(R.string.settings_cache_thumbs_desc),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+
+                if (breakdown.thumbBytes > 0L) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                vm.clearThumbnailCache()
+                                breakdown = measureCacheBreakdown(context)
+                                snackbarHostState.showSnackbar(thumbsClearedMsg)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_cache_thumbs_clear),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                CalloutCard(
                     label = stringResource(R.string.settings_cache_pins_label),
                     value = pinnedBytes.toHumanSize(),
                     subtitle = stringResource(R.string.settings_cache_pins_desc, pinnedCount),
@@ -269,6 +296,7 @@ private data class CacheBreakdown(
     val tdlibBytes: Long,
     val appCacheBytes: Long,
     val stagingBytes: Long,
+    val thumbBytes: Long,
 )
 
 private fun dirSize(dir: File): Long =
@@ -281,12 +309,15 @@ private fun dirSize(dir: File): Long =
 private suspend fun measureCacheBreakdown(context: Context): CacheBreakdown =
     withContext(Dispatchers.IO) {
         val tdlibBytes = dirSize(File(context.filesDir, "tgdrive_tdlib/files"))
-        val appCacheBytes = dirSize(context.cacheDir)
+        val totalCacheBytes = dirSize(context.cacheDir)
+        val thumbBytes = SettingsViewModel.THUMB_CACHE_DIRS
+            .sumOf { dirName -> dirSize(File(context.cacheDir, dirName)) }
         val stagingBytes = listOf("upload_staging", "backup_staging", "share_staging")
             .sumOf { dirName -> dirSize(File(context.cacheDir, dirName)) }
         CacheBreakdown(
             tdlibBytes = tdlibBytes,
-            appCacheBytes = appCacheBytes,
+            appCacheBytes = (totalCacheBytes - thumbBytes).coerceAtLeast(0L),
             stagingBytes = stagingBytes,
+            thumbBytes = thumbBytes,
         )
     }

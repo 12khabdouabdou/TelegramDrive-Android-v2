@@ -125,6 +125,7 @@ class HomeViewModel
         private val biometricHelper: BiometricHelper,
         private val preferences: AppPreferences,
         private val bulkDeleteManager: BulkDeleteManager,
+        private val quickFileActions: QuickFileActions,
         private val dispatchers: DispatchersProvider,
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
@@ -147,6 +148,28 @@ class HomeViewModel
         private var zipInspectJob: Job? = null
         private val refreshFoldersMutex = Mutex()
         private val warmedThumbKeys = HashSet<Pair<Long, Long>>()
+
+        private val decryptFlow = DecryptFlowCoordinator(
+            scope = viewModelScope,
+            ioDispatcher = dispatchers.io,
+            downloadState = downloadManager.state,
+            detectFormat = { file -> uploadManager.detectEncryptedFormat(file) },
+            hasSavedPassphrase = { backupCrypto.hasVaultPassphrase() },
+            decryptFile = { encryptedFile, originalDisplayName, passphrase, saveToDownloads, chatId, messageId ->
+                uploadManager.decryptLocalFile(
+                    encryptedFile = encryptedFile,
+                    originalDisplayName = originalDisplayName,
+                    passphrase = passphrase,
+                    saveToDownloads = saveToDownloads,
+                    chatId = chatId,
+                    messageId = messageId,
+                )
+            },
+            onSavedMessage = { msg -> _snackbar.value = msg },
+            onMissingRemoteId = { _snackbar.value = "File has no remote ID" },
+        )
+        val decryptDialog: StateFlow<DecryptDialogState?> = decryptFlow.dialog
+        val decryptedOpenEvent: StateFlow<DecryptedOpenEvent?> = decryptFlow.openEvent
 
         val state: StateFlow<HomeUiState> =
             combine(
@@ -441,7 +464,7 @@ class HomeViewModel
                     path == null || !File(path).exists()
                 }
                 if (isEncrypted) {
-                    onOpenFolder(file.chatId, folderTitle)
+                    startDecryptFlow(file)
                     return@launch
                 }
                 val bucket = classifyFile(file.mimeType, file.fileName)
@@ -470,6 +493,9 @@ class HomeViewModel
                         enqueueIfNeeded()
                         onOpenImage(file.chatId, file.messageId)
                     }
+                    bucket == FileBucket.AUDIO -> {
+                        quickFileActions.playAudio(file)?.let { _snackbar.value = it }
+                    }
                     bucket == FileBucket.PDF -> {
                         enqueueIfNeeded()
                         onOpenPdf(file.chatId, file.messageId)
@@ -484,6 +510,85 @@ class HomeViewModel
                 }
             }
         }
+
+        fun isDownloaded(item: FileCacheEntity): Boolean = quickFileActions.isDownloaded(item)
+
+        fun startDecryptFlow(item: FileCacheEntity) {
+            decryptFlow.start(
+                item = item,
+                resolveLocalFile = { quickFileActions.resolveLocalPath(item)?.let(::File) },
+                enqueueDownload = {
+                    downloadManager.enqueue(
+                        DownloadItem(
+                            id = item.messageId,
+                            chatId = item.chatId,
+                            remoteId = item.remoteId,
+                            fileName = item.fileName,
+                            totalBytes = item.fileSize,
+                        ),
+                    )
+                },
+            )
+        }
+
+        fun decryptTarget(passphrase: String?, saveToDownloads: Boolean) = decryptFlow.decrypt(passphrase, saveToDownloads)
+        fun dismissDecryptDialog() = decryptFlow.dismiss()
+        fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
+        fun showMessage(msg: String) { _snackbar.value = msg }
+        fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
+        fun toggleStar(item: FileCacheEntity) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.toggleStar(item)
+                refreshDashboard()
+            }
+        }
+        fun togglePinOffline(item: FileCacheEntity) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.togglePinOffline(item)
+                refreshDashboard()
+            }
+        }
+        fun copyFileToDownloads(item: FileCacheEntity) {
+            viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) }
+        }
+        fun sendFileCopy(item: FileCacheEntity, uiContext: Context) {
+            viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } }
+        }
+        fun deleteFile(item: FileCacheEntity) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.trashItem(item)
+                refreshDashboard()
+            }
+        }
+        fun saveFileNote(item: FileCacheEntity, note: String) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.saveNote(item, note)
+                refreshDashboard()
+            }
+        }
+        fun setFileLocked(item: FileCacheEntity, locked: Boolean) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.setLocked(item, locked)
+                refreshDashboard()
+            }
+        }
+        fun renameFileItem(item: FileCacheEntity, newName: String) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.renameFile(item, newName)
+                refreshDashboard()
+            }
+        }
+        fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId)
+                refreshDashboard()
+            }
+        }
+        fun shareFileLink(item: FileCacheEntity) {
+            viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) }
+        }
+        suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
+            runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
 
         fun setViewMode(mode: FileViewMode) {
             viewModelScope.launch(dispatchers.io) {

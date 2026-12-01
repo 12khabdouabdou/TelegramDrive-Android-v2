@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

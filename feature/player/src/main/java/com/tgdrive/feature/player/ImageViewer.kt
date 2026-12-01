@@ -2,8 +2,12 @@ package com.tgdrive.feature.player
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,8 +15,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,12 +51,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Full-screen swipeable image viewer with bounded pinch-zoom, double-tap
@@ -69,20 +85,56 @@ fun ImageViewer(
     val safeInitial = initialPage.coerceIn(0, (imagePaths.size - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(initialPage = safeInitial) { imagePaths.size }
     var isCurrentZoomed by remember { mutableStateOf(false) }
+    val dragOffsetY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
         isCurrentZoomed = false
+        dragOffsetY.snapTo(0f)
     }
 
+    val bgAlpha = (1f - (dragOffsetY.value / 480f)).coerceIn(0.3f, 1f)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black.copy(alpha = bgAlpha))
+            .pointerInput(pagerState.currentPage, isCurrentZoomed) {
+                if (!isCurrentZoomed) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetY.value > 180f) {
+                                onDismiss()
+                            } else {
+                                scope.launch {
+                                    dragOffsetY.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                dragOffsetY.animateTo(
+                                    0f,
+                                    spring(stiffness = Spring.StiffnessMediumLow),
+                                )
+                            }
+                        },
+                    ) { _, dragAmount ->
+                        scope.launch {
+                            dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceIn(0f, 520f))
+                        }
+                    }
+                }
+            },
     ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !isCurrentZoomed && imagePaths.size > 1,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .offset { IntOffset(0, dragOffsetY.value.roundToInt().coerceAtLeast(0)) },
         ) { page ->
             val path = imagePaths[page]
             ZoomableImagePage(
@@ -132,6 +184,22 @@ internal fun ZoomableImagePage(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     var decodeFailed by remember(path) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val isAnimatedFormat = remember(path) {
+        val ext = File(path).extension.lowercase()
+        ext == "gif" || ext == "webp"
+    }
+    val animatedLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    add(ImageDecoderDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+            }
+            .build()
+    }
 
     LaunchedEffect(isActive) {
         if (!isActive && scale != 1f) {
@@ -140,7 +208,8 @@ internal fun ZoomableImagePage(
         }
     }
 
-    LaunchedEffect(path) {
+    LaunchedEffect(path, isAnimatedFormat) {
+        if (isAnimatedFormat) return@LaunchedEffect
         bitmap = null
         decodeFailed = false
         val decoded = withContext(Dispatchers.IO) { decodeSampledBitmap(path, 2048, 2048) }
@@ -158,13 +227,21 @@ internal fun ZoomableImagePage(
             .pointerInput(path) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = {
+                    onDoubleTap = { tapOffset ->
                         if (scale > 1.05f) {
                             scale = 1f
                             offset = Offset.Zero
                             onZoomChanged(false)
                         } else {
-                            scale = 2.5f
+                            val targetScale = 2.5f
+                            val cx = containerSize.width / 2f
+                            val cy = containerSize.height / 2f
+                            val maxX = ((containerSize.width * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
+                            val maxY = ((containerSize.height * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
+                            val dx = ((cx - tapOffset.x) * (targetScale - 1f)).coerceIn(-maxX, maxX)
+                            val dy = ((cy - tapOffset.y) * (targetScale - 1f)).coerceIn(-maxY, maxY)
+                            scale = targetScale
+                            offset = Offset(dx, dy)
                             onZoomChanged(true)
                         }
                     },
@@ -201,6 +278,26 @@ internal fun ZoomableImagePage(
     ) {
         val bmp = bitmap
         when {
+            isAnimatedFormat && File(path).isFile -> {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(File(path))
+                        .build(),
+                    imageLoader = animatedLoader,
+                    contentDescription = stringResource(R.string.player_image_desc),
+                    contentScale = ContentScale.Fit,
+                    onError = { decodeFailed = true },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y,
+                            rotationZ = animatedRotation,
+                        ),
+                )
+            }
             bmp != null && !bmp.isRecycled -> {
                 Image(
                     bitmap = bmp.asImageBitmap(),

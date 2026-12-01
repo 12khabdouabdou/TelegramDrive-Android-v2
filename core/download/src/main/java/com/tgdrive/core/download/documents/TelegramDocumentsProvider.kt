@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.datastore.AppPreferencesData
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
@@ -16,6 +17,7 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.security.AccessLockManager
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -45,6 +47,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         fun appPreferences(): AppPreferences
         fun offlinePinStore(): OfflinePinStore
         fun downloadManager(): DownloadManager
+        fun accessLockManager(): AccessLockManager
     }
 
     /**
@@ -87,10 +90,14 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         null
     }
 
-    private suspend fun isBiometricLocked(ep: DocumentsProviderEntryPoint): Boolean = try {
-        ep.appPreferences().data.first().biometricLockEnabled
+    private fun isSafLocked(ep: DocumentsProviderEntryPoint, prefs: AppPreferencesData): Boolean = try {
+        !ep.accessLockManager().isAppSessionUnlocked(
+            biometricEnabled = prefs.biometricLockEnabled,
+            biometricLastBgTimeMs = prefs.biometricLastBgTime,
+            timeoutSeconds = prefs.biometricTimeoutSeconds,
+        )
     } catch (_: Throwable) {
-        true
+        prefs.biometricLockEnabled
     }
 
     companion object {
@@ -140,7 +147,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         runBlocking {
             try {
                 val prefs = ep.appPreferences().data.first()
-                if (prefs.biometricLockEnabled) return@runBlocking
+                if (isSafLocked(ep, prefs)) return@runBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 if (documentId.startsWith("chat_")) {
                     val chatId = documentId.removePrefix("chat_").toLongOrNull() ?: return@runBlocking
@@ -187,7 +194,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         runBlocking {
             try {
                 val prefs = ep.appPreferences().data.first()
-                if (prefs.biometricLockEnabled) return@runBlocking
+                if (isSafLocked(ep, prefs)) return@runBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 when {
                     parentDocumentId == ROOT_ID -> {
@@ -252,7 +259,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
 
         val file = runBlocking {
             val prefs = ep.appPreferences().data.first()
-            if (prefs.biometricLockEnabled) {
+            if (isSafLocked(ep, prefs)) {
                 throw FileNotFoundException("TelegramDrive is locked")
             }
             val lockedChatIds = prefs.lockedFolderIdsAsLong()

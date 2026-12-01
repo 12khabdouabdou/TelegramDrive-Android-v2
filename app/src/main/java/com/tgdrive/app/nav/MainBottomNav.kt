@@ -160,6 +160,14 @@ fun MainBottomNav(
             "transfers" -> nav.navigate(Tab.TRANSFERS.route) { launchSingleTop = true }
             "folders" -> nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
             "backup" -> nav.navigate(Tab.BACKUP.route) { launchSingleTop = true }
+            "scan", "upload" -> {
+                val savedTarget = rootState.shareFolders.firstOrNull { it.chatId != 0L }
+                if (savedTarget != null) {
+                    nav.navigate("folder/${savedTarget.chatId}/${Uri.encode(savedTarget.title)}")
+                } else {
+                    nav.navigate(Tab.HOME.route) { launchSingleTop = true }
+                }
+            }
         }
     }
 
@@ -204,6 +212,10 @@ fun MainBottomNav(
                     onOpenPdf = onOpenPdf,
                     onOpenZip = onOpenZip,
                     onOpenText = onOpenText,
+                    onOpenLocalVideo = onOpenLocalVideo,
+                    onOpenLocalPdf = onOpenLocalPdf,
+                    onOpenLocalText = onOpenLocalText,
+                    onPlayLocalAudio = onPlayLocalAudio,
                     onOpenAnalytics = { nav.navigate("analytics") },
                     onOpenSearch = { nav.navigate("search") },
                     onOpenCategory = { filter ->
@@ -233,6 +245,7 @@ fun MainBottomNav(
                     onOpenSearch = { nav.navigate("search") },
                     onOpenSettings = onOpenSettings,
                     onOpenTimelineImage = onOpenTimelineImage,
+                    onOpenFreeUpSpace = onOpenFreeUpSpace,
                 )
             }
             composable(Tab.TRANSFERS.route) {
@@ -266,6 +279,17 @@ fun MainBottomNav(
                     onOpenFolder = { chatId, title ->
                         nav.navigate("folder/$chatId/${Uri.encode(title)}")
                     },
+                    onOpenCategory = { filter ->
+                        if (filter == FileFilter.IMAGES) {
+                            nav.navigate(Tab.PHOTOS.route) {
+                                popUpTo(nav.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        } else {
+                            nav.navigate("category/${filter.name}")
+                        }
+                    },
                 )
             }
 
@@ -274,6 +298,14 @@ fun MainBottomNav(
                     onBack = { nav.popBackStack() },
                     onOpenFolder = { chatId, folderTitle ->
                         nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")
+                    },
+                    onOpenFolderSubpath = { chatId, folderTitle, virtualPath ->
+                        val vpQuery = if (virtualPath.isNotBlank()) {
+                            "?virtualPath=${Uri.encode(virtualPath)}"
+                        } else {
+                            ""
+                        }
+                        nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}$vpQuery")
                     },
                     onOpenVideo = onOpenVideo,
                     onOpenImage = onOpenImage,
@@ -305,15 +337,23 @@ fun MainBottomNav(
                     onOpenFolder = { chatId, folderTitle ->
                         nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")
                     },
+                    onOpenLocalVideo = onOpenLocalVideo,
+                    onOpenLocalPdf = onOpenLocalPdf,
+                    onOpenLocalText = onOpenLocalText,
+                    onPlayLocalAudio = onPlayLocalAudio,
                 )
             }
 
             composable(
-                "folder/{chatId}/{title}?filter={filter}",
+                "folder/{chatId}/{title}?filter={filter}&virtualPath={virtualPath}",
                 arguments = listOf(
                     navArgument("chatId") { type = NavType.LongType },
                     navArgument("title") { type = NavType.StringType },
                     navArgument("filter") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("virtualPath") {
                         type = NavType.StringType
                         defaultValue = ""
                     },
@@ -324,10 +364,12 @@ fun MainBottomNav(
                 val title = Uri.decode(rawTitle)
                 val filterName = entry.arguments?.getString("filter").orEmpty()
                 val initialFilter = runCatching { FileFilter.valueOf(filterName) }.getOrNull()
+                val initialVirtualPath = Uri.decode(entry.arguments?.getString("virtualPath").orEmpty())
                 FolderScreen(
                     chatId = chatId,
                     title = title,
                     initialFilter = initialFilter,
+                    initialVirtualPath = initialVirtualPath,
                     onOpenVideo = onOpenVideo,
                     onOpenLocalVideo = onOpenLocalVideo,
                     onOpenLocalPdf = onOpenLocalPdf,

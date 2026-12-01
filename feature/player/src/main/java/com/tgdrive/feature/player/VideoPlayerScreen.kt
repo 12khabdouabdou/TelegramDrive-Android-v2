@@ -518,6 +518,21 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    suspend fun toggleVaultLock(entry: FileCacheEntity): Boolean = withContext(dispatchers.io) {
+        val next = !entry.isLocked
+        fileCacheDao.setLocked(entry.chatId, entry.messageId, next)
+        cloudSyncManager.noteLockedChanged(entry.chatId, entry.messageId, next)
+        next
+    }
+
+    suspend fun ensureAndAwaitLocalPath(entry: FileCacheEntity): String? = withContext(dispatchers.io) {
+        com.tgdrive.core.download.LocalFileResolver.resolveOrDownload(
+            offlinePinStore = offlinePinStore,
+            downloadManager = downloadManager,
+            entity = entry,
+        )
+    }
+
     suspend fun moveToTrash(entry: FileCacheEntity) = withContext(dispatchers.io) {
         try {
             trashEntryDao.upsert(

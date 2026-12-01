@@ -56,6 +56,7 @@ enum class PassVaultSaveStatus {
 data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val cacheLimitBytes: Long = 500L * 1024 * 1024,
+    val thumbnailCacheLimitBytes: Long = 128L * 1024 * 1024,
     val biometricEnabled: Boolean = false,
     val apiId: String = "",
     val apiHash: String = "",
@@ -139,6 +140,7 @@ class SettingsViewModel @Inject constructor(
         SettingsUiState(
             themeMode = p.themeMode,
             cacheLimitBytes = p.cacheLimitBytes,
+            thumbnailCacheLimitBytes = p.thumbnailCacheLimitBytes,
             biometricEnabled = p.biometricLockEnabled,
             apiId = creds?.apiId.orEmpty(),
             apiHash = creds?.apiHash.orEmpty(),
@@ -200,7 +202,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setThumbnailCacheLimit(bytes: Long) {
+        viewModelScope.launch(dispatchers.io) {
+            preferences.update { it.copy(thumbnailCacheLimitBytes = bytes.coerceIn(32L * 1024 * 1024, 512L * 1024 * 1024)) }
+        }
+    }
+
     fun setBiometric(enabled: Boolean) {
+        accessLockManager.markAppUnlocked()
         viewModelScope.launch(dispatchers.io) {
             preferences.update { it.copy(biometricLockEnabled = enabled, biometricLastBgTime = 0L) }
         }
@@ -552,5 +561,25 @@ class SettingsViewModel @Inject constructor(
         withContext(dispatchers.io) {
             offlinePinStore.clearAll()
         }
+    }
+
+    suspend fun clearThumbnailCache() {
+        withContext(dispatchers.io) {
+            mediaThumbnailCache.clearDecryptedMemoryCache()
+            for (dirName in THUMB_CACHE_DIRS) {
+                runCatching { File(appContext.cacheDir, dirName).deleteRecursively() }
+            }
+        }
+    }
+
+    companion object {
+        internal val THUMB_CACHE_DIRS = listOf(
+            "pdf_thumbs",
+            "zip_thumbs",
+            "media_thumbs",
+            "minithumbs",
+            "upload_thumbs",
+            "encrypted_thumbs",
+        )
     }
 }

@@ -45,11 +45,13 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +70,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -129,6 +133,7 @@ fun PhotosTimelineScreen(
     onOpenTimelineImage: (chatId: Long, msgId: Long, albumId: String?) -> Unit = { chatId, msgId, _ ->
         onOpenImage(chatId, msgId)
     },
+    onOpenFreeUpSpace: () -> Unit = {},
     vm: PhotosTimelineViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -145,6 +150,10 @@ fun PhotosTimelineScreen(
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var showMovePicker by remember { mutableStateOf(false) }
     var showSelectionMenu by remember { mutableStateOf(false) }
+    var showAlbumMenu by remember { mutableStateOf(false) }
+    var confirmDeleteAlbum by remember { mutableStateOf<AlbumCollection?>(null) }
+    var renameAlbumTarget by remember { mutableStateOf<AlbumCollection?>(null) }
+    var pickCoverAlbumTarget by remember { mutableStateOf<AlbumCollection?>(null) }
     var activeMemory by remember { mutableStateOf<MemoryHighlight?>(null) }
 
     LaunchedEffect(state.snackbarEvent?.id) {
@@ -283,6 +292,14 @@ fun PhotosTimelineScreen(
                                             showMovePicker = true
                                         },
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.photos_move_to_vault)) },
+                                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            vm.moveSelectedToVault()
+                                        },
+                                    )
                                     if (openedAlbum != null && openedAlbum.isCustom) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.photos_remove_from_album)) },
@@ -359,12 +376,51 @@ fun PhotosTimelineScreen(
                                 }
                             }
                             if (openedAlbum != null && openedAlbum.isCustom) {
-                                IconButton(onClick = { vm.deleteCustomAlbum(openedAlbum.id) }) {
+                                IconButton(onClick = { confirmDeleteAlbum = openedAlbum }) {
                                     Icon(
                                         Icons.Filled.Delete,
                                         contentDescription = stringResource(R.string.photos_delete_album),
                                         tint = MaterialTheme.colorScheme.error,
                                     )
+                                }
+                                Box {
+                                    IconButton(onClick = { showAlbumMenu = true }) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.browser_action_more))
+                                    }
+                                    DropdownMenu(
+                                        expanded = showAlbumMenu,
+                                        onDismissRequest = { showAlbumMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.photos_rename_album)) },
+                                            onClick = {
+                                                showAlbumMenu = false
+                                                renameAlbumTarget = openedAlbum
+                                            },
+                                        )
+                                        if (openedAlbum.items.isNotEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.photos_album_pick_cover)) },
+                                                onClick = {
+                                                    showAlbumMenu = false
+                                                    pickCoverAlbumTarget = openedAlbum
+                                                },
+                                            )
+                                        }
+                                        listOf(
+                                            AlbumSortOrder.NEWEST to R.string.photos_album_sort_newest,
+                                            AlbumSortOrder.OLDEST to R.string.photos_album_sort_oldest,
+                                            AlbumSortOrder.NAME_ASC to R.string.photos_album_sort_name,
+                                        ).forEach { (sortOpt, labelRes) ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(labelRes)) },
+                                                onClick = {
+                                                    showAlbumMenu = false
+                                                    vm.setAlbumSort(sortOpt)
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             IconButton(
@@ -457,6 +513,11 @@ fun PhotosTimelineScreen(
                 PhotosSegmentedTabs(
                     activeMode = state.viewMode,
                     onSelectMode = vm::setViewMode,
+                )
+                PhotosLiveBackupPill(
+                    backupProgress = state.backupProgress,
+                    totalCount = state.totalCount,
+                    onFreeUpSpace = onOpenFreeUpSpace,
                 )
             }
 
@@ -895,6 +956,7 @@ fun PhotosTimelineScreen(
     activeMemory?.let { mem ->
         MemoryStoryViewer(
             memory = mem,
+            resolveFullMediaPath = { item -> vm.resolveStoryLocalPath(item) },
             onOpenMedia = { lead -> vm.openMedia(lead, openImageForCurrentView, onOpenVideo) },
             onSaveAsAlbum = { vm.saveMemoryAsAlbum(mem) },
             onDismiss = { activeMemory = null },
@@ -905,9 +967,189 @@ fun PhotosTimelineScreen(
         SimilarShotsDialog(
             scanning = state.similarScanRunning,
             groups = state.similarGroups,
-            onTrashDuplicates = vm::trashSimilarDuplicates,
+            onTrashSelectedDuplicates = vm::trashSimilarKeeping,
             onDismiss = vm::dismissSimilarShots,
         )
+    }
+
+    confirmDeleteAlbum?.let { alb ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAlbum = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.photos_delete_album_title)) },
+            text = { Text(stringResource(R.string.photos_delete_album_msg, alb.title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteCustomAlbum(alb.id)
+                        confirmDeleteAlbum = null
+                    },
+                ) {
+                    Text(stringResource(R.string.browser_action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAlbum = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+
+    renameAlbumTarget?.let { alb ->
+        var nameDraft by remember(alb) { mutableStateOf(alb.title) }
+        AlertDialog(
+            onDismissRequest = { renameAlbumTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.photos_rename_album)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    placeholder = { Text(stringResource(R.string.photos_rename_album_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        vm.renameCustomAlbum(alb.id, nameDraft)
+                        renameAlbumTarget = null
+                    },
+                ) { Text(stringResource(R.string.browser_clear)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameAlbumTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+
+    pickCoverAlbumTarget?.let { alb ->
+        AlertDialog(
+            onDismissRequest = { pickCoverAlbumTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.photos_album_pick_cover)) },
+            text = {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(alb.items.take(30), key = { "${it.chatId}_${it.messageId}" }) { candidate ->
+                        val tf = remember(candidate.thumbnailPath) {
+                            candidate.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable {
+                                    vm.setAlbumCover(alb.id, candidate.chatId, candidate.messageId)
+                                    pickCoverAlbumTarget = null
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (tf != null) {
+                                AsyncImage(
+                                    model = tf,
+                                    contentDescription = candidate.fileName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(Icons.Filled.Image, contentDescription = null)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pickCoverAlbumTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PhotosLiveBackupPill(
+    backupProgress: com.tgdrive.core.download.BackupProgressSnapshot,
+    totalCount: Int,
+    onFreeUpSpace: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = TgShapes.Pill,
+            color = if (backupProgress.active) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (backupProgress.active) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = backupProgress.label.ifBlank { stringResource(R.string.photos_backup_synced_pill) },
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.CloudDone,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "${stringResource(R.string.photos_backup_synced_pill)} · $totalCount",
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+        Surface(
+            shape = TgShapes.Pill,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            modifier = Modifier
+                .clip(TgShapes.Pill)
+                .clickable(onClick = onFreeUpSpace),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    Icons.Filled.CleaningServices,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = stringResource(R.string.photos_backup_free_up),
+                    style = TgTypography.Caption,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 

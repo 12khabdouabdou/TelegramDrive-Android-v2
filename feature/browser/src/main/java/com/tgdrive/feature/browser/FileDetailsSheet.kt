@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
@@ -56,11 +57,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import java.io.File
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
@@ -88,6 +92,7 @@ fun FileDetailsSheet(
     onToggleLock: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
     onMoveSubfolder: (() -> Unit)? = null,
+    onSendCopy: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -117,6 +122,12 @@ fun FileDetailsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val thumbFile = remember(item.thumbnailPath) {
+                    item.thumbnailPath
+                        ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
+                        ?.let(::File)
+                        ?.takeIf { it.isFile && it.length() > 0L }
+                }
                 Box(
                     modifier = Modifier
                         .size(56.dp)
@@ -124,12 +135,21 @@ fun FileDetailsSheet(
                         .background(headerTint.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        headerIcon,
-                        contentDescription = null,
-                        tint = headerTint,
-                        modifier = Modifier.size(28.dp),
-                    )
+                    if (thumbFile != null) {
+                        AsyncImage(
+                            model = thumbFile,
+                            contentDescription = item.fileName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    } else {
+                        Icon(
+                            headerIcon,
+                            contentDescription = null,
+                            tint = headerTint,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.size(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -292,6 +312,16 @@ fun FileDetailsSheet(
                     tint = MaterialTheme.colorScheme.tertiary,
                 ) {
                     onCopyToDownloads()
+                    onDismiss()
+                }
+            }
+            if (onSendCopy != null) {
+                ActionRow(
+                    icon = Icons.Filled.Share,
+                    label = stringResource(R.string.details_send_copy),
+                    tint = MaterialTheme.colorScheme.secondary,
+                ) {
+                    onSendCopy()
                     onDismiss()
                 }
             }

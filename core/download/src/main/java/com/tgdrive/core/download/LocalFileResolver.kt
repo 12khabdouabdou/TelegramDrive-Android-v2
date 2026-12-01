@@ -1,5 +1,6 @@
 package com.tgdrive.core.download
 
+import com.tgdrive.core.db.entity.FileCacheEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -47,4 +48,32 @@ object LocalFileResolver {
                     item.status == DownloadStatus.FAILED ||
                     item.status == DownloadStatus.CANCELLED
             }
+
+    /**
+     * Resolves an already-cached local path, or automatically enqueues a download and waits
+     * for completion before returning the local path (null if unavailable or download fails).
+     */
+    suspend fun resolveOrDownload(
+        offlinePinStore: OfflinePinStore?,
+        downloadManager: DownloadManager,
+        entity: FileCacheEntity,
+    ): String? {
+        resolve(offlinePinStore, downloadManager, entity.chatId, entity.messageId)?.let { return it }
+        if (entity.remoteId.isBlank()) return null
+        val existing = downloadManager.findItem(entity.chatId, entity.messageId)
+        if (existing == null || existing.status == DownloadStatus.FAILED || existing.status == DownloadStatus.CANCELLED) {
+            downloadManager.enqueue(
+                DownloadItem(
+                    id = entity.messageId,
+                    chatId = entity.chatId,
+                    remoteId = entity.remoteId,
+                    fileName = entity.fileName,
+                    totalBytes = entity.fileSize,
+                ),
+            )
+        }
+        val terminal = awaitDownloadTerminal(downloadManager, entity.chatId, entity.messageId)
+        if (terminal?.status != DownloadStatus.DONE) return null
+        return resolve(offlinePinStore, downloadManager, entity.chatId, entity.messageId)
+    }
 }

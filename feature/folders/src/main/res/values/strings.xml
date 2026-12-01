@@ -9,4 +9,5 @@
     <string name="folders_cancel">Cancel</string>
     <string name="folders_delete_confirm">Are you sure you want to delete \"%1$s\"?</string>
     <string name="folders_delete_note">This will permanently delete the Telegram channel and all files inside it from Telegram and clear local folder cache.</string>
+    <string name="folders_color_label">Folder color</string>
 </resources>

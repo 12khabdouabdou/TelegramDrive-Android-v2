@@ -690,6 +690,38 @@ fun SettingsScreen(
                 ),
                 modifier = Modifier.padding(top = 4.dp),
             )
+            Spacer(Modifier.height(10.dp))
+            var thumbSliderBytes by remember(state.thumbnailCacheLimitBytes) {
+                mutableFloatStateOf(state.thumbnailCacheLimitBytes.toFloat())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_thumb_cache_limit),
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = thumbSliderBytes.toLong().toHumanSize(),
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Slider(
+                value = thumbSliderBytes.coerceIn(32f * 1024 * 1024, 512f * 1024 * 1024),
+                onValueChange = { thumbSliderBytes = it },
+                onValueChangeFinished = { vm.setThumbnailCacheLimit(thumbSliderBytes.toLong()) },
+                valueRange = 32f * 1024 * 1024..512f * 1024 * 1024,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.secondary,
+                    activeTrackColor = MaterialTheme.colorScheme.secondary,
+                ),
+                modifier = Modifier.padding(top = 4.dp),
+            )
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
@@ -726,6 +758,113 @@ fun SettingsScreen(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        EditorialSection(title = stringResource(R.string.settings_transfers_section)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(
+                        value = state.manualUploadWifiOnly,
+                        role = Role.Switch,
+                        onValueChange = vm::setManualUploadWifiOnly,
+                    )
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Wifi,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_uploads_wifi_only),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_uploads_wifi_only_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = state.manualUploadWifiOnly, onCheckedChange = null)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.settings_downloads_concurrency_title),
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..4).forEach { count ->
+                    FilterChip(
+                        selected = state.downloadConcurrency == count,
+                        onClick = { vm.setDownloadConcurrency(count) },
+                        label = { Text("$count×") },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(
+                        value = state.downloadWifiOnly,
+                        role = Role.Switch,
+                        onValueChange = vm::setDownloadWifiOnly,
+                    )
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_downloads_wifi_only),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_downloads_wifi_only_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = state.downloadWifiOnly, onCheckedChange = null)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(
+                        value = state.autoSaveDownloadsToPublic,
+                        role = Role.Switch,
+                        onValueChange = vm::setAutoSaveDownloadsToPublic,
+                    )
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_downloads_autosave),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_downloads_autosave_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = state.autoSaveDownloadsToPublic, onCheckedChange = null)
             }
         }
         }
@@ -1239,110 +1378,6 @@ fun SettingsScreen(
                 Icon(Icons.Filled.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_passvault_wipe_decrypted))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .toggleable(
-                        value = state.manualUploadWifiOnly,
-                        role = Role.Switch,
-                        onValueChange = vm::setManualUploadWifiOnly,
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Wifi,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_uploads_wifi_only),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_uploads_wifi_only_desc),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.manualUploadWifiOnly, onCheckedChange = null)
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.settings_downloads_concurrency_title),
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (1..4).forEach { count ->
-                    FilterChip(
-                        selected = state.downloadConcurrency == count,
-                        onClick = { vm.setDownloadConcurrency(count) },
-                        label = { Text("$count×") },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .toggleable(
-                        value = state.downloadWifiOnly,
-                        role = Role.Switch,
-                        onValueChange = vm::setDownloadWifiOnly,
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_downloads_wifi_only),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_downloads_wifi_only_desc),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.downloadWifiOnly, onCheckedChange = null)
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .toggleable(
-                        value = state.autoSaveDownloadsToPublic,
-                        role = Role.Switch,
-                        onValueChange = vm::setAutoSaveDownloadsToPublic,
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_downloads_autosave),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_downloads_autosave_desc),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.autoSaveDownloadsToPublic, onCheckedChange = null)
             }
 
             passvaultNotice?.let { msg ->

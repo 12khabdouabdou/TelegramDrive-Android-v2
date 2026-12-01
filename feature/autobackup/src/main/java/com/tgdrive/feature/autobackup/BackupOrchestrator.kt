@@ -782,6 +782,10 @@ class BackupOrchestrator @Inject constructor(
                                         mimeType = file.mimeType,
                                         fallbackLastModified = file.lastModified,
                                     )
+                                    val exifCoords = stagingManager.extractExifLatLng(
+                                        uriStr = file.absolutePath,
+                                        mimeType = file.mimeType,
+                                    )
                                     val rootFolderTitle = folderNameByUri[sourceUri].orEmpty()
                                     val virtualPath = buildVirtualPath(
                                         rootFolderTitle = rootFolderTitle,
@@ -973,6 +977,8 @@ class BackupOrchestrator @Inject constructor(
                                         isEncryptedVault = staged.wasEncrypted,
                                         contentSha256 = plaintextSha,
                                         originalSize = file.size,
+                                        exifLat = exifCoords?.first,
+                                        exifLng = exifCoords?.second,
                                     )
                                     fileCacheDao.upsertAll(listOf(cachedEntity))
                                     dupIndexByChat[fileTargetChatId]?.let { idx ->

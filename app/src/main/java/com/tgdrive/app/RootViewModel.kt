@@ -20,6 +20,7 @@ import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.ZipUploadRequest
 import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.KeystoreHelper
 import com.tgdrive.core.telegram.AuthorizationState
@@ -103,6 +104,7 @@ class RootViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val keystoreHelper: KeystoreHelper,
     private val backupCrypto: BackupCrypto,
+    private val accessLockManager: AccessLockManager,
     private val cloudSyncManager: CloudSyncManager,
     private val fileCacheDao: FileCacheDao,
     private val folderDao: FolderDao,
@@ -277,6 +279,11 @@ class RootViewModel @Inject constructor(
                     } else {
                         false
                     }
+                    if (coldStartLock) {
+                        accessLockManager.markAppLocked()
+                    } else if (!prefs.biometricLockEnabled) {
+                        accessLockManager.markAppUnlocked()
+                    }
                     current.copy(
                         themeMode = prefs.themeMode,
                         onboardingCompleted = prefs.onboardingCompleted,
@@ -334,6 +341,7 @@ class RootViewModel @Inject constructor(
 
     fun onBiometricUnlocked() {
         biometricLastBgTimeMs = 0L
+        accessLockManager.markAppUnlocked()
         _state.update { it.copy(biometricUnlocked = true) }
         viewModelScope.launch(dispatchers.io) {
             try {
@@ -343,6 +351,7 @@ class RootViewModel @Inject constructor(
     }
 
     fun onBiometricLocked() {
+        accessLockManager.markAppLocked()
         _state.update { it.copy(biometricUnlocked = false) }
     }
 
@@ -369,6 +378,7 @@ class RootViewModel @Inject constructor(
         val now = System.currentTimeMillis()
         val timeoutMs = biometricTimeoutSeconds.coerceAtLeast(0).toLong() * 1000L
         if (lastBg > 0L && (now < lastBg || (now - lastBg) >= timeoutMs)) {
+            accessLockManager.markAppLocked()
             _state.update { it.copy(biometricUnlocked = false) }
         }
     }

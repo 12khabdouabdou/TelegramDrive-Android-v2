@@ -58,4 +58,67 @@ class AccessLockManagerTest {
         val manager = AccessLockManager(failingKeystore)
         assertThat(manager.setPassword("valid123")).isFalse()
     }
+
+    @Test
+    fun `isAppSessionUnlocked enforces lock state and background timeout`() {
+        val manager = AccessLockManager(fakeKeystore())
+
+        // Biometric disabled -> always unlocked
+        assertThat(
+            manager.isAppSessionUnlocked(
+                biometricEnabled = false,
+                biometricLastBgTimeMs = 1_000L,
+                timeoutSeconds = 60,
+                nowMs = 999_999L,
+            ),
+        ).isTrue()
+
+        // Biometric enabled before unlock -> locked
+        assertThat(
+            manager.isAppSessionUnlocked(
+                biometricEnabled = true,
+                biometricLastBgTimeMs = 0L,
+                timeoutSeconds = 60,
+                nowMs = 10_000L,
+            ),
+        ).isFalse()
+
+        // Explicit unlock -> unlocked while within timeout
+        manager.markAppUnlocked()
+        assertThat(
+            manager.isAppSessionUnlocked(
+                biometricEnabled = true,
+                biometricLastBgTimeMs = 10_000L,
+                timeoutSeconds = 60,
+                nowMs = 45_000L,
+            ),
+        ).isTrue()
+
+        // Elapsed >= timeoutSeconds -> auto-locks session
+        assertThat(
+            manager.isAppSessionUnlocked(
+                biometricEnabled = true,
+                biometricLastBgTimeMs = 10_000L,
+                timeoutSeconds = 60,
+                nowMs = 70_000L,
+            ),
+        ).isFalse()
+        assertThat(manager.isAppSessionUnlocked(biometricEnabled = true)).isFalse()
+
+        // Backward clock skew -> relocks safely
+        manager.markAppUnlocked()
+        assertThat(
+            manager.isAppSessionUnlocked(
+                biometricEnabled = true,
+                biometricLastBgTimeMs = 50_000L,
+                timeoutSeconds = 60,
+                nowMs = 40_000L,
+            ),
+        ).isFalse()
+
+        // Manual lock
+        manager.markAppUnlocked()
+        manager.markAppLocked()
+        assertThat(manager.isAppSessionUnlocked(biometricEnabled = true)).isFalse()
+    }
 }

@@ -3,9 +3,11 @@ package com.tgdrive.feature.upload
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,7 +26,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -48,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
@@ -190,12 +196,50 @@ fun FileUploadReviewDialog(
                                     }
                                 }
                             } else {
+                                    val isImageItem = item.mimeType.startsWith("image/", ignoreCase = true) ||
+                                        item.displayName.substringAfterLast('.', "").lowercase() in
+                                        setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif")
+                                    val isVideoItem = item.mimeType.startsWith("video/", ignoreCase = true) ||
+                                        item.displayName.substringAfterLast('.', "").lowercase() in
+                                        setOf("mp4", "mkv", "mov", "webm", "avi")
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isImageItem || isVideoItem) {
+                                            AsyncImage(
+                                                model = item.uri,
+                                                contentDescription = item.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.InsertDriveFile,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        if (isVideoItem) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Movie,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = item.displayName,
@@ -210,9 +254,6 @@ fun FileUploadReviewDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    val isImageItem = item.mimeType.startsWith("image/", ignoreCase = true) ||
-                                        item.displayName.substringAfterLast('.', "").lowercase() in
-                                        setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif")
                                     if (isImageItem) {
                                         IconButton(
                                             onClick = { cropTargetIndex = idx },

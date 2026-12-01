@@ -286,6 +286,28 @@ class StagingManager @Inject constructor(
         return if (fallbackLastModified > 0L) fallbackLastModified else System.currentTimeMillis()
     }
 
+    /** Extract `(latitude, longitude)` from EXIF GPS tags when available, else null. */
+    fun extractExifLatLng(
+        uriStr: String,
+        mimeType: String,
+    ): Pair<Double, Double>? {
+        val lowerMime = mimeType.lowercase(Locale.US)
+        if (lowerMime.isNotEmpty() && !lowerMime.startsWith("image/")) return null
+        return runCatching {
+            val uri = Uri.parse(uriStr)
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                val latLong = FloatArray(2)
+                @Suppress("DEPRECATION")
+                if (exif.getLatLong(latLong)) {
+                    latLong[0].toDouble() to latLong[1].toDouble()
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
     /** Delete a staging file (and its per-file staging parent directory if inside [stagingDir]). */
     fun release(path: String?) {
         if (path == null) return
@@ -384,6 +406,12 @@ class StagingManager @Inject constructor(
             FileOutputStream(outFile).use { fos ->
                 working.compress(Bitmap.CompressFormat.JPEG, STORAGE_SAVER_JPEG_QUALITY, fos)
             }
+            runCatching {
+                val srcExif = ExifInterface(source.absolutePath)
+                val dstExif = ExifInterface(outFile.absolutePath)
+                copyExifMetadata(srcExif, dstExif)
+                dstExif.saveAttributes()
+            }
             return outFile
         } finally {
             if (scaled != null && scaled !== rotated && scaled !== bitmap) scaled.recycle()
@@ -402,12 +430,38 @@ class StagingManager @Inject constructor(
         return sb.toString()
     }
 
-    private companion object {
+    internal companion object {
         const val STAGE_COPY_BUFFER_BYTES = 256 * 1024
         const val FREE_SPACE_SAFETY_BUFFER_BYTES = 50L * 1024 * 1024
         const val STORAGE_SAVER_MIN_BYTES = 350_000L
         const val STORAGE_SAVER_MAX_DIM = 3840
         const val STORAGE_SAVER_JPEG_QUALITY = 85
         val HEX = "0123456789abcdef".toCharArray()
+
+        internal val PRESERVED_EXIF_TAGS = listOf(
+            ExifInterface.TAG_DATETIME_ORIGINAL,
+            ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_DATETIME,
+            ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+            ExifInterface.TAG_GPS_LATITUDE,
+            ExifInterface.TAG_GPS_LATITUDE_REF,
+            ExifInterface.TAG_GPS_LONGITUDE,
+            ExifInterface.TAG_GPS_LONGITUDE_REF,
+            ExifInterface.TAG_GPS_ALTITUDE,
+            ExifInterface.TAG_GPS_ALTITUDE_REF,
+            ExifInterface.TAG_GPS_TIMESTAMP,
+            ExifInterface.TAG_GPS_DATESTAMP,
+            ExifInterface.TAG_MAKE,
+            ExifInterface.TAG_MODEL,
+        )
+
+        internal fun copyExifMetadata(source: ExifInterface, dest: ExifInterface) {
+            for (tag in PRESERVED_EXIF_TAGS) {
+                val v = source.getAttribute(tag)
+                if (!v.isNullOrBlank()) {
+                    dest.setAttribute(tag, v)
+                }
+            }
+        }
     }
 }

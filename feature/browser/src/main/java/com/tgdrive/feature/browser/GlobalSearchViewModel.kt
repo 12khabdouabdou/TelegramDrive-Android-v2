@@ -101,6 +101,7 @@ class GlobalSearchViewModel
         private val backupCrypto: BackupCrypto,
         private val audioPlayerController: AudioPlayerController,
         private val mediaThumbnailCache: MediaThumbnailCache,
+        private val quickFileActions: QuickFileActions,
         private val preferences: AppPreferences,
         private val dispatchers: DispatchersProvider,
         @ApplicationContext private val appContext: Context,
@@ -681,6 +682,22 @@ class GlobalSearchViewModel
         fun showMessage(msg: String) {
             _snackbar.value = msg
         }
+
+        fun isDownloaded(item: FileCacheEntity): Boolean = quickFileActions.isDownloaded(item)
+        fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
+        fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item); retry() } }
+        fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.togglePinOffline(item); retry() } }
+        fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) } }
+        fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } } }
+        fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.trashItem(item); retry() } }
+        fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note); retry() } }
+        fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked); retry() } }
+        fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName); retry() } }
+        fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) { viewModelScope.launch { _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId); retry() } }
+        fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
+        fun startDecryptItem(item: FileCacheEntity) = startDecryptFlow(item)
+        suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
+            runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
 
         fun retry() {
             search(_query.value, immediate = true)

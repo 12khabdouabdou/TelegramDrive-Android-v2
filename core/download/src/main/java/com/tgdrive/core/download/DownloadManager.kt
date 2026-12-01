@@ -728,17 +728,22 @@ class DownloadManager @Inject constructor(
             } else if (active.isNotEmpty()) {
                 dismissNotifJob?.cancel()
                 dismissNotifJob = null
-                val current = active.firstOrNull { it.status == DownloadStatus.DOWNLOADING } ?: active.first()
-                val progress = ((current.progress.takeIf { it.isFinite() } ?: 0f).coerceIn(0f, 1f) * 100f).toInt().coerceIn(0, 100)
-                val notif = androidx.core.app.NotificationCompat.Builder(ctx, "download.progress")
-                    .setSmallIcon(android.R.drawable.stat_sys_download)
-                    .setContentTitle("Downloading ${current.fileName}")
-                    .setContentText(if (active.size > 1) "$progress% • ${active.size} files in queue" else "$progress%")
-                    .setProgress(100, progress, progress == 0)
-                    .setOngoing(true)
-                    .setOnlyAlertOnce(true)
-                    .build()
-                nm.notify(DOWNLOAD_NOTIF_ID, notif)
+                if (TransferKeepAliveWorker.isForegroundActive.get()) {
+                    // Consolidated: TransferKeepAliveWorker owns the ongoing transfer notification.
+                    nm.cancel(DOWNLOAD_NOTIF_ID)
+                } else {
+                    val current = active.firstOrNull { it.status == DownloadStatus.DOWNLOADING } ?: active.first()
+                    val progress = ((current.progress.takeIf { it.isFinite() } ?: 0f).coerceIn(0f, 1f) * 100f).toInt().coerceIn(0, 100)
+                    val notif = androidx.core.app.NotificationCompat.Builder(ctx, "download.progress")
+                        .setSmallIcon(android.R.drawable.stat_sys_download)
+                        .setContentTitle("Downloading ${current.fileName}")
+                        .setContentText(if (active.size > 1) "$progress% • ${active.size} files in queue" else "$progress%")
+                        .setProgress(100, progress, progress == 0)
+                        .setOngoing(true)
+                        .setOnlyAlertOnce(true)
+                        .build()
+                    nm.notify(DOWNLOAD_NOTIF_ID, notif)
+                }
             } else {
                 dismissNotifJob?.cancel()
                 dismissNotifJob = null

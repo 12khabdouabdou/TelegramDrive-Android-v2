@@ -2,9 +2,14 @@ package com.tgdrive.feature.browser
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,21 +21,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -40,6 +49,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +69,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,17 +85,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.tgdrive.core.common.FileBucket
+import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.ai.SimilarPhotoGroup
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgTypography
-import kotlinx.coroutines.delay
+import com.tgdrive.feature.player.InlineVideoPlayerView
 import java.io.File
+import kotlin.math.roundToInt
 
 @Composable
 internal fun AlbumsGridView(
@@ -481,6 +496,7 @@ internal fun CreateAlbumDialog(
 @Composable
 internal fun MemoryStoryViewer(
     memory: MemoryHighlight,
+    resolveFullMediaPath: suspend (FileCacheEntity) -> String? = { it.thumbnailPath },
     onOpenMedia: (FileCacheEntity) -> Unit,
     onSaveAsAlbum: () -> Unit,
     onDismiss: () -> Unit,
@@ -491,11 +507,26 @@ internal fun MemoryStoryViewer(
         return
     }
     var currentIndex by remember(memory) { mutableIntStateOf(0) }
-    var paused by remember { mutableStateOf(false) }
+    var manualPaused by remember { mutableStateOf(false) }
+    var holdingPause by remember { mutableStateOf(false) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val paused = manualPaused || holdingPause
+    val progressAnim = remember(memory, currentIndex) { Animatable(0f) }
+
+    val currentItem = storyItems[currentIndex.coerceIn(0, storyItems.lastIndex)]
+    var fullLocalPath by remember(currentItem.chatId, currentItem.messageId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentItem.chatId, currentItem.messageId) {
+        fullLocalPath = resolveFullMediaPath(currentItem)
+    }
 
     LaunchedEffect(currentIndex, paused, storyItems.size) {
         if (paused) return@LaunchedEffect
-        delay(4_000L)
+        val remainingMs = ((1f - progressAnim.value) * 4_000f).roundToInt().coerceAtLeast(100)
+        progressAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
+        )
         if (currentIndex + 1 < storyItems.size) {
             currentIndex++
         } else {
@@ -503,9 +534,12 @@ internal fun MemoryStoryViewer(
         }
     }
 
-    val currentItem = storyItems[currentIndex.coerceIn(0, storyItems.lastIndex)]
-    val thumbFile = remember(currentItem.thumbnailPath) {
-        currentItem.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+    val isVideo = remember(currentItem) {
+        classifyFile(currentItem.mimeType, currentItem.fileName) == FileBucket.VIDEOS
+    }
+    val displayImageFile = remember(fullLocalPath, currentItem.thumbnailPath) {
+        val candidate = fullLocalPath ?: currentItem.thumbnailPath
+        candidate?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
     }
 
     Dialog(
@@ -515,9 +549,25 @@ internal fun MemoryStoryViewer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = (1f - (dragOffsetY / 450f)).coerceIn(0.35f, 1f)))
+                .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
+                .pointerInput(storyItems.size) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetY > 180f) onDismiss() else dragOffsetY = 0f
+                        },
+                        onDragCancel = { dragOffsetY = 0f },
+                    ) { _, dragAmount ->
+                        dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                    }
+                }
                 .pointerInput(storyItems.size) {
                     detectTapGestures(
+                        onPress = {
+                            holdingPause = true
+                            tryAwaitRelease()
+                            holdingPause = false
+                        },
                         onTap = { offset ->
                             val isLeft = offset.x < size.width * 0.35f
                             if (isLeft) {
@@ -533,22 +583,33 @@ internal fun MemoryStoryViewer(
                     )
                 },
         ) {
-            if (thumbFile != null) {
-                AsyncImage(
-                    model = thumbFile,
-                    contentDescription = currentItem.fileName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    Icons.Filled.Image,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier
-                        .size(72.dp)
-                        .align(Alignment.Center),
-                )
+            when {
+                isVideo && fullLocalPath != null -> {
+                    InlineVideoPlayerView(
+                        localPath = fullLocalPath!!,
+                        playWhenReady = !paused,
+                        muted = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                displayImageFile != null -> {
+                    AsyncImage(
+                        model = displayImageFile,
+                        contentDescription = currentItem.fileName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                else -> {
+                    Icon(
+                        Icons.Filled.Image,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .align(Alignment.Center),
+                    )
+                }
             }
 
             Column(
@@ -568,24 +629,25 @@ internal fun MemoryStoryViewer(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     storyItems.indices.forEach { idx ->
-                        val p = when {
+                        val frac = when {
                             idx < currentIndex -> 1f
-                            idx == currentIndex -> 1f
-                            else -> 0.25f
+                            idx == currentIndex -> progressAnim.value.coerceIn(0f, 1f)
+                            else -> 0f
                         }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    if (idx <= currentIndex) {
-                                        Color.White
-                                    } else {
-                                        Color.White.copy(alpha = 0.32f * p)
-                                    },
-                                ),
-                        )
+                                .background(Color.White.copy(alpha = 0.28f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(3.dp)
+                                    .background(Color.White),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -606,7 +668,7 @@ internal fun MemoryStoryViewer(
                             color = Color.White.copy(alpha = 0.78f),
                         )
                     }
-                    IconButton(onClick = { paused = !paused }) {
+                    IconButton(onClick = { manualPaused = !manualPaused }) {
                         Icon(
                             imageVector = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                             contentDescription = null,
@@ -666,9 +728,20 @@ internal fun MemoryStoryViewer(
 internal fun SimilarShotsDialog(
     scanning: Boolean,
     groups: List<SimilarPhotoGroup>?,
-    onTrashDuplicates: () -> Unit,
+    onTrashSelectedDuplicates: (Set<Pair<Long, Long>>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var keepKeys by remember(groups) {
+        mutableStateOf(
+            groups.orEmpty().mapNotNull { g ->
+                g.items.firstOrNull()?.let { it.chatId to it.messageId }
+            }.toSet(),
+        )
+    }
+    val trashCount = remember(groups, keepKeys) {
+        groups.orEmpty().sumOf { g -> g.items.count { (it.chatId to it.messageId) !in keepKeys } }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -693,16 +766,15 @@ internal fun SimilarShotsDialog(
                     )
                 }
                 else -> {
-                    val dupCount = groups.sumOf { (it.items.size - 1).coerceAtLeast(0) }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            stringResource(R.string.photos_similar_summary, groups.size, dupCount),
+                            stringResource(R.string.photos_similar_keep_hint),
                             style = TgTypography.Display.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         LazyColumn(
-                            modifier = Modifier.height(240.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.height(280.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(groups, key = { it.id }) { g ->
                                 Column(
@@ -711,21 +783,65 @@ internal fun SimilarShotsDialog(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                         .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "${g.items.first().fileName} (+${g.items.size - 1})",
+                                        text = "${g.items.first().fileName} (${g.items.size})",
                                         style = TgTypography.Display.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = g.items.joinToString(" · ") { it.fileName },
-                                        style = TgTypography.Mono,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(g.items, key = { "${it.chatId}_${it.messageId}" }) { shot ->
+                                            val shotKey = shot.chatId to shot.messageId
+                                            val isKept = shotKey in keepKeys
+                                            val tf = remember(shot.thumbnailPath) {
+                                                shot.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(72.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .border(
+                                                        width = if (isKept) 2.dp else 1.dp,
+                                                        color = if (isKept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                    )
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                    .clickable {
+                                                        keepKeys = if (isKept) {
+                                                            // Ensure at least 1 shot stays kept in the group if toggled off? Allow free choice or keep at least one.
+                                                            val othersKept = g.items.any { (it.chatId to it.messageId) != shotKey && (it.chatId to it.messageId) in keepKeys }
+                                                            if (othersKept) keepKeys - shotKey else keepKeys
+                                                        } else {
+                                                            keepKeys + shotKey
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (tf != null) {
+                                                    AsyncImage(
+                                                        model = tf,
+                                                        contentDescription = shot.fileName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(24.dp))
+                                                }
+                                                Icon(
+                                                    imageVector = if (isKept) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                                    contentDescription = stringResource(R.string.photos_similar_keep_label),
+                                                    tint = if (isKept) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(4.dp)
+                                                        .size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -734,14 +850,14 @@ internal fun SimilarShotsDialog(
             }
         },
         confirmButton = {
-            if (!scanning && !groups.isNullOrEmpty()) {
+            if (!scanning && !groups.isNullOrEmpty() && trashCount > 0) {
                 Button(
-                    onClick = onTrashDuplicates,
+                    onClick = { onTrashSelectedDuplicates(keepKeys) },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
                     Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.photos_similar_trash_dups))
+                    Text(stringResource(R.string.photos_similar_trash_selected, trashCount))
                 }
             }
         },

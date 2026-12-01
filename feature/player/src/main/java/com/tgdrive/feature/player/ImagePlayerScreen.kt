@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PlayArrow
@@ -527,22 +529,15 @@ fun ImagePlayerScreen(
                     ViewerActionItem(
                         icon = Icons.Filled.Share,
                         label = stringResource(R.string.player_action_share),
-                        enabled = activePath != null,
+                        enabled = activePath != null || entity.remoteId.isNotBlank(),
                         onClick = {
-                            val local = activePath ?: return@ViewerActionItem
-                            runCatching {
-                                val file = File(local)
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    file,
+                            scope.launch {
+                                val local = activePath ?: vm.ensureAndAwaitLocalPath(entity) ?: return@launch
+                                com.tgdrive.core.download.ShareCopyHelper.shareFiles(
+                                    uiContext = context,
+                                    files = listOf(File(local) to entity.mimeType),
+                                    chooserTitle = shareChooserTitle,
                                 )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = entity.mimeType ?: "image/*"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, shareChooserTitle))
                             }
                         },
                     )
@@ -590,6 +585,37 @@ fun ImagePlayerScreen(
                         icon = Icons.Filled.Info,
                         label = stringResource(R.string.player_action_info),
                         onClick = { showExifSheet = true },
+                    )
+                    val vaultHiddenToast = stringResource(
+                        if (entity.isLocked) R.string.player_vault_unhidden_toast else R.string.player_vault_hidden_toast,
+                    )
+                    ViewerActionItem(
+                        icon = if (entity.isLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                        label = stringResource(
+                            if (entity.isLocked) R.string.player_action_unhide else R.string.player_action_vault,
+                        ),
+                        tint = if (entity.isLocked) MaterialTheme.colorScheme.tertiary else Color.White,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch {
+                                val nextLocked = vm.toggleVaultLock(entity)
+                                Toast.makeText(context, vaultHiddenToast, Toast.LENGTH_SHORT).show()
+                                if (nextLocked) {
+                                    val remaining = siblings.filterNot {
+                                        it.chatId == entity.chatId && it.messageId == entity.messageId
+                                    }
+                                    if (remaining.isEmpty()) onBack() else siblings = remaining
+                                } else {
+                                    siblings = siblings.map { ref ->
+                                        if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
+                                            ref.copy(entity = ref.entity.copy(isLocked = false))
+                                        } else {
+                                            ref
+                                        }
+                                    }
+                                }
+                            }
+                        },
                     )
                     ViewerActionItem(
                         icon = Icons.Filled.DeleteOutline,

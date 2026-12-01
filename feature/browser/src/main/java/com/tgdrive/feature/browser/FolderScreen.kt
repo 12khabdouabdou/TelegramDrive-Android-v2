@@ -180,6 +180,7 @@ fun FolderScreen(
     chatId: Long,
     title: String = "",
     initialFilter: FileFilter? = null,
+    initialVirtualPath: String = "",
     onOpenVideo: (Long, Long) -> Unit,
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
@@ -195,6 +196,11 @@ fun FolderScreen(
     LaunchedEffect(chatId) { vm.bind(chatId) }
     LaunchedEffect(chatId, initialFilter) {
         if (initialFilter != null) vm.setFileFilter(initialFilter)
+    }
+    LaunchedEffect(chatId, initialVirtualPath) {
+        if (initialVirtualPath.isNotBlank()) {
+            vm.openVirtualFolder(initialVirtualPath)
+        }
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
@@ -611,6 +617,8 @@ fun FolderScreen(
                     hasSelectedEncrypted = hasSelectedEncrypted,
                     onDownload = { vm.downloadAllSelected() },
                     onDecrypt = { showBatchDecryptDialog = true },
+                    onStar = { vm.starSelected() },
+                    onPinOffline = { vm.pinSelectedOffline() },
                     onExportZip = { vm.exportSelectedAsLocalZip() },
                     onMove = {
                         moveFromDetails = false
@@ -1130,6 +1138,7 @@ fun FolderScreen(
                 moveFromDetails = true
                 showSubfolderMovePicker = true
             },
+            onSendCopy = if (isEncryptedTgenc) null else ({ vm.sendCopy(item, context) }),
             onDismiss = { detailsItem = null },
         )
     }
