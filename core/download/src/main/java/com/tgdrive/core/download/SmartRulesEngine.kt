@@ -99,7 +99,7 @@ class SmartRulesEngine @Inject constructor(
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             if (tokens.isEmpty()) return false
-            val name = file.effectiveFileName.lowercase(Locale.US)
+            val name = file.fileName.removeSuffix(".tgenc").lowercase(Locale.US)
             val ext = name.substringAfterLast('.', "")
             val mime = file.mimeType.orEmpty().lowercase(Locale.US)
             val tags = listOf(file.aiTags, file.ocrText, file.userNote)

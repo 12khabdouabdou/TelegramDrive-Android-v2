@@ -1618,7 +1618,15 @@ class UploadManager @Inject constructor(
                     isEncrypted = isEncrypted,
                     parts = chunkParts,
                 ).toJson()
-                runCatching { fileCacheDao.updateChunkManifest(chatId, chunkParts.first().messageId, manifestJson) }
+                val cryptoVer = if (isEncrypted) 2 else 0
+                runCatching {
+                    fileCacheDao.updateChunkManifest(
+                        chatId = chatId,
+                        messageId = chunkParts.first().messageId,
+                        manifestJson = manifestJson,
+                        cryptoVersion = cryptoVer,
+                    )
+                }
             }
             uploadTracker.completeUpload(id, detail = "Split into ${uploadedParts.size} volumes")
             true

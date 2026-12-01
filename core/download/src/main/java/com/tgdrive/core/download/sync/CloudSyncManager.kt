@@ -641,7 +641,7 @@ class CloudSyncManager private constructor(
                 CloudSyncCodec.CloudEncryptedThumbRecord(
                     chatId = chatId,
                     messageId = msgId,
-                    remoteId = "",
+                    thumbRemoteId = "",
                     updatedAtMs = now,
                 )
         }

@@ -104,7 +104,7 @@ fun VaultGalleryScreen(
                 title = {
                     val cur = safeItems.getOrNull(pagerState.currentPage)
                     Text(
-                        text = BackupCrypto.stripEncryptedExtension(cur?.effectiveFileName ?: cur?.fileName.orEmpty()),
+                        text = BackupCrypto.stripEncryptedExtension(cur?.fileName.orEmpty()),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
