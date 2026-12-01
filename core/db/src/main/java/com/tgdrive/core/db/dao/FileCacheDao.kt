@@ -133,7 +133,7 @@ interface FileCacheDao {
     @Query("SELECT * FROM file_cache WHERE is_starred = 1 AND is_locked = 0 ORDER BY date DESC LIMIT 100")
     suspend fun getStarred(): List<FileCacheEntity>
 
-    @Query("SELECT * FROM file_cache WHERE last_accessed > 0 AND is_locked = 0 ORDER BY last_accessed DESC LIMIT 50")
+    @Query("SELECT * FROM file_cache WHERE last_accessed > 0 AND is_locked = 0 ORDER BY last_accessed DESC LIMIT 100")
     suspend fun getRecent(): List<FileCacheEntity>
 
     @Query("UPDATE file_cache SET is_starred = :starred WHERE message_id = :messageId AND chat_id = :chatId")
@@ -586,4 +586,34 @@ interface FileCacheDao {
         "SELECT COUNT(*) FROM file_cache WHERE is_encrypted_vault = 1 OR is_locked = 1 OR lower(file_name) LIKE '%.tgenc'",
     )
     fun observeEncryptedVaultCount(): Flow<Int>
+
+    @Query(
+        "UPDATE file_cache SET duration_ms = :durationMs, media_width = :width, media_height = :height WHERE chat_id = :chatId AND message_id = :messageId",
+    )
+    suspend fun updateMediaDimensions(chatId: Long, messageId: Long, durationMs: Long, width: Int, height: Int)
+
+    @Query("UPDATE file_cache SET quality_score = :qualityScore WHERE chat_id = :chatId AND message_id = :messageId")
+    suspend fun updateQualityScore(chatId: Long, messageId: Long, qualityScore: Float)
+
+    @Query(
+        "UPDATE file_cache SET chunk_manifest_json = :manifestJson, crypto_version = :cryptoVersion WHERE chat_id = :chatId AND message_id = :messageId",
+    )
+    suspend fun updateChunkManifest(chatId: Long, messageId: Long, manifestJson: String?, cryptoVersion: Int)
+
+    @Query(
+        """
+        SELECT fc.* FROM file_cache fc
+        WHERE fc.content_sha256 = :sha256
+          AND fc.chat_id != :currentChatId
+          AND fc.is_encrypted_vault = 0
+          AND fc.is_locked = 0
+          AND fc.remote_id != ''
+          AND NOT EXISTS (
+              SELECT 1 FROM trash_entries t
+              WHERE t.chat_id = fc.chat_id AND t.message_id = fc.message_id
+          )
+        LIMIT 1
+        """,
+    )
+    suspend fun findPublicDuplicateByShaInOtherChats(currentChatId: Long, sha256: String): FileCacheEntity?
 }

@@ -5,8 +5,19 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.datastore.BackupQuality
 import com.tgdrive.core.security.BackupCrypto
@@ -18,6 +29,8 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,6 +44,12 @@ class StagingManager @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val backupCrypto: BackupCrypto,
 ) {
+
+    data class MediaDimensions(
+        val durationMs: Long = 0L,
+        val width: Int = 0,
+        val height: Int = 0,
+    )
 
     sealed class StageOutcome {
         data class Ready(
@@ -223,6 +242,25 @@ class StagingManager @Inject constructor(
             } else {
                 compressed?.delete()
             }
+        } else if (quality == BackupQuality.STORAGE_SAVER && shouldTryVideoStorageSaver(cleanName, mimeType, currentFile.length())) {
+            val transcoded = runCatching { transcodeVideoIfStorageSaver(currentFile, effectiveMime, cleanName) }.getOrNull()
+            if (transcoded != null && transcoded.length() in 1L until currentFile.length()) {
+                currentFile.delete()
+                effectiveName = "${cleanName.substringBeforeLast('.')}.mp4"
+                val finalVideo = File(taskDir, effectiveName)
+                if (finalVideo.exists()) finalVideo.delete()
+                if (transcoded.renameTo(finalVideo)) {
+                    currentFile = finalVideo
+                } else {
+                    transcoded.copyTo(finalVideo, overwrite = true)
+                    transcoded.delete()
+                    currentFile = finalVideo
+                }
+                effectiveMime = "video/mp4"
+                wasCompressed = true
+            } else {
+                transcoded?.delete()
+            }
         }
 
         if (encrypt) {
@@ -306,6 +344,116 @@ class StagingManager @Inject constructor(
                 }
             }
         }.getOrNull()
+    }
+
+    /** Extract `(durationMs, width, height)` for video/image items when available. */
+    fun extractMediaMetadata(
+        uriStr: String,
+        mimeType: String,
+    ): MediaDimensions? {
+        val lowerMime = mimeType.lowercase(Locale.US)
+        val isVideo = lowerMime.startsWith("video/")
+        val isImage = lowerMime.startsWith("image/")
+        if (!isVideo && !isImage) return null
+        return runCatching {
+            val uri = Uri.parse(uriStr)
+            if (isVideo) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    if (uri.scheme == "file" || uri.scheme.isNullOrBlank()) {
+                        retriever.setDataSource(uri.path ?: uriStr)
+                    } else {
+                        retriever.setDataSource(ctx, uri)
+                    }
+                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                        ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                        ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                    val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                        ?.toIntOrNull() ?: 0
+                    val (finalW, finalH) = if (rot == 90 || rot == 270) h to w else w to h
+                    MediaDimensions(durationMs = durationMs, width = finalW, height = finalH)
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } else {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(input, null, opts)
+                    MediaDimensions(
+                        durationMs = 0L,
+                        width = opts.outWidth.coerceAtLeast(0),
+                        height = opts.outHeight.coerceAtLeast(0),
+                    )
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun shouldTryVideoStorageSaver(name: String, mime: String, sizeBytes: Long): Boolean {
+        if (sizeBytes < VIDEO_STORAGE_SAVER_MIN_BYTES) return false
+        val lowerMime = mime.lowercase(Locale.US)
+        val lowerName = name.lowercase(Locale.US)
+        return lowerMime.startsWith("video/") ||
+            lowerName.endsWith(".mp4") || lowerName.endsWith(".mov") ||
+            lowerName.endsWith(".mkv") || lowerName.endsWith(".m4v")
+    }
+
+    @OptIn(UnstableApi::class)
+    internal fun transcodeVideoIfStorageSaver(
+        source: File,
+        mimeType: String,
+        fileName: String,
+    ): File? {
+        if (!source.isFile || !shouldTryVideoStorageSaver(fileName, mimeType, source.length())) return null
+        val parent = source.parentFile ?: stagingDir
+        val outFile = File(parent, "saver_vid_${source.nameWithoutExtension}.mp4")
+        val latch = CountDownLatch(1)
+        var succeeded = false
+        var activeTransformer: Transformer? = null
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.post {
+            runCatching {
+                val transformer = Transformer.Builder(ctx)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(
+                        object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                succeeded = true
+                                latch.countDown()
+                            }
+
+                            override fun onError(
+                                composition: Composition,
+                                exportResult: ExportResult,
+                                exportException: ExportException,
+                            ) {
+                                Log.w("StagingManager: Media3 Transformer error", exportException)
+                                succeeded = false
+                                latch.countDown()
+                            }
+                        },
+                    )
+                    .build()
+                activeTransformer = transformer
+                transformer.start(MediaItem.fromUri(Uri.fromFile(source)), outFile.absolutePath)
+            }.onFailure { t ->
+                Log.w("StagingManager: Media3 Transformer start failed", t)
+                latch.countDown()
+            }
+        }
+        val finished = latch.await(180L, TimeUnit.SECONDS)
+        if (!finished || !succeeded || !outFile.isFile || outFile.length() <= 0L) {
+            if (!finished) {
+                mainHandler.post { runCatching { activeTransformer?.cancel() } }
+            }
+            outFile.delete()
+            return null
+        }
+        return outFile
     }
 
     /** Delete a staging file (and its per-file staging parent directory if inside [stagingDir]). */
@@ -434,6 +582,7 @@ class StagingManager @Inject constructor(
         const val STAGE_COPY_BUFFER_BYTES = 256 * 1024
         const val FREE_SPACE_SAFETY_BUFFER_BYTES = 50L * 1024 * 1024
         const val STORAGE_SAVER_MIN_BYTES = 350_000L
+        const val VIDEO_STORAGE_SAVER_MIN_BYTES = 15L * 1024L * 1024L
         const val STORAGE_SAVER_MAX_DIM = 3840
         const val STORAGE_SAVER_JPEG_QUALITY = 85
         val HEX = "0123456789abcdef".toCharArray()

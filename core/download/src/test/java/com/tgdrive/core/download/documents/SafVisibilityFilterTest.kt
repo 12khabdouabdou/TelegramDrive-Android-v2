@@ -48,4 +48,26 @@ class SafVisibilityFilterTest {
         assertThat(filter.isHiddenFolder(200L, emptySet(), setOf(200L))).isTrue()
         assertThat(filter.isHiddenFile(sampleFile(chatId = 200L), emptySet(), emptySet(), setOf(200L))).isTrue()
     }
+
+    @Test
+    fun `SafDocId encodes and parses chat, virtualDir, file, and draft IDs cleanly`() {
+        val ids = TelegramDocumentsProvider.SafDocId
+
+        val chatIdDoc = ids.chat(-100987654321L)
+        assertThat(ids.parseChatId(chatIdDoc)).isEqualTo(-100987654321L)
+        assertThat(ids.parseFileKey(chatIdDoc)).isNull()
+
+        val vdirDoc = ids.virtualDir(-100123L, "Work/2026/Receipts & Taxes")
+        assertThat(ids.parseVirtualDir(vdirDoc)).isEqualTo(-100123L to "Work/2026/Receipts & Taxes")
+        assertThat(ids.parseChatId(vdirDoc)).isNull()
+
+        val fileDoc = ids.file(-100123L, 424242L)
+        assertThat(ids.parseFileKey(fileDoc)).isEqualTo(-100123L to 424242L)
+
+        val draftDoc = ids.draft(-100123L, "Work/2026", "scan_01.pdf")
+        assertThat(ids.parseDraft(draftDoc)).isEqualTo(Triple(-100123L, "Work/2026", "scan_01.pdf"))
+
+        assertThat(ids.parseVirtualDir("vdir_bad_nothex!")).isNull()
+        assertThat(ids.parseDraft("draft_only_two")).isNull()
+    }
 }

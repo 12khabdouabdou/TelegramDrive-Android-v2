@@ -7,18 +7,21 @@ import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.AlbumDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
+import com.tgdrive.core.db.dao.SyncOutboxDao
 import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.dao.ZipEntryDao
 import com.tgdrive.core.db.entity.AlbumEntity
 import com.tgdrive.core.db.entity.AlbumItemEntity
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.SyncOutboxEntity
 import com.tgdrive.core.db.entity.SyncedFileEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.DownloadUpdate
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.telegram.TelegramConnectionState
 import com.tgdrive.core.telegram.TelegramMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -47,8 +50,8 @@ import javax.inject.Singleton
  * `"TelegramDrive System"` channel on Telegram using compact gzipped JSON snapshots.
  */
 @Singleton
-class CloudSyncManager @Inject constructor(
-    @ApplicationContext private val ctx: Context,
+class CloudSyncManager internal constructor(
+    private val ctx: Context,
     private val telegramClient: TelegramClient,
     private val fileCacheDao: FileCacheDao,
     private val folderDao: FolderDao,
@@ -59,7 +62,64 @@ class CloudSyncManager @Inject constructor(
     private val preferences: AppPreferences,
     private val backupCrypto: BackupCrypto,
     private val dispatchers: DispatchersProvider,
+    private val syncOutboxDao: SyncOutboxDao?,
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext ctx: Context,
+        telegramClient: TelegramClient,
+        fileCacheDao: FileCacheDao,
+        folderDao: FolderDao,
+        zipEntryDao: ZipEntryDao,
+        trashEntryDao: TrashEntryDao,
+        syncedFileDao: SyncedFileDao,
+        albumDao: AlbumDao,
+        preferences: AppPreferences,
+        backupCrypto: BackupCrypto,
+        dispatchers: DispatchersProvider,
+        syncOutboxDao: SyncOutboxDao,
+    ) : this(
+        ctx = ctx,
+        telegramClient = telegramClient,
+        fileCacheDao = fileCacheDao,
+        folderDao = folderDao,
+        zipEntryDao = zipEntryDao,
+        trashEntryDao = trashEntryDao,
+        syncedFileDao = syncedFileDao,
+        albumDao = albumDao,
+        preferences = preferences,
+        backupCrypto = backupCrypto,
+        dispatchers = dispatchers,
+        syncOutboxDao = syncOutboxDao as SyncOutboxDao?,
+    )
+
+    constructor(
+        ctx: Context,
+        telegramClient: TelegramClient,
+        fileCacheDao: FileCacheDao,
+        folderDao: FolderDao,
+        zipEntryDao: ZipEntryDao,
+        trashEntryDao: TrashEntryDao,
+        syncedFileDao: SyncedFileDao,
+        albumDao: AlbumDao,
+        preferences: AppPreferences,
+        backupCrypto: BackupCrypto,
+        dispatchers: DispatchersProvider,
+    ) : this(
+        ctx = ctx,
+        telegramClient = telegramClient,
+        fileCacheDao = fileCacheDao,
+        folderDao = folderDao,
+        zipEntryDao = zipEntryDao,
+        trashEntryDao = trashEntryDao,
+        syncedFileDao = syncedFileDao,
+        albumDao = albumDao,
+        preferences = preferences,
+        backupCrypto = backupCrypto,
+        dispatchers = dispatchers,
+        syncOutboxDao = null,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val mutex = Mutex()
 
@@ -74,10 +134,16 @@ class CloudSyncManager @Inject constructor(
     @Volatile private var pushVaultJob: Job? = null
     @Volatile private var lastSessionSyncMs: Long = 0L
     @Volatile private var lastSessionVaultSynced: Boolean = false
+    @Volatile private var cachedSystemChatId: Long = 0L
+    @Volatile private var lastUploadedSnapshotMsgId: Long = 0L
 
     private val localStarTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudStarRecord>()
     private val localRenameTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudRenameRecord>()
     private val localColorTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderColorRecord>()
+    private val localPinnedFolderTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
+    private val localLockedFolderTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
+    private val localCustomVirtualFolders =
+        ConcurrentHashMap<Pair<Long, String>, CloudSyncCodec.CloudCustomFolderRecord>()
     private val localTrashTombstones = ConcurrentHashMap<Pair<Long, Long>, Long>()
     private val localPlaybackTimestamps =
         ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudPlaybackPositionRecord>()
@@ -110,6 +176,157 @@ class CloudSyncManager @Inject constructor(
 
     init {
         loadVirtualPathOverlayFromDisk()
+        startRealtimeListeners()
+    }
+
+    private fun startRealtimeListeners() {
+        scope.launch {
+            runCatching {
+                telegramClient.newMessages.collect { msg ->
+                    val sysId = cachedSystemChatId
+                    if (sysId != 0L && msg.chatId == sysId && msg.id != lastUploadedSnapshotMsgId) {
+                        val isSnap = msg.fileName == CloudSyncCodec.META_SNAPSHOT_FILE ||
+                            msg.fileName == CloudSyncCodec.SEARCH_INDEX_FILE ||
+                            msg.fileName == CloudSyncCodec.VAULT_INDEX_FILE
+                        if (isSnap) {
+                            syncFromCloud()
+                        }
+                    }
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                telegramClient.deletedMessages.collect { ev ->
+                    if (ev.chatId != 0L && ev.messageIds.isNotEmpty()) {
+                        runCatching { fileCacheDao.deleteByIds(ev.chatId, ev.messageIds) }
+                        _cloudMetaVersion.value += 1
+                    }
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                telegramClient.chatTitleUpdates.collect { upd ->
+                    val existing = runCatching { folderDao.getByChannelId(upd.chatId) }.getOrNull()
+                    if (existing != null && existing.title != upd.title) {
+                        runCatching { folderDao.update(existing.copy(title = upd.title)) }
+                        _cloudMetaVersion.value += 1
+                    }
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                var prevReady = false
+                telegramClient.connectionState.collect { st ->
+                    val nowReady = st == TelegramConnectionState.READY
+                    if (nowReady && !prevReady && syncOutboxDao != null) {
+                        flushOutbox()
+                    }
+                    prevReady = nowReady
+                }
+            }
+        }
+    }
+
+    fun noteFolderPinnedOfflineChanged(channelId: Long, enabled: Boolean) {
+        val now = System.currentTimeMillis()
+        localPinnedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
+        schedulePushMetadata()
+    }
+
+    fun noteFolderLockedChanged(channelId: Long, enabled: Boolean) {
+        val now = System.currentTimeMillis()
+        localLockedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
+        schedulePushMetadata()
+    }
+
+    fun noteCustomVirtualFolderChanged(chatId: Long, virtualPath: String, deleted: Boolean = false) {
+        val clean = virtualPath.trim('/')
+        if (clean.isEmpty()) return
+        val now = System.currentTimeMillis()
+        localCustomVirtualFolders[chatId to clean] = CloudSyncCodec.CloudCustomFolderRecord(
+            chatId = chatId,
+            virtualPath = clean,
+            updatedAtMs = now,
+            deleted = deleted,
+        )
+        _cloudMetaVersion.value += 1
+        schedulePushMetadata()
+    }
+
+    fun getCustomVirtualFolders(chatId: Long): List<String> =
+        localCustomVirtualFolders.values
+            .filter { it.chatId == chatId && !it.deleted && it.virtualPath.isNotBlank() }
+            .map { it.virtualPath }
+            .sorted()
+
+    suspend fun isFolderPinnedOffline(channelId: Long): Boolean = withContext(dispatchers.io) {
+        folderDao.getByChannelId(channelId)?.isPinnedOffline == true
+    }
+
+    suspend fun toggleFolderPinnedOffline(channelId: Long): Boolean = withContext(dispatchers.io) {
+        val current = folderDao.getByChannelId(channelId)?.isPinnedOffline ?: false
+        val next = !current
+        runCatching { folderDao.setPinnedOffline(channelId, next) }
+        noteFolderPinnedOfflineChanged(channelId, next)
+        next
+    }
+
+    suspend fun getVirtualPathsInChat(chatId: Long): List<String> = withContext(dispatchers.io) {
+        val fromFiles = runCatching { fileCacheDao.forChat(chatId) }.getOrDefault(emptyList())
+            .mapNotNull { it.virtualPath.trim('/').takeIf(String::isNotBlank) }
+        (fromFiles + getCustomVirtualFolders(chatId)).distinct().sorted()
+    }
+
+    private suspend fun recordOutboxFailure(id: String, kind: String, error: String?) {
+        val dao = syncOutboxDao ?: return
+        runCatching {
+            val existing = dao.getAll().firstOrNull { it.id == id }
+            if (existing == null) {
+                dao.upsert(
+                    SyncOutboxEntity(
+                        id = id,
+                        kind = kind,
+                        payloadJson = "{}",
+                        attempts = 1,
+                        lastAttemptMs = System.currentTimeMillis(),
+                        lastError = error,
+                    ),
+                )
+            } else {
+                dao.recordAttempt(id, System.currentTimeMillis(), error)
+            }
+            CloudSyncFlushWorker.enqueue(ctx)
+        }
+    }
+
+    private suspend fun clearOutboxItem(id: String) {
+        val dao = syncOutboxDao ?: return
+        runCatching { dao.deleteById(id) }
+    }
+
+    suspend fun flushOutbox(): Boolean = withContext(dispatchers.io) {
+        val dao = syncOutboxDao ?: return@withContext true
+        val pending = runCatching { dao.getAll() }.getOrDefault(emptyList())
+        if (pending.isEmpty()) return@withContext true
+        var allOk = true
+        for (item in pending) {
+            val ok = when (item.kind) {
+                OUTBOX_KIND_META -> pushMetadataOnly()
+                OUTBOX_KIND_SEARCH -> pushSearchIndexOnly()
+                OUTBOX_KIND_VAULT -> pushVaultIndexOnly()
+                else -> true
+            }
+            if (ok) {
+                clearOutboxItem(item.id)
+            } else {
+                allOk = false
+                runCatching { dao.recordAttempt(item.id, System.currentTimeMillis(), "Sync retry pending") }
+            }
+        }
+        allOk
     }
 
     fun noteStarChanged(chatId: Long, messageId: Long, isStarred: Boolean) {
@@ -454,6 +671,7 @@ class CloudSyncManager @Inject constructor(
             _syncing.value = true
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return@withLock false
+                cachedSystemChatId = systemChatId
                 val prefs = preferences.data.first()
                 var newMetaId = prefs.lastSyncedMetaMessageId
                 var newSearchId = prefs.lastSyncedSearchMessageId
@@ -549,6 +767,7 @@ class CloudSyncManager @Inject constructor(
             _syncing.value = true
             try {
                 val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return@withLock false
+                cachedSystemChatId = systemChatId
 
                 val metaPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
@@ -640,17 +859,23 @@ class CloudSyncManager @Inject constructor(
         }
     }
 
-    private suspend fun pushMetadataOnly() {
-        mutex.withLock {
+    private suspend fun pushMetadataOnly(): Boolean {
+        return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
+                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                if (systemChatId == null) {
+                    recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, "No system channel")
+                    return@withLock false
+                }
+                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
                 if (pull is SnapshotPull.Error) {
                     Log.w("CloudSyncManager: aborting pushMetadataOnly due to pull failure", pull.cause)
-                    return
+                    recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, pull.cause?.message)
+                    return@withLock false
                 }
                 val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeMeta(
@@ -664,29 +889,46 @@ class CloudSyncManager @Inject constructor(
                     fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
                     bytes = CloudSyncCodec.encodeMetaGzip(buildLocalMetaSnapshot()),
                 )
+                if (uploadedMetaId != null) {
+                    lastUploadedSnapshotMsgId = uploadedMetaId
+                    lastSessionSyncMs = System.currentTimeMillis()
+                    clearOutboxItem(OUTBOX_ID_META)
+                }
                 preferences.update { cur ->
                     cur.copy(
                         lastCloudSyncMs = System.currentTimeMillis(),
                         lastSyncedMetaMessageId = uploadedMetaId ?: cur.lastSyncedMetaMessageId,
                     )
                 }
+                uploadedMetaId != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, t.message)
+                false
             } finally {
                 _syncing.value = false
             }
         }
     }
 
-    private suspend fun pushSearchIndexOnly() {
-        mutex.withLock {
+    private suspend fun pushSearchIndexOnly(): Boolean {
+        return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
+                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                if (systemChatId == null) {
+                    recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, "No system channel")
+                    return@withLock false
+                }
+                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
                 if (pull is SnapshotPull.Error) {
                     Log.w("CloudSyncManager: aborting pushSearchIndexOnly due to pull failure", pull.cause)
-                    return
+                    recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, pull.cause?.message)
+                    return@withLock false
                 }
                 val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeSearchIndex(
@@ -699,30 +941,46 @@ class CloudSyncManager @Inject constructor(
                     fileName = CloudSyncCodec.SEARCH_INDEX_FILE,
                     bytes = CloudSyncCodec.encodeSearchIndexGzip(merged),
                 )
+                if (uploadedSearchId != null) {
+                    lastUploadedSnapshotMsgId = uploadedSearchId
+                    clearOutboxItem(OUTBOX_ID_SEARCH)
+                }
                 preferences.update { cur ->
                     cur.copy(
                         lastCloudSyncMs = System.currentTimeMillis(),
                         lastSyncedSearchMessageId = uploadedSearchId ?: cur.lastSyncedSearchMessageId,
                     )
                 }
+                uploadedSearchId != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, t.message)
+                false
             } finally {
                 _syncing.value = false
             }
         }
     }
 
-    private suspend fun pushVaultIndexOnly() {
-        if (!backupCrypto.hasVaultPassphrase()) return
-        mutex.withLock {
+    private suspend fun pushVaultIndexOnly(): Boolean {
+        if (!backupCrypto.hasVaultPassphrase()) return true
+        return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return
+                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                if (systemChatId == null) {
+                    recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, "No system channel")
+                    return@withLock false
+                }
+                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
                     backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                 }
                 if (pull is SnapshotPull.Error) {
                     Log.w("CloudSyncManager: aborting pushVaultIndexOnly due to pull failure", pull.cause)
-                    return
+                    recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, pull.cause?.message)
+                    return@withLock false
                 }
                 val remote = (pull as? SnapshotPull.Loaded)?.value
                 val merged = CloudSyncCodec.mergeVaultIndex(
@@ -731,19 +989,29 @@ class CloudSyncManager @Inject constructor(
                 )
                 applyMergedVaultIndex(merged)
                 val encBytes = backupCrypto.encryptVaultBlob(CloudSyncCodec.encodeVaultIndexGzip(merged))
-                    ?: return
+                    ?: return@withLock false
                 val uploadedVaultId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.VAULT_INDEX_FILE,
                     bytes = encBytes,
                     mimeType = "application/octet-stream",
                 )
+                if (uploadedVaultId != null) {
+                    lastUploadedSnapshotMsgId = uploadedVaultId
+                    clearOutboxItem(OUTBOX_ID_VAULT)
+                }
                 preferences.update { cur ->
                     cur.copy(
                         lastCloudSyncMs = System.currentTimeMillis(),
                         lastSyncedVaultIndexMessageId = uploadedVaultId ?: cur.lastSyncedVaultIndexMessageId,
                     )
                 }
+                uploadedVaultId != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, t.message)
+                false
             } finally {
                 _syncing.value = false
             }
@@ -902,6 +1170,20 @@ class CloudSyncManager @Inject constructor(
             if (key !in privateKeys) publicContentHashes[key] = rec
         }
 
+        val pinnedFoldersMap = LinkedHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
+        folders.forEach { folder ->
+            pinnedFoldersMap[folder.channelId] = localPinnedFolderTimestamps[folder.channelId]
+                ?: CloudSyncCodec.CloudFolderFlagRecord(folder.channelId, folder.isPinnedOffline, folder.createdAt)
+        }
+        localPinnedFolderTimestamps.forEach { (id, rec) -> pinnedFoldersMap[id] = rec }
+
+        val lockedFoldersMap = LinkedHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
+        runCatching { preferences.data.first() }.getOrNull()?.lockedFolderIdsAsLong()?.forEach { id ->
+            lockedFoldersMap[id] = localLockedFolderTimestamps[id]
+                ?: CloudSyncCodec.CloudFolderFlagRecord(id, true, 0L)
+        }
+        localLockedFolderTimestamps.forEach { (id, rec) -> lockedFoldersMap[id] = rec }
+
         return CloudSyncCodec.CloudMetaSnapshot(
             version = 1,
             updatedAtMs = System.currentTimeMillis(),
@@ -918,6 +1200,9 @@ class CloudSyncManager @Inject constructor(
             albumItems = albumItemsMap.values.toList(),
             encryptedThumbs = localEncryptedThumbTimestamps.values.toList(),
             contentHashes = publicContentHashes.values.toList(),
+            pinnedOfflineFolders = pinnedFoldersMap.values.toList(),
+            lockedFolders = lockedFoldersMap.values.toList(),
+            customVirtualFolders = localCustomVirtualFolders.values.toList(),
         )
     }
 
@@ -1155,6 +1440,31 @@ class CloudSyncManager @Inject constructor(
         }
         if (contentHashUpdates.isNotEmpty()) {
             runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
+        }
+        merged.pinnedOfflineFolders.forEach { pf ->
+            localPinnedFolderTimestamps[pf.channelId] = pf
+            val folder = foldersByChannel[pf.channelId]
+            if (folder != null && folder.isPinnedOffline != pf.enabled) {
+                runCatching { folderDao.setPinnedOffline(pf.channelId, pf.enabled) }
+            }
+        }
+        if (merged.lockedFolders.isNotEmpty()) {
+            runCatching {
+                preferences.update { cur ->
+                    var next = cur
+                    merged.lockedFolders.forEach { lf ->
+                        localLockedFolderTimestamps[lf.channelId] = lf
+                        next = next.withFolderLocked(lf.channelId, lf.enabled)
+                    }
+                    next
+                }
+            }
+        }
+        merged.customVirtualFolders.forEach { cv ->
+            val clean = cv.virtualPath.trim('/')
+            if (clean.isNotEmpty()) {
+                localCustomVirtualFolders[cv.chatId to clean] = cv.copy(virtualPath = clean)
+            }
         }
         _cloudMetaVersion.value += 1
     }
@@ -1408,7 +1718,12 @@ class CloudSyncManager @Inject constructor(
         localStarTimestamps.clear()
         localRenameTimestamps.clear()
         localColorTimestamps.clear()
+        localPinnedFolderTimestamps.clear()
+        localLockedFolderTimestamps.clear()
+        localCustomVirtualFolders.clear()
         localTrashTombstones.clear()
+        cachedSystemChatId = 0L
+        lastUploadedSnapshotMsgId = 0L
         localPlaybackTimestamps.clear()
         localVirtualPathTimestamps.clear()
         localLockTimestamps.clear()
@@ -1498,6 +1813,12 @@ class CloudSyncManager @Inject constructor(
 
     companion object {
         private const val VIRTUAL_PATH_OVERLAY_FILE = "cloud_virtual_paths_overlay.tsv"
+        private const val OUTBOX_ID_META = "outbox_meta"
+        private const val OUTBOX_ID_SEARCH = "outbox_search"
+        private const val OUTBOX_ID_VAULT = "outbox_vault"
+        private const val OUTBOX_KIND_META = "META"
+        private const val OUTBOX_KIND_SEARCH = "SEARCH"
+        private const val OUTBOX_KIND_VAULT = "VAULT"
         private const val PUSH_DEBOUNCE_MS = 8_000L
         const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
 

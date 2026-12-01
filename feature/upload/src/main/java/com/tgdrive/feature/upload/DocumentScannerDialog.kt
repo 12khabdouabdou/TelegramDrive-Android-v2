@@ -37,16 +37,25 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,9 +85,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class ScanFilterMode {
+    ORIGINAL,
+    ENHANCED,
+    BLACK_WHITE,
+    GRAYSCALE,
+}
+
 /**
  * Multi-page camera / gallery document scanner dialog that renders pages into an A4 PDF
- * inside `cacheDir/scan_tmp/` with an optional high-contrast B&W scan filter.
+ * inside `cacheDir/scan_tmp/` with per-page rotate, crop margin, scan filters, and
+ * optional invisible ML Kit OCR text embedding.
  */
 @Composable
 fun DocumentScannerDialog(
@@ -88,9 +105,12 @@ fun DocumentScannerDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var pageRotations by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
     val pages = remember(pageUriStrings) { pageUriStrings.map(Uri::parse) }
     var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
-    var enhanceContrast by rememberSaveable { mutableStateOf(true) }
+    var filterMode by rememberSaveable { mutableStateOf(ScanFilterMode.BLACK_WHITE) }
+    var cropMarginPct by rememberSaveable { mutableStateOf(0) }
+    var embedOcrLayer by rememberSaveable { mutableStateOf(true) }
     var pdfName by rememberSaveable {
         mutableStateOf("scan_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}")
     }
@@ -106,6 +126,7 @@ fun DocumentScannerDialog(
         val captured = pendingCameraUriStr
         if (saved && captured != null) {
             pageUriStrings = pageUriStrings + captured
+            pageRotations = pageRotations + 0
             errorMsg = null
         }
     }
@@ -115,6 +136,7 @@ fun DocumentScannerDialog(
     ) { picked ->
         if (picked.isNotEmpty()) {
             pageUriStrings = pageUriStrings + picked.map { it.toString() }
+            pageRotations = pageRotations + List(picked.size) { 0 }
             errorMsg = null
         }
     }
@@ -244,14 +266,35 @@ fun DocumentScannerDialog(
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
+                                    enabled = !generating,
+                                    onClick = {
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            while (size <= idx) add(0)
+                                            this[idx] = (this[idx] + 90) % 360
+                                        }
+                                    },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.RotateRight,
+                                        contentDescription = stringResource(R.string.upload_scan_rotate_page),
+                                    )
+                                }
+                                IconButton(
                                     enabled = idx > 0 && !generating,
                                     onClick = {
                                         pageUriStrings = pageUriStrings.toMutableList().apply {
                                             val moved = removeAt(idx)
                                             add(idx - 1, moved)
                                         }
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx < size) {
+                                                val moved = removeAt(idx)
+                                                add(idx - 1, moved)
+                                            }
+                                        }
                                     },
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(38.dp),
                                 ) {
                                     Icon(
                                         Icons.Filled.KeyboardArrowUp,
@@ -265,8 +308,14 @@ fun DocumentScannerDialog(
                                             val moved = removeAt(idx)
                                             add(idx + 1, moved)
                                         }
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx + 1 < size) {
+                                                val moved = removeAt(idx)
+                                                add(idx + 1, moved)
+                                            }
+                                        }
                                     },
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(38.dp),
                                 ) {
                                     Icon(
                                         Icons.Filled.KeyboardArrowDown,
@@ -277,8 +326,11 @@ fun DocumentScannerDialog(
                                     enabled = !generating,
                                     onClick = {
                                         pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx < size) removeAt(idx)
+                                        }
                                     },
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(38.dp),
                                 ) {
                                     Icon(
                                         Icons.Filled.Close,
@@ -302,28 +354,64 @@ fun DocumentScannerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ScanFilterMode.entries.forEach { mode ->
+                        val labelRes = when (mode) {
+                            ScanFilterMode.ORIGINAL -> R.string.upload_scan_filter_original
+                            ScanFilterMode.ENHANCED -> R.string.upload_scan_filter_enhanced
+                            ScanFilterMode.BLACK_WHITE -> R.string.upload_scan_filter_bw
+                            ScanFilterMode.GRAYSCALE -> R.string.upload_scan_filter_gray
+                        }
+                        FilterChip(
+                            selected = filterMode == mode,
+                            enabled = !generating,
+                            onClick = { filterMode = mode },
+                            label = { Text(stringResource(labelRes)) },
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.upload_scan_crop_margin, cropMarginPct),
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = cropMarginPct.toFloat(),
+                        onValueChange = { cropMarginPct = it.toInt().coerceIn(0, 20) },
+                        valueRange = 0f..20f,
+                        enabled = !generating,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .toggleable(
-                            value = enhanceContrast,
+                            value = embedOcrLayer,
                             role = Role.Switch,
-                            onValueChange = { enhanceContrast = it },
+                            onValueChange = { embedOcrLayer = it },
                         )
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.upload_scan_enhance),
+                            text = stringResource(R.string.upload_scan_ocr_layer),
                             style = TgTypography.Display.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            text = stringResource(R.string.upload_scan_enhance_desc),
+                            text = stringResource(R.string.upload_scan_ocr_desc),
                             style = TgTypography.Caption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = enhanceContrast, onCheckedChange = null)
+                    Switch(checked = embedOcrLayer, onCheckedChange = null)
                 }
 
                 if (errorMsg != null) {
@@ -346,8 +434,11 @@ fun DocumentScannerDialog(
                             buildPdfFromPages(
                                 context = context,
                                 pageUris = pages.toList(),
+                                rotationsDeg = pageRotations.toList(),
                                 baseName = pdfName,
-                                enhanceBw = enhanceContrast,
+                                filterMode = filterMode,
+                                cropMarginPct = cropMarginPct,
+                                embedOcrLayer = embedOcrLayer,
                             )
                         }
                         generating = false
@@ -379,8 +470,11 @@ fun DocumentScannerDialog(
 private fun buildPdfFromPages(
     context: Context,
     pageUris: List<Uri>,
+    rotationsDeg: List<Int>,
     baseName: String,
-    enhanceBw: Boolean,
+    filterMode: ScanFilterMode,
+    cropMarginPct: Int,
+    embedOcrLayer: Boolean,
 ): File? = runCatching {
     val cleanBase = baseName.trim()
         .removeSuffix(".pdf")
@@ -394,26 +488,74 @@ private fun buildPdfFromPages(
     val margin = 20f
     val doc = PdfDocument()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    if (enhanceBw) {
-        val bwMatrix = ColorMatrix().apply { setSaturation(0f) }
-        val contrast = 1.45f
-        val translate = (-0.5f * contrast + 0.5f) * 255f
-        val contrastMatrix = ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, translate,
-                0f, contrast, 0f, 0f, translate,
-                0f, 0f, contrast, 0f, translate,
-                0f, 0f, 0f, 1f, 0f,
-            ),
-        )
-        bwMatrix.postConcat(contrastMatrix)
-        paint.colorFilter = ColorMatrixColorFilter(bwMatrix)
+    paint.colorFilter = when (filterMode) {
+        ScanFilterMode.ORIGINAL -> null
+        ScanFilterMode.GRAYSCALE -> ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        ScanFilterMode.ENHANCED -> {
+            val contrast = 1.25f
+            val translate = (-0.5f * contrast + 0.5f) * 255f
+            ColorMatrixColorFilter(
+                ColorMatrix(
+                    floatArrayOf(
+                        contrast, 0f, 0f, 0f, translate,
+                        0f, contrast, 0f, 0f, translate,
+                        0f, 0f, contrast, 0f, translate,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+        ScanFilterMode.BLACK_WHITE -> {
+            val bwMatrix = ColorMatrix().apply { setSaturation(0f) }
+            val contrast = 1.45f
+            val translate = (-0.5f * contrast + 0.5f) * 255f
+            val contrastMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            bwMatrix.postConcat(contrastMatrix)
+            ColorMatrixColorFilter(bwMatrix)
+        }
+    }
+
+    val ocrRecognizer = if (embedOcrLayer) {
+        runCatching { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }.getOrNull()
+    } else {
+        null
+    }
+    val ocrPaint = Paint().apply {
+        color = Color.BLACK
+        alpha = 1
     }
 
     var pageNum = 1
     try {
-        for (uri in pageUris) {
-            val bmp = decodeBoundedScanBitmap(context, uri, 1800) ?: continue
+        pageUris.forEachIndexed { idx, uri ->
+            val rawBmp = decodeBoundedScanBitmap(context, uri, 1800) ?: return@forEachIndexed
+            val extraDeg = rotationsDeg.getOrElse(idx) { 0 }
+            val rotated = if (extraDeg % 360 != 0) {
+                val m = Matrix().apply { postRotate(extraDeg.toFloat()) }
+                Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true).also {
+                    if (it !== rawBmp) rawBmp.recycle()
+                }
+            } else {
+                rawBmp
+            }
+            val bmp = if (cropMarginPct > 0 && rotated.width > 40 && rotated.height > 40) {
+                val dx = (rotated.width * cropMarginPct / 100f).toInt().coerceIn(0, rotated.width / 3)
+                val dy = (rotated.height * cropMarginPct / 100f).toInt().coerceIn(0, rotated.height / 3)
+                val cw = (rotated.width - dx * 2).coerceAtLeast(1)
+                val ch = (rotated.height - dy * 2).coerceAtLeast(1)
+                Bitmap.createBitmap(rotated, dx, dy, cw, ch).also {
+                    if (it !== rotated) rotated.recycle()
+                }
+            } else {
+                rotated
+            }
             try {
                 val info = PdfDocument.PageInfo.Builder(pageW, pageH, pageNum++).create()
                 val page = doc.startPage(info)
@@ -429,6 +571,24 @@ private fun buildPdfFromPages(
                 val top = (pageH - drawH) / 2f
                 val dst = android.graphics.RectF(left, top, left + drawW, top + drawH)
                 canvas.drawBitmap(bmp, null, dst, paint)
+
+                if (ocrRecognizer != null) {
+                    runCatching {
+                        val visionText = Tasks.await(ocrRecognizer.process(InputImage.fromBitmap(bmp, 0)))
+                        for (block in visionText.textBlocks) {
+                            for (line in block.lines) {
+                                val box = line.boundingBox ?: continue
+                                ocrPaint.textSize = (box.height() * scale).coerceIn(6f, 48f)
+                                canvas.drawText(
+                                    line.text,
+                                    left + box.left * scale,
+                                    top + box.bottom * scale,
+                                    ocrPaint,
+                                )
+                            }
+                        }
+                    }
+                }
                 doc.finishPage(page)
             } finally {
                 bmp.recycle()
@@ -438,6 +598,7 @@ private fun buildPdfFromPages(
         outFile.outputStream().use { doc.writeTo(it) }
         outFile
     } finally {
+        runCatching { ocrRecognizer?.close() }
         doc.close()
     }
 }.getOrNull()

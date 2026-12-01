@@ -17,4 +17,7 @@ data class FolderEntity(
     @ColumnInfo(name = "color") val color: Int = 0xFF2D8CF0.toInt(), // default accent blue
     @ColumnInfo(name = "is_pinned_offline") val isPinnedOffline: Boolean = false,
     @ColumnInfo(name = "is_vault") val isVault: Boolean = false,
+    @ColumnInfo(name = "is_shared", defaultValue = "0") val isShared: Boolean = false,
+    @ColumnInfo(name = "access_role", defaultValue = "'OWNER'") val accessRole: String = "OWNER",
+    @ColumnInfo(name = "invite_link") val inviteLink: String? = null,
 )

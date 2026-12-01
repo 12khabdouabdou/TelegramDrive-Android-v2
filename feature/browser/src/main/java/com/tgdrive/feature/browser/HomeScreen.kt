@@ -89,6 +89,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,6 +171,8 @@ fun HomeScreen(
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
     var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var copyTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
+    var selectedTab by rememberSaveable { mutableStateOf(HomeTab.SUGGESTED) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(decryptedOpenEvent?.id) {
@@ -451,20 +454,73 @@ fun HomeScreen(
                 )
             }
 
-            // Starred horizontal strip
-            if (state.starredFiles.isNotEmpty()) {
-                item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
-                item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+            // Drive Home Tab Switcher (Suggested · Activity · Offline · Starred)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val tabs = listOf(
+                        HomeTab.SUGGESTED to stringResource(R.string.home_tab_suggested),
+                        HomeTab.ACTIVITY to stringResource(R.string.home_tab_activity),
+                        HomeTab.OFFLINE to stringResource(R.string.home_tab_offline),
+                        HomeTab.STARRED to stringResource(R.string.home_tab_starred),
+                    )
+                    tabs.forEach { (tab, label) ->
+                        FilterChip(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+
+            when (selectedTab) {
+                HomeTab.SUGGESTED -> {
+                    if (state.starredFiles.isNotEmpty()) {
+                        item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(
+                                    items = state.starredFiles.take(15),
+                                    key = { "star_${it.messageId}_${it.chatId}" },
+                                    contentType = { "home_starred_card" },
+                                ) { file ->
+                                    StarredCard(
+                                        file = file,
+                                        onClick = {
+                                            vm.openOrPreviewFile(
+                                                file = file,
+                                                onOpenVideo = onOpenVideo,
+                                                onOpenImage = onOpenImage,
+                                                onOpenPdf = onOpenPdf,
+                                                onOpenZip = onOpenZip,
+                                                onOpenText = onOpenText,
+                                                onOpenFolder = onOpenFolder,
+                                            )
+                                        },
+                                        onLongClick = { detailsItem = file },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.recentFiles.isNotEmpty()) {
+                        item { SectionHeader(title = stringResource(R.string.browser_recent_files)) }
                         items(
-                            items = state.starredFiles.take(10),
-                            key = { "star_${it.messageId}_${it.chatId}" },
-                            contentType = { "home_starred_card" },
+                            items = state.recentFiles.take(12),
+                            key = { "recent_${it.messageId}_${it.chatId}" },
+                            contentType = { "home_recent_row" },
                         ) { file ->
-                            StarredCard(
+                            FileRow(
                                 file = file,
                                 onClick = {
                                     vm.openOrPreviewFile(
@@ -477,36 +533,97 @@ fun HomeScreen(
                                         onOpenFolder = onOpenFolder,
                                     )
                                 },
-                                onLongClick = { detailsItem = file },
+                                onMore = { detailsItem = file },
                             )
                         }
                     }
                 }
-            }
-
-            // Recent files
-            if (state.recentFiles.isNotEmpty()) {
-                item { SectionHeader(title = stringResource(R.string.browser_recent_files)) }
-                items(
-                    items = state.recentFiles.take(5),
-                    key = { "recent_${it.messageId}_${it.chatId}" },
-                    contentType = { "home_recent_row" },
-                ) { file ->
-                    FileRow(
-                        file = file,
-                        onClick = {
-                            vm.openOrPreviewFile(
+                HomeTab.ACTIVITY -> {
+                    if (state.recentFiles.isNotEmpty()) {
+                        item { SectionHeader(title = stringResource(R.string.browser_recent_files)) }
+                        items(
+                            items = state.recentFiles,
+                            key = { "act_${it.messageId}_${it.chatId}" },
+                            contentType = { "home_recent_row" },
+                        ) { file ->
+                            FileRow(
                                 file = file,
-                                onOpenVideo = onOpenVideo,
-                                onOpenImage = onOpenImage,
-                                onOpenPdf = onOpenPdf,
-                                onOpenZip = onOpenZip,
-                                onOpenText = onOpenText,
-                                onOpenFolder = onOpenFolder,
+                                onClick = {
+                                    vm.openOrPreviewFile(
+                                        file = file,
+                                        onOpenVideo = onOpenVideo,
+                                        onOpenImage = onOpenImage,
+                                        onOpenPdf = onOpenPdf,
+                                        onOpenZip = onOpenZip,
+                                        onOpenText = onOpenText,
+                                        onOpenFolder = onOpenFolder,
+                                    )
+                                },
+                                onMore = { detailsItem = file },
                             )
-                        },
-                        onMore = { detailsItem = file },
-                    )
+                        }
+                    }
+                }
+                HomeTab.OFFLINE -> {
+                    item { SectionHeader(title = stringResource(R.string.home_tab_offline)) }
+                    if (state.offlineFiles.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.home_offline_empty),
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(
+                            items = state.offlineFiles,
+                            key = { "off_${it.messageId}_${it.chatId}" },
+                            contentType = { "home_recent_row" },
+                        ) { file ->
+                            FileRow(
+                                file = file,
+                                onClick = {
+                                    vm.openOrPreviewFile(
+                                        file = file,
+                                        onOpenVideo = onOpenVideo,
+                                        onOpenImage = onOpenImage,
+                                        onOpenPdf = onOpenPdf,
+                                        onOpenZip = onOpenZip,
+                                        onOpenText = onOpenText,
+                                        onOpenFolder = onOpenFolder,
+                                    )
+                                },
+                                onMore = { detailsItem = file },
+                            )
+                        }
+                    }
+                }
+                HomeTab.STARRED -> {
+                    if (state.starredFiles.isNotEmpty()) {
+                        item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
+                        items(
+                            items = state.starredFiles,
+                            key = { "allstar_${it.messageId}_${it.chatId}" },
+                            contentType = { "home_recent_row" },
+                        ) { file ->
+                            FileRow(
+                                file = file,
+                                onClick = {
+                                    vm.openOrPreviewFile(
+                                        file = file,
+                                        onOpenVideo = onOpenVideo,
+                                        onOpenImage = onOpenImage,
+                                        onOpenPdf = onOpenPdf,
+                                        onOpenZip = onOpenZip,
+                                        onOpenText = onOpenText,
+                                        onOpenFolder = onOpenFolder,
+                                    )
+                                },
+                                onMore = { detailsItem = file },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -768,6 +885,8 @@ fun HomeScreen(
             onSaveNote = { note -> vm.saveFileNote(item, note) },
             onToggleLock = { vm.setFileLocked(item, !item.isLocked) },
             onRename = { renameTarget = item },
+            onMakeCopy = { copyTarget = item },
+            onPinToHomeScreen = { HomeShortcutHelper.pinFileShortcut(context, item.chatId, item.messageId, item.fileName) },
             onSendCopy = if (isEncrypted) null else ({ vm.sendFileCopy(item, context) }),
             onDismiss = { detailsItem = null },
         )
@@ -802,14 +921,32 @@ fun HomeScreen(
     }
 
     moveTarget?.let { target ->
-        MoveTargetPickerDialog(
-            excludeChatId = target.chatId,
+        MoveToFolderSheet(
+            isCopy = false,
+            initialChatId = target.chatId,
             loadFolders = vm::listFoldersForMove,
-            onPick = { folder ->
-                vm.moveFileToFolder(target, folder.chatId)
+            loadSubfolders = vm::loadSubfoldersForChat,
+            onCreateSubfolder = vm::createSubfolderInChat,
+            onConfirm = { targetCid, targetVpath ->
+                vm.moveFileToFolder(target, targetCid, targetVpath)
                 moveTarget = null
             },
             onDismiss = { moveTarget = null },
+        )
+    }
+
+    copyTarget?.let { target ->
+        MoveToFolderSheet(
+            isCopy = true,
+            initialChatId = target.chatId,
+            loadFolders = vm::listFoldersForMove,
+            loadSubfolders = vm::loadSubfoldersForChat,
+            onCreateSubfolder = vm::createSubfolderInChat,
+            onConfirm = { targetCid, targetVpath ->
+                vm.copyFileToFolder(target, targetCid, targetVpath)
+                copyTarget = null
+            },
+            onDismiss = { copyTarget = null },
         )
     }
 

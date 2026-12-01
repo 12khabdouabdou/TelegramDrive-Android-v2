@@ -129,6 +129,19 @@ object CloudSyncCodec {
         val updatedAtMs: Long,
     )
 
+    data class CloudFolderFlagRecord(
+        val channelId: Long,
+        val enabled: Boolean,
+        val updatedAtMs: Long,
+    )
+
+    data class CloudCustomFolderRecord(
+        val chatId: Long,
+        val virtualPath: String,
+        val updatedAtMs: Long,
+        val deleted: Boolean = false,
+    )
+
     data class CloudMetaSnapshot(
         val version: Int = 1,
         val updatedAtMs: Long = 0L,
@@ -145,6 +158,9 @@ object CloudSyncCodec {
         val albumItems: List<CloudAlbumItemRecord> = emptyList(),
         val encryptedThumbs: List<CloudEncryptedThumbRecord> = emptyList(),
         val contentHashes: List<CloudContentHashRecord> = emptyList(),
+        val pinnedOfflineFolders: List<CloudFolderFlagRecord> = emptyList(),
+        val lockedFolders: List<CloudFolderFlagRecord> = emptyList(),
+        val customVirtualFolders: List<CloudCustomFolderRecord> = emptyList(),
     )
 
     data class CloudZipEntryRecord(
@@ -299,6 +315,18 @@ object CloudSyncCodec {
             )
         }
         val contentHashes = parseContentHashesArray(root.optArray("contentHashes"))
+        val pinnedOfflineFolders = parseFolderFlagsArray(root.optArray("pinnedOfflineFolders"))
+        val lockedFolders = parseFolderFlagsArray(root.optArray("lockedFolders"))
+        val customVirtualFolders = root.optArray("customVirtualFolders").mapNotNull { el ->
+            val o = el as? Map<*, *> ?: return@mapNotNull null
+            val vp = o.strVal("virtualPath")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            CloudCustomFolderRecord(
+                chatId = o.longVal("chatId") ?: return@mapNotNull null,
+                virtualPath = vp,
+                updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
+                deleted = o.boolVal("deleted") ?: false,
+            )
+        }
         CloudMetaSnapshot(
             version = root.longVal("version")?.toInt() ?: 1,
             updatedAtMs = root.longVal("updatedAtMs") ?: 0L,
@@ -315,8 +343,21 @@ object CloudSyncCodec {
             albumItems = albumItems,
             encryptedThumbs = encryptedThumbs,
             contentHashes = contentHashes,
+            pinnedOfflineFolders = pinnedOfflineFolders,
+            lockedFolders = lockedFolders,
+            customVirtualFolders = customVirtualFolders,
         )
     }.getOrNull()
+
+    private fun parseFolderFlagsArray(raw: List<Any?>): List<CloudFolderFlagRecord> =
+        raw.mapNotNull { el ->
+            val o = el as? Map<*, *> ?: return@mapNotNull null
+            CloudFolderFlagRecord(
+                channelId = o.longVal("channelId") ?: return@mapNotNull null,
+                enabled = o.boolVal("enabled") ?: false,
+                updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
+            )
+        }
 
     private fun parseContentHashesArray(raw: List<Any?>): List<CloudContentHashRecord> =
         raw.mapNotNull { el ->
@@ -521,6 +562,31 @@ object CloudSyncCodec {
             }
         }
 
+        val pinnedFolderMap = LinkedHashMap<Long, CloudFolderFlagRecord>()
+        (local.pinnedOfflineFolders + remote.pinnedOfflineFolders).forEach { r ->
+            val cur = pinnedFolderMap[r.channelId]
+            if (cur == null || r.updatedAtMs >= cur.updatedAtMs) pinnedFolderMap[r.channelId] = r
+        }
+
+        val lockedFolderMap = LinkedHashMap<Long, CloudFolderFlagRecord>()
+        (local.lockedFolders + remote.lockedFolders).forEach { r ->
+            val cur = lockedFolderMap[r.channelId]
+            if (cur == null || r.updatedAtMs >= cur.updatedAtMs) lockedFolderMap[r.channelId] = r
+        }
+
+        val customFolderMap = LinkedHashMap<Pair<Long, String>, CloudCustomFolderRecord>()
+        (local.customVirtualFolders + remote.customVirtualFolders).forEach { r ->
+            val clean = r.virtualPath.trim('/')
+            if (clean.isNotEmpty()) {
+                val norm = r.copy(virtualPath = clean)
+                val key = r.chatId to clean
+                val cur = customFolderMap[key]
+                if (cur == null || r.updatedAtMs > cur.updatedAtMs || (r.updatedAtMs == cur.updatedAtMs && r.deleted)) {
+                    customFolderMap[key] = norm
+                }
+            }
+        }
+
         return CloudMetaSnapshot(
             version = 1,
             updatedAtMs = maxOf(local.updatedAtMs, remote.updatedAtMs, System.currentTimeMillis()),
@@ -537,6 +603,9 @@ object CloudSyncCodec {
             albumItems = albumItemMap.values.toList(),
             encryptedThumbs = encThumbMap.values.toList(),
             contentHashes = contentHashMap.values.toList(),
+            pinnedOfflineFolders = pinnedFolderMap.values.toList(),
+            lockedFolders = lockedFolderMap.values.toList(),
+            customVirtualFolders = customFolderMap.values.toList(),
         )
     }
 
@@ -692,6 +761,31 @@ object CloudSyncCodec {
         s.contentHashes.forEachIndexed { i, r ->
             if (i > 0) append(",")
             appendContentHashRecord(r)
+        }
+        append("],\n")
+        append("  \"pinnedOfflineFolders\": [")
+        s.pinnedOfflineFolders.forEachIndexed { i, r ->
+            if (i > 0) append(",")
+            append("{\"channelId\":").append(r.channelId)
+                .append(",\"enabled\":").append(r.enabled)
+                .append(",\"updatedAtMs\":").append(r.updatedAtMs).append("}")
+        }
+        append("],\n")
+        append("  \"lockedFolders\": [")
+        s.lockedFolders.forEachIndexed { i, r ->
+            if (i > 0) append(",")
+            append("{\"channelId\":").append(r.channelId)
+                .append(",\"enabled\":").append(r.enabled)
+                .append(",\"updatedAtMs\":").append(r.updatedAtMs).append("}")
+        }
+        append("],\n")
+        append("  \"customVirtualFolders\": [")
+        s.customVirtualFolders.forEachIndexed { i, r ->
+            if (i > 0) append(",")
+            append("{\"chatId\":").append(r.chatId)
+                .append(",\"virtualPath\":").append(jsonStr(r.virtualPath))
+                .append(",\"updatedAtMs\":").append(r.updatedAtMs)
+                .append(",\"deleted\":").append(r.deleted).append("}")
         }
         append("]\n}\n")
     }

@@ -46,4 +46,10 @@ data class FileCacheEntity(
     @ColumnInfo(name = "is_renamed", defaultValue = "0") val isRenamed: Boolean = false,
     @ColumnInfo(name = "content_sha256") val contentSha256: String? = null,
     @ColumnInfo(name = "original_size", defaultValue = "0") val originalSize: Long = 0L,
+    @ColumnInfo(name = "duration_ms", defaultValue = "0") val durationMs: Long = 0L,
+    @ColumnInfo(name = "media_width", defaultValue = "0") val mediaWidth: Int = 0,
+    @ColumnInfo(name = "media_height", defaultValue = "0") val mediaHeight: Int = 0,
+    @ColumnInfo(name = "quality_score", defaultValue = "0") val qualityScore: Float = 0f,
+    @ColumnInfo(name = "chunk_manifest_json") val chunkManifestJson: String? = null,
+    @ColumnInfo(name = "crypto_version", defaultValue = "0") val cryptoVersion: Int = 0,
 )

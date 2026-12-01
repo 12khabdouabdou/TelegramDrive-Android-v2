@@ -50,4 +50,9 @@ interface FolderDao {
 
     @Query("SELECT * FROM folders WHERE is_pinned_offline = 1")
     suspend fun getPinnedOfflineFolders(): List<FolderEntity>
+
+    @Query(
+        "UPDATE folders SET is_shared = :isShared, access_role = :accessRole, invite_link = :inviteLink WHERE channel_id = :channelId",
+    )
+    suspend fun updateShareState(channelId: Long, isShared: Boolean, accessRole: String, inviteLink: String?)
 }

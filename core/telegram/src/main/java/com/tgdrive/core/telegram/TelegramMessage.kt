@@ -29,6 +29,7 @@ object TelegramPathTag {
     const val SHA_PREFIX = "tgdrive:sha="
     const val BLINDED_SHA_PREFIX = "tgdrive:hsha="
     const val BLINDED_PATH_PREFIX = "tgdrive:hpath="
+    const val NAME_PREFIX = "tgdrive:name="
 
     fun normalize(raw: String?): String =
         raw.orEmpty()
@@ -107,6 +108,32 @@ object TelegramPathTag {
         }
         return ""
     }
+
+    fun parseDisplayName(caption: String?): String {
+        if (caption.isNullOrBlank()) return ""
+        for (line in caption.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith(NAME_PREFIX, ignoreCase = true)) {
+                return trimmed.substring(NAME_PREFIX.length).trim()
+            }
+        }
+        return ""
+    }
+
+    fun upsertDisplayNameCaption(existingCaption: String?, newFileName: String): String {
+        val cleanName = newFileName.trim().replace("\n", " ").replace("\r", " ")
+        val preservedLines = existingCaption.orEmpty()
+            .lineSequence()
+            .map { it.trimEnd() }
+            .filter { line ->
+                line.isNotBlank() && !line.trimStart().startsWith(NAME_PREFIX, ignoreCase = true)
+            }
+            .toMutableList()
+        if (cleanName.isNotEmpty()) {
+            preservedLines += "$NAME_PREFIX$cleanName"
+        }
+        return preservedLines.joinToString("\n")
+    }
 }
 
 private fun completedLocalPath(file: TdApi.File?): String? {
@@ -132,7 +159,7 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
             TelegramMessage(
                 id = id,
                 chatId = chatId,
-                fileName = doc.fileName.ifEmpty { "file_${id}" },
+                fileName = TelegramPathTag.parseDisplayName(cap).ifEmpty { doc.fileName.ifEmpty { "file_${id}" } },
                 fileSize = file.size,
                 mimeType = doc.mimeType,
                 date = dateMs,
@@ -157,7 +184,7 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
             TelegramMessage(
                 id = id,
                 chatId = chatId,
-                fileName = "photo_${id}.jpg",
+                fileName = TelegramPathTag.parseDisplayName(cap).ifEmpty { "photo_${id}.jpg" },
                 fileSize = file.size,
                 mimeType = "image/jpeg",
                 date = dateMs,
@@ -181,7 +208,7 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
             TelegramMessage(
                 id = id,
                 chatId = chatId,
-                fileName = v.fileName.ifEmpty { "video_${id}.mp4" },
+                fileName = TelegramPathTag.parseDisplayName(cap).ifEmpty { v.fileName.ifEmpty { "video_${id}.mp4" } },
                 fileSize = file.size,
                 mimeType = v.mimeType.ifEmpty { "video/mp4" },
                 date = dateMs,
@@ -205,7 +232,9 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
             TelegramMessage(
                 id = id,
                 chatId = chatId,
-                fileName = "${a.performer.ifEmpty { "Unknown" }} - ${a.title.ifEmpty { "track_${id}" }}.mp3",
+                fileName = TelegramPathTag.parseDisplayName(cap).ifEmpty {
+                    "${a.performer.ifEmpty { "Unknown" }} - ${a.title.ifEmpty { "track_${id}" }}.mp3"
+                },
                 fileSize = file.size,
                 mimeType = a.mimeType.ifEmpty { "audio/mpeg" },
                 date = dateMs,
@@ -228,7 +257,7 @@ internal fun TdApi.Message.toDomainFile(): TelegramMessage? {
             TelegramMessage(
                 id = id,
                 chatId = chatId,
-                fileName = anim.fileName.ifEmpty { "animation_${id}.mp4" },
+                fileName = TelegramPathTag.parseDisplayName(cap).ifEmpty { anim.fileName.ifEmpty { "animation_${id}.mp4" } },
                 fileSize = file.size,
                 mimeType = anim.mimeType.ifEmpty { "video/mp4" },
                 date = dateMs,

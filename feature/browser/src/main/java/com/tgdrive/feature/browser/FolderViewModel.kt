@@ -43,6 +43,8 @@ import com.tgdrive.core.telegram.TelegramMessage
 import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipSelectionSummary
 import com.tgdrive.core.zip.ZipUploader
+import com.tgdrive.feature.browser.search.SearchScopeFilter
+import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.upload.FileReviewAction
 import com.tgdrive.feature.upload.ZipUploadOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -152,6 +154,7 @@ data class FolderUiState(
     val biometricAvailable: Boolean = false,
     val accessLockBiometricEnabled: Boolean = true,
     val lockError: String? = null,
+    val isFolderPinnedOffline: Boolean = false,
 )
 
 @Immutable
@@ -238,6 +241,7 @@ class FolderViewModel
         private val _passphraseVersion = MutableStateFlow(0)
         private val _syncingHistory = MutableStateFlow(false)
         private val _hasMoreMessages = MutableStateFlow(false)
+        private val _isFolderPinnedOffline = MutableStateFlow(false)
 
         private val decryptFlow = DecryptFlowCoordinator(
             scope = viewModelScope,
@@ -608,7 +612,8 @@ class FolderViewModel
                 val createdVps = coreTuple[3] as Map<Long, Set<String>>
                 val boundId = coreTuple[4] as Long?
                 val isFolderUnlocked = lockTuple.first
-                val customForChat = boundId?.let { createdVps[it] }.orEmpty()
+                val cloudCustom = boundId?.let { runCatching { cloudSyncManager.getCustomVirtualFolders(it) }.getOrDefault(emptyList()) }.orEmpty()
+                val customForChat = (boundId?.let { createdVps[it] }.orEmpty() + cloudCustom)
 
                 val isLockedPref = boundId != null && boundId.toString() in prefs.lockedFolderChatIds
                 val bioAvail = _biometricAvailable.value
@@ -724,11 +729,13 @@ class FolderViewModel
                     if (search.isBlank()) {
                         folderScoped
                     } else {
-                        folderScoped.filter {
-                            it.fileName.contains(search, ignoreCase = true) ||
-                                it.userNote?.contains(search, ignoreCase = true) == true ||
-                                it.virtualPath.contains(search, ignoreCase = true)
-                        }
+                        SmartSearchEngine.search(
+                            query = search,
+                            files = folderScoped,
+                            zipEntries = emptyList(),
+                            scope = SearchScopeFilter.ALL,
+                            includeLocked = false,
+                        ).mapNotNull { it.file }
                     }
                 val filtered = applyFilter(searched, prefs.fileFilter)
                 val sorted = applySort(filtered, prefs.fileSort)
@@ -806,14 +813,9 @@ class FolderViewModel
                     _thumbRefreshNonce,
                     _thumbReadyVersions,
                     bulkDeleteManager.activeJobs,
-                ) {
-                        uploads,
-                        batchProgress,
-                        nonce,
-                        readyVersions,
-                        bulkDeletes,
-                    ->
-                    listOf(uploads, batchProgress, nonce, readyVersions, bulkDeletes)
+                    _isFolderPinnedOffline,
+                ) { array ->
+                    array
                 },
             ) { derived, chrome, overlays, fastTail ->
                 val uploadQueue = fastTail[0] as com.tgdrive.core.download.UploadQueueState
@@ -824,6 +826,7 @@ class FolderViewModel
                 val thumbReadyVersions = fastTail[3] as Map<Long, Int>
                 @Suppress("UNCHECKED_CAST")
                 val allBulkDeletes = fastTail[4] as List<BulkDeleteProgress>
+                val folderPinnedOffline = fastTail[5] as Boolean
                 val boundId = derived.boundId
                 val chatUploads = uploadQueue.items.filter {
                     boundId == null || it.chatId == boundId || it.chatId == 0L
@@ -870,6 +873,7 @@ class FolderViewModel
                     biometricAvailable = derived.biometricAvailable,
                     accessLockBiometricEnabled = derived.accessLockBiometricEnabled,
                     lockError = chrome.lockError,
+                    isFolderPinnedOffline = folderPinnedOffline,
                 )
             }.flowOn(dispatchers.io)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FolderUiState())
@@ -1052,6 +1056,7 @@ class FolderViewModel
                 val lockRequired = lockedByPref && (hasPass || (bioAvail && prefs?.accessLockBiometricEnabled != false))
                 _isFolderUnlocked.value = !lockRequired
                 _folderLockReady.value = true
+                _isFolderPinnedOffline.value = cloudSyncManager.isFolderPinnedOffline(chatId)
                 if (!lockRequired && !hasRefreshedSinceBind) {
                     hasRefreshedSinceBind = true
                     refresh()
@@ -1804,6 +1809,167 @@ class FolderViewModel
                 emptyList()
             }
 
+        suspend fun loadSubfoldersForChat(targetChatId: Long): List<String> =
+            withContext(dispatchers.io) {
+                val base = runCatching { cloudSyncManager.getVirtualPathsInChat(targetChatId) }.getOrDefault(emptyList())
+                val local = _createdVirtualFolders.value[targetChatId].orEmpty()
+                (base + local).map { normalizeVirtualPath(it) }.filter { it.isNotEmpty() }.distinct().sorted()
+            }
+
+        fun createSubfolderInChat(targetChatId: Long, fullVirtualPath: String) {
+            val norm = normalizeVirtualPath(fullVirtualPath)
+            if (norm.isEmpty()) return
+            _createdVirtualFolders.update { map ->
+                map + (targetChatId to (map[targetChatId].orEmpty() + norm))
+            }
+            cloudSyncManager.noteCustomVirtualFolderChanged(targetChatId, norm, deleted = false)
+            viewModelScope.launch(dispatchers.io) { persistCustomVirtualFoldersToDisk() }
+        }
+
+        fun moveSelectedToTarget(targetChatId: Long, targetVirtualPath: String) {
+            val chatId = currentChatId ?: return
+            val normPath = normalizeVirtualPath(targetVirtualPath)
+            if (chatId == targetChatId) {
+                moveSelectedToVirtualPath(normPath)
+                return
+            }
+            val toMove = _selected.value.toList()
+            if (toMove.isEmpty()) return
+            viewModelScope.launch(dispatchers.io) {
+                _loading.value = true
+                var moved = 0
+                var lastError: String? = null
+                try {
+                    for (id in toMove) {
+                        val existing = _items.value.find { it.messageId == id }
+                        try {
+                            val newMsgId = telegramClient.moveFile(chatId, id, targetChatId)
+                            if (existing != null) {
+                                fileCacheDao.upsertAll(
+                                    listOf(
+                                        existing.copy(
+                                            messageId = newMsgId,
+                                            chatId = targetChatId,
+                                            virtualPath = normPath,
+                                            date = System.currentTimeMillis(),
+                                        ),
+                                    ),
+                                )
+                                if (normPath.isNotBlank()) {
+                                    cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normPath)
+                                }
+                            }
+                            fileCacheDao.deleteById(chatId, id)
+                            moved++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            lastError = t.message
+                            break
+                        }
+                    }
+                    _selected.value = emptySet()
+                    if (lastError != null) {
+                        _error.value = "Moved $moved/${toMove.size}. Error: $lastError"
+                    } else if (moved > 0) {
+                        showSnackbar("Moved $moved item(s)")
+                    }
+                } finally {
+                    _loading.value = false
+                    refresh()
+                }
+            }
+        }
+
+        fun copySelectedToTarget(targetChatId: Long, targetVirtualPath: String) {
+            val chatId = currentChatId ?: return
+            val normPath = normalizeVirtualPath(targetVirtualPath)
+            val toCopy = _selected.value.toList()
+            if (toCopy.isEmpty()) return
+            viewModelScope.launch(dispatchers.io) {
+                _loading.value = true
+                var copied = 0
+                var lastError: String? = null
+                try {
+                    for (id in toCopy) {
+                        val existing = _items.value.find { it.messageId == id } ?: continue
+                        try {
+                            val newMsgId = telegramClient.copyFile(chatId, id, targetChatId)
+                            fileCacheDao.upsertAll(
+                                listOf(
+                                    existing.copy(
+                                        messageId = newMsgId,
+                                        chatId = targetChatId,
+                                        virtualPath = normPath,
+                                        date = System.currentTimeMillis(),
+                                    ),
+                                ),
+                            )
+                            if (normPath.isNotBlank()) {
+                                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normPath)
+                            }
+                            copied++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            lastError = t.message
+                            break
+                        }
+                    }
+                    _selected.value = emptySet()
+                    if (lastError != null) {
+                        _error.value = "Copied $copied/${toCopy.size}. Error: $lastError"
+                    } else if (copied > 0) {
+                        showSnackbar("Copied $copied item(s)")
+                    }
+                } finally {
+                    _loading.value = false
+                    if (chatId == targetChatId) refresh()
+                }
+            }
+        }
+
+        fun toggleFolderPinnedOffline() {
+            val chatId = currentChatId ?: return
+            viewModelScope.launch(dispatchers.io) {
+                val nowPinned = cloudSyncManager.toggleFolderPinnedOffline(chatId)
+                _isFolderPinnedOffline.value = nowPinned
+                val allInChat = _items.value.filterNot { it.isLocked }
+                if (nowPinned) {
+                    var queued = 0
+                    for (item in allInChat) {
+                        if (!item.isPinnedOffline && item.remoteId.isNotEmpty()) {
+                            val local = getLocalPath(item.messageId)
+                            if (local != null) {
+                                offlinePinStore.pinFile(item.chatId, item.messageId, local, item.fileName)
+                            } else {
+                                downloadManager.enqueue(
+                                    DownloadItem(
+                                        id = item.messageId,
+                                        chatId = item.chatId,
+                                        remoteId = item.remoteId,
+                                        fileName = item.fileName,
+                                        totalBytes = item.fileSize,
+                                        pinOfflineWhenDone = true,
+                                    ),
+                                )
+                                fileCacheDao.setPinnedOffline(item.chatId, item.messageId, true)
+                            }
+                            queued++
+                        }
+                    }
+                    showSnackbar("Folder pinned offline ($queued files queued)")
+                } else {
+                    for (item in allInChat) {
+                        if (item.isPinnedOffline) {
+                            offlinePinStore.unpinFile(item.chatId, item.messageId)
+                        }
+                    }
+                    showSnackbar("Removed folder offline pin")
+                }
+            }
+        }
+
         // ---- Unified Upload Workflows ----
 
         fun prepareFileUploadReview(uris: List<Uri>) {
@@ -2146,6 +2312,7 @@ class FolderViewModel
                 val curSet = map[chatId].orEmpty()
                 map + (chatId to (curSet + fullPath))
             }
+            cloudSyncManager.noteCustomVirtualFolderChanged(chatId, fullPath, deleted = false)
             viewModelScope.launch(dispatchers.io) { persistCustomVirtualFoldersToDisk() }
             showSnackbar("Created subfolder: $cleanSeg")
         }
@@ -2209,6 +2376,7 @@ class FolderViewModel
                             curSet.filterNot { matchesSubfolderPrefix(normalizeVirtualPath(it), target) }.toSet()
                         if (filtered.isEmpty()) map - chatId else map + (chatId to filtered)
                     }
+                    cloudSyncManager.noteCustomVirtualFolderChanged(chatId, target, deleted = true)
                     persistCustomVirtualFoldersToDisk()
 
                     val curVpath = normalizeVirtualPath(_virtualPath.value)
@@ -2286,6 +2454,8 @@ class FolderViewModel
                         }
                         if (updatedSet.isEmpty()) map - chatId else map + (chatId to updatedSet)
                     }
+                    cloudSyncManager.noteCustomVirtualFolderChanged(chatId, oldNorm, deleted = true)
+                    cloudSyncManager.noteCustomVirtualFolderChanged(chatId, newNorm, deleted = false)
                     persistCustomVirtualFoldersToDisk()
 
                     val curVpath = normalizeVirtualPath(_virtualPath.value)

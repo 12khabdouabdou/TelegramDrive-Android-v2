@@ -113,6 +113,7 @@ class BackupOrchestratorTest {
         coEvery { syncLogDao.get(any()) } returns null
         every { stagingManager.extractCaptureTimestampMs(any(), any(), any()) } answers { thirdArg() }
         every { stagingManager.extractExifLatLng(any(), any()) } returns null
+        every { stagingManager.extractMediaMetadata(any(), any()) } returns null
 
         orchestrator = BackupOrchestrator(
             ctx = ctx,

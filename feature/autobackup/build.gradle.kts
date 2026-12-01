@@ -34,6 +34,8 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.common)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

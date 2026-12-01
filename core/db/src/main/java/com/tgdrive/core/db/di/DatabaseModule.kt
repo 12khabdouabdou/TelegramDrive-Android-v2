@@ -7,11 +7,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.tgdrive.core.db.TgDriveDatabase
 import com.tgdrive.core.db.dao.AlbumDao
+import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.PendingUploadDao
-import com.tgdrive.core.db.dao.SyncedFileDao
+import com.tgdrive.core.db.dao.PinnedSmartFolderDao
+import com.tgdrive.core.db.dao.SmartRuleDao
 import com.tgdrive.core.db.dao.SyncLogDao
+import com.tgdrive.core.db.dao.SyncOutboxDao
+import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.dao.ZipEntryDao
 import dagger.Module
@@ -390,6 +394,88 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN media_width INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN media_height INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN quality_score REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN chunk_manifest_json TEXT DEFAULT NULL")
+            db.execSQL("ALTER TABLE file_cache ADD COLUMN crypto_version INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL("ALTER TABLE folders ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE folders ADD COLUMN access_role TEXT NOT NULL DEFAULT 'OWNER'")
+            db.execSQL("ALTER TABLE folders ADD COLUMN invite_link TEXT DEFAULT NULL")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS sync_outbox (
+                    id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    attempts INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL,
+                    last_attempt_ms INTEGER NOT NULL,
+                    last_error TEXT,
+                    PRIMARY KEY(id)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_sync_outbox_created_at_ms ON sync_outbox(created_at_ms)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS face_clusters (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    cluster_id TEXT NOT NULL,
+                    cluster_name TEXT NOT NULL,
+                    chat_id INTEGER NOT NULL,
+                    message_id INTEGER NOT NULL,
+                    embedding_csv TEXT NOT NULL,
+                    face_box TEXT NOT NULL,
+                    is_pet INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_face_clusters_cluster_id ON face_clusters(cluster_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_face_clusters_chat_id_message_id " +
+                    "ON face_clusters(chat_id, message_id)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS smart_rules (
+                    id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    trigger_kind TEXT NOT NULL,
+                    condition_pattern TEXT NOT NULL,
+                    action_kind TEXT NOT NULL,
+                    action_target TEXT NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY(id)
+                )
+                """.trimIndent(),
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS pinned_smart_folders (
+                    id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    query TEXT NOT NULL,
+                    icon_name TEXT NOT NULL,
+                    color INTEGER NOT NULL,
+                    created_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY(id)
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
     internal fun installColumnScopedFileCacheFtsTriggers(db: SupportSQLiteDatabase) {
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_BEFORE_UPDATE`")
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_AFTER_UPDATE`")
@@ -417,6 +503,7 @@ object DatabaseModule {
         MIGRATION_8_9,
         MIGRATION_9_10,
         MIGRATION_10_11,
+        MIGRATION_11_12,
     )
 
     internal val OPTIMIZATION_CALLBACK = object : RoomDatabase.Callback() {
@@ -455,4 +542,8 @@ object DatabaseModule {
     @Provides fun provideTrashEntryDao(db: TgDriveDatabase): TrashEntryDao = db.trashEntryDao()
     @Provides fun provideAlbumDao(db: TgDriveDatabase): AlbumDao = db.albumDao()
     @Provides fun providePendingUploadDao(db: TgDriveDatabase): PendingUploadDao = db.pendingUploadDao()
+    @Provides fun provideSyncOutboxDao(db: TgDriveDatabase): SyncOutboxDao = db.syncOutboxDao()
+    @Provides fun provideFaceClusterDao(db: TgDriveDatabase): FaceClusterDao = db.faceClusterDao()
+    @Provides fun provideSmartRuleDao(db: TgDriveDatabase): SmartRuleDao = db.smartRuleDao()
+    @Provides fun providePinnedSmartFolderDao(db: TgDriveDatabase): PinnedSmartFolderDao = db.pinnedSmartFolderDao()
 }

@@ -6,10 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.tgdrive.core.db.entity.AlbumEntity
 import com.tgdrive.core.db.entity.AlbumItemEntity
+import com.tgdrive.core.db.entity.FaceClusterEntity
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.PendingUploadEntity
+import com.tgdrive.core.db.entity.PinnedSmartFolderEntity
+import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.db.entity.SyncLogEntity
+import com.tgdrive.core.db.entity.SyncOutboxEntity
 import com.tgdrive.core.db.entity.SyncedFileEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -664,9 +668,50 @@ class TgDriveDatabaseTest {
                 .isEqualTo("v1_invoice.pdf")
             assertThat(migrated.fileCacheDao().getById(chatId = 600L, messageId = 1L)?.fileName)
                 .isEqualTo("chat600.jpg")
+
+            // Prove v12 columns & new tables work cleanly after full v1->v12 migration
+            val v12File = migrated.fileCacheDao().getById(chatId = 500L, messageId = 1L)!!
+            assertThat(v12File.durationMs).isEqualTo(0L)
+            assertThat(v12File.cryptoVersion).isEqualTo(0)
+            migrated.folderDao().updateShareState(500L, isShared = true, accessRole = "ADMIN", inviteLink = "https://t.me/+abc")
+            assertThat(migrated.folderDao().getByChannelId(500L)?.accessRole).isEqualTo("ADMIN")
+
+            migrated.syncOutboxDao().upsert(SyncOutboxEntity(id = "op1", kind = "META", payloadJson = "{}"))
+            assertThat(migrated.syncOutboxDao().getAll()).hasSize(1)
         } finally {
             migrated.close()
             dbFile.delete()
         }
+    }
+
+    @Test
+    fun `v12 DAOs support outbox face clustering smart rules and pinned smart folders`() = runTest {
+        db.syncOutboxDao().upsert(SyncOutboxEntity(id = "k1", kind = "META", payloadJson = "{\"a\":1}"))
+        db.syncOutboxDao().recordAttempt("k1", 1234L, "offline")
+        assertThat(db.syncOutboxDao().getAll().single().attempts).isEqualTo(1)
+
+        db.faceClusterDao().insertAll(
+            listOf(
+                FaceClusterEntity(clusterId = "c1", clusterName = "Alex", chatId = 10L, messageId = 1L, embeddingCsv = "0.1,0.2"),
+                FaceClusterEntity(clusterId = "c2", clusterName = "", chatId = 10L, messageId = 2L, embeddingCsv = "0.11,0.19"),
+            ),
+        )
+        db.faceClusterDao().mergeClusters("c2", "c1", "Alex")
+        assertThat(db.faceClusterDao().getByCluster("c1")).hasSize(2)
+
+        db.smartRuleDao().upsert(
+            SmartRuleEntity(
+                id = "r1",
+                name = "Receipts to Work",
+                triggerKind = "ON_TAG",
+                conditionPattern = "receipt",
+                actionKind = "TAG_VIRTUAL_PATH",
+                actionTarget = "Receipts",
+            ),
+        )
+        assertThat(db.smartRuleDao().getEnabled()).hasSize(1)
+
+        db.pinnedSmartFolderDao().upsert(PinnedSmartFolderEntity(id = "p1", title = "Invoices", query = "type:pdf invoice"))
+        assertThat(db.pinnedSmartFolderDao().getAll().single().title).isEqualTo("Invoices")
     }
 }

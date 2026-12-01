@@ -80,4 +80,12 @@
     <string name="upload_scan_move_up">Move page up</string>
     <string name="upload_scan_move_down">Move page down</string>
     <string name="upload_scan_remove">Remove page</string>
+    <string name="upload_scan_filter_original">Original</string>
+    <string name="upload_scan_filter_enhanced">Enhanced</string>
+    <string name="upload_scan_filter_bw">B&amp;W</string>
+    <string name="upload_scan_filter_gray">Grayscale</string>
+    <string name="upload_scan_rotate_page">Rotate 90°</string>
+    <string name="upload_scan_crop_margin">Auto-crop margin: %1$d%%</string>
+    <string name="upload_scan_ocr_layer">Searchable OCR text layer</string>
+    <string name="upload_scan_ocr_desc">Embed recognized text invisibly into the PDF</string>
 </resources>

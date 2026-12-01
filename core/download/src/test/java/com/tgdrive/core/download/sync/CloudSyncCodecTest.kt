@@ -231,4 +231,46 @@ class CloudSyncCodecTest {
         val mergedVault = CloudSyncCodec.mergeVaultIndex(v1, v2)
         assertThat(mergedVault.contentHashes.single().sha256).isEqualTo("v_new")
     }
+
+    @Test
+    fun `pinnedOfflineFolders lockedFolders and customVirtualFolders round trip and merge LWW`() {
+        val local = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 100L,
+            pinnedOfflineFolders = listOf(
+                CloudSyncCodec.CloudFolderFlagRecord(channelId = 10L, enabled = false, updatedAtMs = 100L),
+            ),
+            lockedFolders = listOf(
+                CloudSyncCodec.CloudFolderFlagRecord(channelId = 20L, enabled = true, updatedAtMs = 300L),
+            ),
+            customVirtualFolders = listOf(
+                CloudSyncCodec.CloudCustomFolderRecord(10L, "Tax/2025", updatedAtMs = 100L, deleted = false),
+                CloudSyncCodec.CloudCustomFolderRecord(10L, "Old", updatedAtMs = 400L, deleted = true),
+            ),
+        )
+        val remote = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 200L,
+            pinnedOfflineFolders = listOf(
+                CloudSyncCodec.CloudFolderFlagRecord(channelId = 10L, enabled = true, updatedAtMs = 250L),
+            ),
+            lockedFolders = listOf(
+                CloudSyncCodec.CloudFolderFlagRecord(channelId = 20L, enabled = false, updatedAtMs = 150L),
+            ),
+            customVirtualFolders = listOf(
+                CloudSyncCodec.CloudCustomFolderRecord(10L, "Tax/2025", updatedAtMs = 250L, deleted = false),
+                CloudSyncCodec.CloudCustomFolderRecord(10L, "Old", updatedAtMs = 200L, deleted = false),
+                CloudSyncCodec.CloudCustomFolderRecord(30L, "Projects/Alpha", updatedAtMs = 250L, deleted = false),
+            ),
+        )
+
+        val roundTripped = CloudSyncCodec.decodeMetaGzip(CloudSyncCodec.encodeMetaGzip(local))!!
+        assertThat(roundTripped.pinnedOfflineFolders).containsExactlyElementsIn(local.pinnedOfflineFolders)
+        assertThat(roundTripped.lockedFolders).containsExactlyElementsIn(local.lockedFolders)
+        assertThat(roundTripped.customVirtualFolders).containsExactlyElementsIn(local.customVirtualFolders)
+
+        val merged = CloudSyncCodec.mergeMeta(local, remote)
+        assertThat(merged.pinnedOfflineFolders.single { it.channelId == 10L }.enabled).isTrue()
+        assertThat(merged.lockedFolders.single { it.channelId == 20L }.enabled).isTrue()
+        assertThat(merged.customVirtualFolders.first { it.virtualPath == "Old" }.deleted).isTrue()
+        assertThat(merged.customVirtualFolders.any { it.chatId == 30L && it.virtualPath == "Projects/Alpha" }).isTrue()
+    }
 }

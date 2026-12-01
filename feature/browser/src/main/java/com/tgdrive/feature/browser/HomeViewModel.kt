@@ -60,6 +60,8 @@ import javax.inject.Inject
 
 enum class FolderListSort { DEFAULT, NAME_ASC, SIZE_DESC, FILES_DESC }
 
+enum class HomeTab { SUGGESTED, ACTIVITY, OFFLINE, STARRED }
+
 @Immutable
 data class HomeUiState(
     val folders: List<FolderEntity> = emptyList(),
@@ -77,6 +79,7 @@ data class HomeUiState(
     val categoryTargets: Map<FileFilter, Pair<Long, String>> = emptyMap(),
     val recentFiles: List<FileCacheEntity> = emptyList(),
     val starredFiles: List<FileCacheEntity> = emptyList(),
+    val offlineFiles: List<FileCacheEntity> = emptyList(),
     val trashCount: Int = 0,
     val encryptedVaultCount: Int = 0,
     val manualUploadWifiOnly: Boolean = false,
@@ -99,6 +102,7 @@ private data class HomeDashboardStats(
     val categoryTargets: Map<FileFilter, Pair<Long, String>> = emptyMap(),
     val recentFiles: List<FileCacheEntity> = emptyList(),
     val starredFiles: List<FileCacheEntity> = emptyList(),
+    val offlineFiles: List<FileCacheEntity> = emptyList(),
     val trashCount: Int = 0,
     val encryptedVaultCount: Int = 0,
     val manualUploadWifiOnly: Boolean = false,
@@ -229,6 +233,7 @@ class HomeViewModel
                     categoryTargets = dash.categoryTargets,
                     recentFiles = dash.recentFiles.filterNot { it.chatId in lockedFolders },
                     starredFiles = dash.starredFiles.filterNot { it.chatId in lockedFolders },
+                    offlineFiles = dash.offlineFiles.filterNot { it.chatId in lockedFolders },
                     trashCount = trashCount,
                     encryptedVaultCount = vaultCount,
                     manualUploadWifiOnly = prefs.manualUploadWifiOnly,
@@ -286,6 +291,7 @@ class HomeViewModel
                     val lockedIds = preferences.data.first().lockedFolderIdsAsLong()
                     val recent = fileCacheDao.getRecent()
                     val starred = fileCacheDao.getStarred()
+                    val offline = fileCacheDao.getPinnedOffline()
                     val foldersByChat = folderDao.getAll().associateBy { it.channelId }
                     val savedId = _savedChatId.value
 
@@ -322,6 +328,7 @@ class HomeViewModel
                         categoryTargets = targets,
                         recentFiles = recent,
                         starredFiles = starred,
+                        offlineFiles = offline,
                     )
 
                     val toWarm = (starred + recent)
@@ -578,11 +585,33 @@ class HomeViewModel
                 refreshDashboard()
             }
         }
-        fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) {
+        fun moveFileToFolder(
+            item: FileCacheEntity,
+            targetChatId: Long,
+            targetVirtualPath: String = "",
+        ) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId)
+                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
                 refreshDashboard()
             }
+        }
+
+        fun copyFileToFolder(
+            item: FileCacheEntity,
+            targetChatId: Long,
+            targetVirtualPath: String = "",
+        ) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+                refreshDashboard()
+            }
+        }
+
+        suspend fun loadSubfoldersForChat(chatId: Long): List<String> =
+            runCatching { cloudSyncManager.getVirtualPathsInChat(chatId) }.getOrDefault(emptyList())
+
+        fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
+            cloudSyncManager.noteCustomVirtualFolderChanged(chatId, fullVirtualPath, deleted = false)
         }
         fun shareFileLink(item: FileCacheEntity) {
             viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) }

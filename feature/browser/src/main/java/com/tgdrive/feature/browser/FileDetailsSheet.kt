@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -92,6 +94,8 @@ fun FileDetailsSheet(
     onToggleLock: (() -> Unit)? = null,
     onRename: (() -> Unit)? = null,
     onMoveSubfolder: (() -> Unit)? = null,
+    onMakeCopy: (() -> Unit)? = null,
+    onPinToHomeScreen: (() -> Unit)? = null,
     onSendCopy: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -352,6 +356,26 @@ fun FileDetailsSheet(
             ) {
                 onMove()
                 onDismiss()
+            }
+            if (onMakeCopy != null) {
+                ActionRow(
+                    icon = Icons.Filled.ContentCopy,
+                    label = stringResource(R.string.details_make_copy),
+                    tint = MaterialTheme.colorScheme.secondary,
+                ) {
+                    onMakeCopy()
+                    onDismiss()
+                }
+            }
+            if (onPinToHomeScreen != null) {
+                ActionRow(
+                    icon = Icons.Filled.PushPin,
+                    label = stringResource(R.string.details_pin_home),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                ) {
+                    onPinToHomeScreen()
+                    onDismiss()
+                }
             }
             if (onTogglePinOffline != null && onShareLink != null) {
                 ActionRow(

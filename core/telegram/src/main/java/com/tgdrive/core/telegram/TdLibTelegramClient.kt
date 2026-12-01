@@ -38,6 +38,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -102,6 +103,30 @@ class TdLibTelegramClient(
     )
     override val thumbnailUpdates: kotlinx.coroutines.flow.SharedFlow<ThumbnailUpdate> =
         _thumbnailUpdates.asSharedFlow()
+
+    private val _deletedMessages = MutableSharedFlow<DeletedMessagesEvent>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val deletedMessages: kotlinx.coroutines.flow.SharedFlow<DeletedMessagesEvent> =
+        _deletedMessages.asSharedFlow()
+
+    private val _messageContentUpdates = MutableSharedFlow<MessageContentUpdate>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val messageContentUpdates: kotlinx.coroutines.flow.SharedFlow<MessageContentUpdate> =
+        _messageContentUpdates.asSharedFlow()
+
+    private val _chatTitleUpdates = MutableSharedFlow<ChatTitleUpdate>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val chatTitleUpdates: kotlinx.coroutines.flow.SharedFlow<ChatTitleUpdate> =
+        _chatTitleUpdates.asSharedFlow()
+
+    private val _connectionState = MutableStateFlow(TelegramConnectionState.READY)
+    override val connectionState: StateFlow<TelegramConnectionState> = _connectionState.asStateFlow()
 
     private fun recordCompletedThumb(chatId: Long, messageId: Long, path: String) {
         if (completedThumbPaths.size >= MAX_COMPLETED_THUMBS) {
@@ -182,6 +207,7 @@ class TdLibTelegramClient(
     private val initLock = Mutex()
     private val systemChannelLock = Mutex()
     private val requestSemaphore = Semaphore(MAX_CONCURRENT_REQUESTS)
+    private val backgroundThumbSemaphore = Semaphore(2)
 
     private fun <V : Any> putBoundedOrphan(
         map: ConcurrentHashMap<Long, V>,
@@ -253,6 +279,36 @@ class TdLibTelegramClient(
                     }
                     is TdApi.UpdateNewMessage -> {
                         update.message?.toDomainFile()?.let { _newMessages.tryEmit(it) }
+                    }
+                    is TdApi.UpdateDeleteMessages -> {
+                        if (update.isPermanent && !update.fromCache && update.messageIds != null && update.messageIds.isNotEmpty()) {
+                            _deletedMessages.tryEmit(
+                                DeletedMessagesEvent(
+                                    chatId = update.chatId,
+                                    messageIds = update.messageIds.toList(),
+                                ),
+                            )
+                        }
+                    }
+                    is TdApi.UpdateMessageContent -> {
+                        _messageContentUpdates.tryEmit(MessageContentUpdate(update.chatId, update.messageId))
+                    }
+                    is TdApi.UpdateMessageEdited -> {
+                        _messageContentUpdates.tryEmit(MessageContentUpdate(update.chatId, update.messageId))
+                    }
+                    is TdApi.UpdateChatTitle -> {
+                        val title = update.title.orEmpty()
+                        if (title.isNotEmpty()) {
+                            _chatTitleUpdates.tryEmit(ChatTitleUpdate(update.chatId, title))
+                        }
+                    }
+                    is TdApi.UpdateConnectionState -> {
+                        _connectionState.value = when (update.state) {
+                            is TdApi.ConnectionStateWaitingForNetwork -> TelegramConnectionState.WAITING_FOR_NETWORK
+                            is TdApi.ConnectionStateUpdating -> TelegramConnectionState.UPDATING
+                            is TdApi.ConnectionStateReady -> TelegramConnectionState.READY
+                            else -> TelegramConnectionState.CONNECTING
+                        }
                     }
                     else -> Unit
                 }
@@ -1367,16 +1423,48 @@ class TdLibTelegramClient(
     }
 
     override suspend fun renameFile(chatId: Long, messageId: Long, newFileName: String) = withContext(dispatchers.io) {
-        Log.i("renameFile: chatId=$chatId, msgId=$messageId, newName='$newFileName'")
+        val cleanName = newFileName.trim()
+        if (cleanName.isEmpty() || chatId == 0L || messageId == 0L) return@withContext
+        Log.i("renameFile: chatId=$chatId, msgId=$messageId, newName='$cleanName'")
+        try {
+            val existingMsg = send<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+            val existingCaption = existingMsg.toDomainFile()?.caption.orEmpty()
+            val updatedCaption = TelegramPathTag.upsertDisplayNameCaption(existingCaption, cleanName)
+            val editFn = TdApi.EditMessageCaption().apply {
+                this.chatId = chatId
+                this.messageId = messageId
+                this.caption = TdApi.FormattedText(updatedCaption, emptyArray())
+            }
+            send<TdApi.Object>(editFn)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("renameFile: EditMessageCaption failed for chatId=$chatId msgId=$messageId (preserving local rename)", t)
+        }
         Unit
     }
 
     override suspend fun moveFile(fromChatId: Long, messageId: Long, toChatId: Long): Long = withContext(dispatchers.io) {
         Log.i("moveFile: from=$fromChatId, msg=$messageId, to=$toChatId")
+        val serverId = forwardMessageConfirmed(fromChatId, messageId, toChatId)
+        deleteOriginalAfterMove(fromChatId, messageId)
+        serverId
+    }
+
+    override suspend fun copyFile(fromChatId: Long, messageId: Long, toChatId: Long): Long = withContext(dispatchers.io) {
+        Log.i("copyFile: from=$fromChatId, msg=$messageId, to=$toChatId")
+        forwardMessageConfirmed(fromChatId, messageId, toChatId)
+    }
+
+    private suspend fun forwardMessageConfirmed(
+        fromChatId: Long,
+        messageId: Long,
+        toChatId: Long,
+    ): Long {
         val forwarded = try {
             send<TdApi.Messages>(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), null, true, false))
         } catch (t: Throwable) {
-            Log.w("moveFile: sendCopy=true failed, trying false", t)
+            Log.w("forwardMessageConfirmed: sendCopy=true failed, trying false", t)
             send<TdApi.Messages>(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), null, false, false))
         }
         val localNewMsgId = forwarded.messages.firstOrNull()?.id
@@ -1387,9 +1475,7 @@ class TdLibTelegramClient(
 
         orphanedSendSucceeded.remove(localNewMsgId)?.let { orphaned ->
             pendingSendConfirmations.remove(localNewMsgId)
-            val serverId = orphaned.id
-            deleteOriginalAfterMove(fromChatId, messageId)
-            return@withContext serverId
+            return orphaned.id
         }
         orphanedSendFailed.remove(localNewMsgId)?.let { err ->
             pendingSendConfirmations.remove(localNewMsgId)
@@ -1402,12 +1488,9 @@ class TdLibTelegramClient(
             pendingSendConfirmations.remove(localNewMsgId)
         }
         if (serverMsg == null) {
-            throw TelegramException(-1, "Move timed out before server confirmation; original file preserved")
+            throw TelegramException(-1, "Forward timed out before server confirmation; original file preserved")
         }
-
-        val serverId = serverMsg.id
-        deleteOriginalAfterMove(fromChatId, messageId)
-        serverId
+        return serverMsg.id
     }
 
     private suspend fun deleteOriginalAfterMove(fromChatId: Long, messageId: Long) {
@@ -1439,7 +1522,13 @@ class TdLibTelegramClient(
         }
     }
 
-    override suspend fun requestMessageThumbnail(chatId: Long, messageId: Long): String? = withContext(dispatchers.io) {
+    override suspend fun requestMessageThumbnail(chatId: Long, messageId: Long): String? =
+        backgroundThumbSemaphore.withPermit {
+            requestMessageThumbnailInternal(chatId, messageId)
+        }
+
+    private suspend fun requestMessageThumbnailInternal(chatId: Long, messageId: Long): String? =
+        withContext(dispatchers.io) {
         val activeClient = client ?: return@withContext null
         if (chatId == 0L || messageId == 0L) return@withContext null
         try {

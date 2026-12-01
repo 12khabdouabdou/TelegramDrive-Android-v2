@@ -25,6 +25,7 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.security.WrongPassphraseException
+import com.tgdrive.core.telegram.AuthorizationState
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramPathTag
 import com.tgdrive.core.telegram.UploadResult
@@ -136,6 +137,7 @@ class UploadManager @Inject constructor(
     private val pausedIds = ConcurrentHashMap.newKeySet<String>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
     private val waitingForWifiIds = ConcurrentHashMap.newKeySet<String>()
+    private val interruptedOnRestartIds = ConcurrentHashMap.newKeySet<String>()
 
     val uploads: StateFlow<UploadQueueState> = uploadTracker.state
 
@@ -145,12 +147,34 @@ class UploadManager @Inject constructor(
     private val _batchSummaryEvents = MutableSharedFlow<UploadBatchSummary>(extraBufferCapacity = 32)
     val batchSummaryEvents: SharedFlow<UploadBatchSummary> = _batchSummaryEvents.asSharedFlow()
 
-    init {
+        init {
         scope.launch {
             purgeStaleStaging()
             restorePendingUploads()
         }
         observeNetworkForWifiQueue()
+        observeAuthForResumableUploads()
+    }
+
+    private fun observeAuthForResumableUploads() {
+        scope.launch {
+            var sawNonReady = false
+            runCatching {
+                telegramClient.authState.collect { st ->
+                    if (st != null && st != AuthorizationState.Ready) {
+                        sawNonReady = true
+                    } else if (st == AuthorizationState.Ready && sawNonReady && interruptedOnRestartIds.isNotEmpty()) {
+                        val toResume = interruptedOnRestartIds.toList()
+                        toResume.forEach { id ->
+                            interruptedOnRestartIds.remove(id)
+                            if (id in pausedIds && id !in cancelledIds && id !in waitingForWifiIds) {
+                                retry(id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     suspend fun resolveFileItems(uris: List<Uri>): List<UploadFileItem> = withContext(dispatchers.io) {
@@ -477,11 +501,19 @@ class UploadManager @Inject constructor(
     fun cancel(uploadId: String) {
         waitingForWifiIds.remove(uploadId)
         pausedIds.remove(uploadId)
+        interruptedOnRestartIds.remove(uploadId)
         cancelledIds.add(uploadId)
         activeJobs.remove(uploadId)?.cancel()
         uploadTracker.markCancelled(uploadId)
+        runCatching {
+            val taskDir = File(File(ctx.cacheDir, STAGING_DIR_NAME), safeTaskDirName(uploadId))
+            if (taskDir.exists()) taskDir.deleteRecursively()
+        }
         scope.launch { runCatching { pendingUploadDao.deleteById(uploadId) } }
     }
+
+    private fun safeTaskDirName(uploadId: String): String =
+        uploadId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
 
     fun pauseAll() {
         uploads.value.items.filter { it.status.isActive }.forEach { pause(it.id) }
@@ -783,7 +815,7 @@ class UploadManager @Inject constructor(
         )
 
         val stagingDir = File(ctx.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
-        val taskDir = File(stagingDir, UUID.randomUUID().toString().take(12)).apply { mkdirs() }
+        val taskDir = File(stagingDir, safeTaskDirName(id)).apply { mkdirs() }
         var stagedFile: File? = null
         var encryptedFile: File? = null
         return diskSlotSemaphore.withPermit {
@@ -919,25 +951,31 @@ class UploadManager @Inject constructor(
                     }
 
                     val plainStageName = BackupCrypto.stripEncryptedExtension(targetName)
-                    uploadTracker.updatePhase(id, UploadStatus.PREPARING, detail = "Copying to staging…", fileName = targetName)
                     val tempRaw = File(taskDir, plainStageName)
                     stagedFile = tempRaw
-                    val stream = openUriStream(item.uri)
-                        ?: throw IllegalStateException("Cannot open selected file")
-                    var digestStream: DigestInputStream? = null
-                    stream.use { rawInput ->
-                        val input = if (precomputedSha == null) {
-                            DigestInputStream(rawInput, MessageDigest.getInstance("SHA-256")).also { digestStream = it }
-                        } else {
-                            rawInput
+                    val digestForReuse = if (!tempRaw.isFile || tempRaw.length() <= 0L) {
+                        uploadTracker.updatePhase(id, UploadStatus.PREPARING, detail = "Copying to staging…", fileName = targetName)
+                        val stream = openUriStream(item.uri)
+                            ?: throw IllegalStateException("Cannot open selected file")
+                        var digestStream: DigestInputStream? = null
+                        stream.use { rawInput ->
+                            val input = if (precomputedSha == null) {
+                                DigestInputStream(rawInput, MessageDigest.getInstance("SHA-256")).also { digestStream = it }
+                            } else {
+                                rawInput
+                            }
+                            FileOutputStream(tempRaw).use { out ->
+                                copyWithCancel(input, out)
+                            }
                         }
-                        FileOutputStream(tempRaw).use { out ->
-                            copyWithCancel(input, out)
-                        }
+                        digestStream?.messageDigest?.digest()?.let(DuplicateDetector::toHex)
+                    } else {
+                        null
                     }
 
                     val rawSize = tempRaw.length()
-                    val stageSha = precomputedSha ?: digestStream?.messageDigest?.digest()?.let(DuplicateDetector::toHex)
+                    val stageSha = precomputedSha ?: digestForReuse
+                        ?: runCatching { duplicateDetector.computeSha256Cached(Uri.fromFile(tempRaw), rawSize, tempRaw.lastModified()) }.getOrNull()
                     val captureDateMs = extractCaptureTimestampMs(tempRaw, item.mimeType, spec.lastModifiedMs)
 
                     if (rawSize > maxLimit) {
@@ -1124,13 +1162,46 @@ class UploadManager @Inject constructor(
                         )
                     }
 
-                    val uploadResult = uploadWithRetry(
-                        id = id,
-                        chatId = chatId,
-                        localPath = fileToUpload.absolutePath,
-                        fileName = targetName,
-                        mimeType = finalMime,
-                    )
+                    val crossMatch = if (!options.encryption.enabled && !finalSha.isNullOrBlank()) {
+                        runCatching {
+                            fileCacheDao.findPublicDuplicateByShaInOtherChats(chatId, finalSha)
+                                ?: fileCacheDao.findDuplicateInOtherChats(chatId, targetName, uploadSize)
+                                    ?.takeIf { !it.isEncryptedVault && !it.isLocked && it.remoteId.isNotBlank() }
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val copiedMsgId = if (crossMatch != null) {
+                        runCatching { telegramClient.copyFile(crossMatch.chatId, crossMatch.messageId, chatId) }
+                            .getOrNull()
+                            ?.takeIf { it != 0L }
+                    } else {
+                        null
+                    }
+                    val uploadResult = if (copiedMsgId != null && crossMatch != null) {
+                        uploadTracker.updatePhase(
+                            id = id,
+                            status = UploadStatus.UPLOADING,
+                            detail = "Instant cloud copy",
+                            progress = 1f,
+                            totalBytes = uploadSize,
+                            fileName = targetName,
+                            isEncrypted = false,
+                        )
+                        UploadResult(
+                            messageId = copiedMsgId,
+                            remoteId = crossMatch.remoteId,
+                            generatedThumbPath = crossMatch.thumbnailPath,
+                        )
+                    } else {
+                        uploadWithRetry(
+                            id = id,
+                            chatId = chatId,
+                            localPath = fileToUpload.absolutePath,
+                            fileName = targetName,
+                            mimeType = finalMime,
+                        )
+                    }
 
                     val thumbPath = if (options.encryption.enabled) {
                         val encBytes = prepared.encryptedThumbBytes
@@ -1263,9 +1334,11 @@ class UploadManager @Inject constructor(
             } finally {
                 activeJobs.remove(id)
                 duplicateDetector.releaseInFlight(inFlightReservation)
-                runCatching { stagedFile?.delete() }
-                runCatching { encryptedFile?.delete() }
-                runCatching { taskDir.deleteRecursively() }
+                if (id !in pausedIds) {
+                    runCatching { stagedFile?.delete() }
+                    runCatching { encryptedFile?.delete() }
+                    runCatching { taskDir.deleteRecursively() }
+                }
             }
         }
     }
@@ -2106,11 +2179,17 @@ class UploadManager @Inject constructor(
             }
             val spec = deserializeSpec(row.kind, row.payloadJson) ?: continue
             val isWifiWait = row.status == STATUS_WAITING_WIFI
+            val wasInFlight = row.status == UploadStatus.QUEUED.name ||
+                row.status == UploadStatus.UPLOADING.name ||
+                row.status == UploadStatus.PREPARING.name ||
+                row.status == UploadStatus.ENCRYPTING.name
             val detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused after restart"
             retrySpecs[row.id] = spec
             pausedIds.add(row.id)
             if (isWifiWait) {
                 waitingForWifiIds.add(row.id)
+            } else if (wasInFlight) {
+                interruptedOnRestartIds.add(row.id)
             }
             uploadTracker.start(
                 id = row.id,

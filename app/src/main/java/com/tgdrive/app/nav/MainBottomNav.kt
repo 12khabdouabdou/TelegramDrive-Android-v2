@@ -153,14 +153,24 @@ fun MainBottomNav(
     androidx.compose.runtime.LaunchedEffect(rootState.pendingShortcutRoute) {
         val route = rootState.pendingShortcutRoute ?: return@LaunchedEffect
         rootVm.consumeShortcutRoute()
-        when (route) {
-            "vault" -> onOpenVault()
-            "downloads" -> onOpenDownloads()
-            "search" -> nav.navigate("search")
-            "transfers" -> nav.navigate(Tab.TRANSFERS.route) { launchSingleTop = true }
-            "folders" -> nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
-            "backup" -> nav.navigate(Tab.BACKUP.route) { launchSingleTop = true }
-            "scan", "upload" -> {
+        when {
+            route == "vault" -> onOpenVault()
+            route == "downloads" -> onOpenDownloads()
+            route == "search" || route.startsWith("search:") -> nav.navigate("search")
+            route == "transfers" -> nav.navigate(Tab.TRANSFERS.route) { launchSingleTop = true }
+            route == "folders" -> nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
+            route == "backup" -> nav.navigate(Tab.BACKUP.route) { launchSingleTop = true }
+            route.startsWith("folder:") -> {
+                val rest = route.removePrefix("folder:")
+                val cid = rest.substringBefore(':').toLongOrNull()
+                val title = rest.substringAfter(':', "Folder")
+                if (cid != null) {
+                    nav.navigate("folder/$cid/${Uri.encode(title)}")
+                } else {
+                    nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
+                }
+            }
+            route == "scan" || route == "upload" -> {
                 val savedTarget = rootState.shareFolders.firstOrNull { it.chatId != 0L }
                 if (savedTarget != null) {
                     nav.navigate("folder/${savedTarget.chatId}/${Uri.encode(savedTarget.title)}")

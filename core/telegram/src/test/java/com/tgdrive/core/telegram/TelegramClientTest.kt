@@ -109,4 +109,22 @@ class TelegramClientConstTest {
     fun `MAX_FILE_SIZE is 2 GiB`() {
         assertThat(TelegramClient.MAX_FILE_SIZE).isEqualTo(2L * 1024 * 1024 * 1024)
     }
+
+    @Test
+    fun `TelegramPathTag upsertDisplayNameCaption preserves tgpath and sha tags`() {
+        val sha = "a".repeat(64)
+        val baseCaption = TelegramPathTag.formatMetadataCaption(
+            virtualPath = "Receipts/2026",
+            plaintextSha256 = sha,
+        )
+        val firstRename = TelegramPathTag.upsertDisplayNameCaption(baseCaption, "invoice_jan.pdf")
+        assertThat(TelegramPathTag.parseVirtualPath(firstRename)).isEqualTo("Receipts/2026")
+        assertThat(TelegramPathTag.parseContentHash(firstRename)).isEqualTo(sha)
+        assertThat(TelegramPathTag.parseDisplayName(firstRename)).isEqualTo("invoice_jan.pdf")
+
+        val secondRename = TelegramPathTag.upsertDisplayNameCaption(firstRename, "invoice_feb.pdf")
+        assertThat(TelegramPathTag.parseVirtualPath(secondRename)).isEqualTo("Receipts/2026")
+        assertThat(TelegramPathTag.parseContentHash(secondRename)).isEqualTo(sha)
+        assertThat(TelegramPathTag.parseDisplayName(secondRename)).isEqualTo("invoice_feb.pdf")
+    }
 }

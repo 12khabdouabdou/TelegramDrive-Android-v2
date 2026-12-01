@@ -786,6 +786,10 @@ class BackupOrchestrator @Inject constructor(
                                         uriStr = file.absolutePath,
                                         mimeType = file.mimeType,
                                     )
+                                    val mediaMeta = stagingManager.extractMediaMetadata(
+                                        uriStr = file.absolutePath,
+                                        mimeType = file.mimeType,
+                                    )
                                     val rootFolderTitle = folderNameByUri[sourceUri].orEmpty()
                                     val virtualPath = buildVirtualPath(
                                         rootFolderTitle = rootFolderTitle,
@@ -979,6 +983,9 @@ class BackupOrchestrator @Inject constructor(
                                         originalSize = file.size,
                                         exifLat = exifCoords?.first,
                                         exifLng = exifCoords?.second,
+                                        durationMs = mediaMeta?.durationMs ?: 0L,
+                                        mediaWidth = mediaMeta?.width ?: 0,
+                                        mediaHeight = mediaMeta?.height ?: 0,
                                     )
                                     fileCacheDao.upsertAll(listOf(cachedEntity))
                                     dupIndexByChat[fileTargetChatId]?.let { idx ->

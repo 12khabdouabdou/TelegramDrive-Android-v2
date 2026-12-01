@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -220,6 +222,7 @@ fun FolderScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showMovePicker by remember { mutableStateOf(false) }
+    var showCopyPicker by remember { mutableStateOf(false) }
     var moveFromDetails by remember { mutableStateOf(false) }
     var pendingNormalFolder by remember { mutableStateOf<Pair<Uri, String>?>(null) }
     var zipExcludesDraft by remember { mutableStateOf("") }
@@ -555,6 +558,41 @@ fun FolderScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         vm.refresh()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (state.isFolderPinnedOffline) {
+                                                    R.string.browser_unpin_folder_offline
+                                                } else {
+                                                    R.string.browser_pin_folder_offline
+                                                },
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (state.isFolderPinnedOffline) {
+                                                Icons.Filled.CloudDone
+                                            } else {
+                                                Icons.Filled.OfflinePin
+                                            },
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.toggleFolderPinnedOffline()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.details_pin_home)) },
+                                    leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        HomeShortcutHelper.pinFolderShortcut(context, chatId, folderDisplayTitle)
                                     },
                                 )
                                 if (state.folderLockReady) {
@@ -1138,6 +1176,15 @@ fun FolderScreen(
                 moveFromDetails = true
                 showSubfolderMovePicker = true
             },
+            onMakeCopy = {
+                vm.clearSelection()
+                vm.toggleSelection(item.messageId)
+                moveFromDetails = true
+                showCopyPicker = true
+            },
+            onPinToHomeScreen = {
+                HomeShortcutHelper.pinFileShortcut(context, item.chatId, item.messageId, item.fileName)
+            },
             onSendCopy = if (isEncryptedTgenc) null else ({ vm.sendCopy(item, context) }),
             onDismiss = { detailsItem = null },
         )
@@ -1448,16 +1495,41 @@ fun FolderScreen(
     }
 
     if (showMovePicker) {
-        MoveTargetPickerDialog(
-            excludeChatId = chatId,
+        MoveToFolderSheet(
+            isCopy = false,
+            initialChatId = chatId,
             loadFolders = { vm.listFoldersForMove() },
-            onPick = { folder ->
+            loadSubfolders = { targetCid -> vm.loadSubfoldersForChat(targetCid) },
+            onCreateSubfolder = { targetCid, fullPath -> vm.createSubfolderInChat(targetCid, fullPath) },
+            onConfirm = { targetCid, targetVpath ->
                 showMovePicker = false
                 moveFromDetails = false
-                vm.moveSelected(folder.chatId)
+                vm.moveSelectedToTarget(targetCid, targetVpath)
             },
             onDismiss = {
                 showMovePicker = false
+                if (moveFromDetails) {
+                    vm.clearSelection()
+                    moveFromDetails = false
+                }
+            },
+        )
+    }
+
+    if (showCopyPicker) {
+        MoveToFolderSheet(
+            isCopy = true,
+            initialChatId = chatId,
+            loadFolders = { vm.listFoldersForMove() },
+            loadSubfolders = { targetCid -> vm.loadSubfoldersForChat(targetCid) },
+            onCreateSubfolder = { targetCid, fullPath -> vm.createSubfolderInChat(targetCid, fullPath) },
+            onConfirm = { targetCid, targetVpath ->
+                showCopyPicker = false
+                moveFromDetails = false
+                vm.copySelectedToTarget(targetCid, targetVpath)
+            },
+            onDismiss = {
+                showCopyPicker = false
                 if (moveFromDetails) {
                     vm.clearSelection()
                     moveFromDetails = false

@@ -16,14 +16,18 @@ import androidx.work.WorkerParameters
 import com.tgdrive.core.common.Log
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 
 /**
  * Foreground WorkManager worker that keeps the Android process alive while downloads
  * or uploads are running in the background (preventing OS process kills mid-transfer).
+ *
+ * Handles Android 15 `dataSync` FGS timeout cleanly by clearing foreground state and
+ * returning [Result.retry] whenever transfers remain active.
  */
 @HiltWorker
 class TransferKeepAliveWorker @AssistedInject constructor(
@@ -84,6 +88,19 @@ class TransferKeepAliveWorker @AssistedInject constructor(
                 }
                 activeCount
             }.first { it == 0 }
+        } catch (e: CancellationException) {
+            isForegroundActive.set(false)
+            val hasPending = downloadManager.state.value.items.any {
+                it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
+            } || uploadTracker.state.value.items.any { it.status.isActive }
+            if (hasPending) {
+                Log.i("TransferKeepAliveWorker: stopped/timed out with active transfers; scheduling retry")
+                return Result.retry()
+            }
+            throw e
+        } catch (t: Throwable) {
+            Log.w("TransferKeepAliveWorker: loop interrupted", t)
+            return Result.retry()
         } finally {
             isForegroundActive.set(false)
         }

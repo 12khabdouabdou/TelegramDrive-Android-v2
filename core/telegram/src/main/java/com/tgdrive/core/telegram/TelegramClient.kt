@@ -55,6 +55,14 @@ interface TelegramClient : TelegramAuthObserver {
     }
     val newMessages: kotlinx.coroutines.flow.SharedFlow<TelegramMessage>
         get() = EMPTY_NEW_MESSAGES
+    val deletedMessages: kotlinx.coroutines.flow.SharedFlow<DeletedMessagesEvent>
+        get() = EMPTY_DELETED_MESSAGES
+    val messageContentUpdates: kotlinx.coroutines.flow.SharedFlow<MessageContentUpdate>
+        get() = EMPTY_MESSAGE_CONTENT_UPDATES
+    val chatTitleUpdates: kotlinx.coroutines.flow.SharedFlow<ChatTitleUpdate>
+        get() = EMPTY_CHAT_TITLE_UPDATES
+    val connectionState: StateFlow<TelegramConnectionState>
+        get() = DEFAULT_CONNECTION_STATE
     fun getCompletedThumbnailPath(chatId: Long, messageId: Long): String? = null
     suspend fun searchMessages(chatId: Long, query: String, limit: Int = 50): List<TelegramMessage>
 
@@ -88,6 +96,8 @@ interface TelegramClient : TelegramAuthObserver {
         }
     }
     suspend fun moveFile(fromChatId: Long, messageId: Long, toChatId: Long): Long
+    suspend fun copyFile(fromChatId: Long, messageId: Long, toChatId: Long): Long =
+        throw UnsupportedOperationException("copyFile not supported")
     suspend fun renameFile(chatId: Long, messageId: Long, newFileName: String)
     fun downloadFile(remoteId: String, localPath: String): Flow<DownloadUpdate>
     suspend fun clearDownloadCache()
@@ -135,6 +145,40 @@ private val EMPTY_THUMBNAIL_UPDATES: kotlinx.coroutines.flow.SharedFlow<Thumbnai
 
 private val EMPTY_NEW_MESSAGES: kotlinx.coroutines.flow.SharedFlow<TelegramMessage> =
     MutableSharedFlow<TelegramMessage>().asSharedFlow()
+
+private val EMPTY_DELETED_MESSAGES: kotlinx.coroutines.flow.SharedFlow<DeletedMessagesEvent> =
+    MutableSharedFlow<DeletedMessagesEvent>().asSharedFlow()
+
+private val EMPTY_MESSAGE_CONTENT_UPDATES: kotlinx.coroutines.flow.SharedFlow<MessageContentUpdate> =
+    MutableSharedFlow<MessageContentUpdate>().asSharedFlow()
+
+private val EMPTY_CHAT_TITLE_UPDATES: kotlinx.coroutines.flow.SharedFlow<ChatTitleUpdate> =
+    MutableSharedFlow<ChatTitleUpdate>().asSharedFlow()
+
+private val DEFAULT_CONNECTION_STATE: StateFlow<TelegramConnectionState> =
+    MutableStateFlow(TelegramConnectionState.READY).asStateFlow()
+
+enum class TelegramConnectionState {
+    WAITING_FOR_NETWORK,
+    CONNECTING,
+    UPDATING,
+    READY,
+}
+
+data class DeletedMessagesEvent(
+    val chatId: Long,
+    val messageIds: List<Long>,
+)
+
+data class MessageContentUpdate(
+    val chatId: Long,
+    val messageId: Long,
+)
+
+data class ChatTitleUpdate(
+    val chatId: Long,
+    val title: String,
+)
 
 /** Paginated message batch preserving the raw oldest TDLib message ID for reliable cursor paging. */
 data class MessagePage(

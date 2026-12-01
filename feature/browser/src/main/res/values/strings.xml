@@ -502,4 +502,19 @@
     <string name="photos_backup_free_up">Free up space</string>
     <string name="photos_backup_synced_pill">Backed up</string>
     <string name="photos_downloading_count">Downloading %1$d item(s)…</string>
+    <string name="details_make_copy">Make a copy</string>
+    <string name="details_pin_home">Add to Home screen</string>
+    <string name="browser_move_to_title">Move to folder</string>
+    <string name="browser_copy_to_title">Make a copy in…</string>
+    <string name="browser_move_here">Move here</string>
+    <string name="browser_copy_here">Copy here</string>
+    <string name="browser_new_subfolder">New subfolder</string>
+    <string name="browser_no_nested_subfolders">No nested subfolders here</string>
+    <string name="browser_pin_folder_offline">Make folder available offline</string>
+    <string name="browser_unpin_folder_offline">Remove folder offline pin</string>
+    <string name="home_tab_suggested">Suggested</string>
+    <string name="home_tab_activity">Activity</string>
+    <string name="home_tab_offline">Offline</string>
+    <string name="home_tab_starred">Starred</string>
+    <string name="home_offline_empty">Pin files or folders for instant offline access.</string>
 </resources>

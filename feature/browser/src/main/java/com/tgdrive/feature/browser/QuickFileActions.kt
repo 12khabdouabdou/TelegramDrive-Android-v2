@@ -176,18 +176,64 @@ class QuickFileActions @Inject constructor(
         if (clean.isEmpty()) return@withContext "Name cannot be empty"
         fileCacheDao.updateFileName(item.chatId, item.messageId, clean)
         cloudSyncManager.noteFileRenamed(item.chatId, item.messageId, clean)
+        runCatching { telegramClient.renameFile(item.chatId, item.messageId, clean) }
         "Renamed to $clean"
     }
 
-    suspend fun moveItemToChat(item: FileCacheEntity, targetChatId: Long): String = withContext(dispatchers.io) {
-        if (item.chatId == targetChatId) return@withContext "Already in that folder"
+    suspend fun moveItemToChat(
+        item: FileCacheEntity,
+        targetChatId: Long,
+        targetVirtualPath: String = "",
+    ): String = withContext(dispatchers.io) {
+        val normVpath = targetVirtualPath.trim('/')
+        if (item.chatId == targetChatId) {
+            if (item.virtualPath.trim('/') == normVpath) return@withContext "Already in that folder"
+            fileCacheDao.updateVirtualPath(item.chatId, item.messageId, normVpath)
+            cloudSyncManager.noteVirtualPathChanged(item.chatId, item.messageId, normVpath)
+            return@withContext "Moved 1 item"
+        }
         runCatching {
-            telegramClient.moveFile(item.chatId, item.messageId, targetChatId)
+            val newMsgId = telegramClient.moveFile(item.chatId, item.messageId, targetChatId)
+            val updated = item.copy(
+                messageId = newMsgId,
+                chatId = targetChatId,
+                virtualPath = normVpath,
+                date = System.currentTimeMillis(),
+            )
+            fileCacheDao.upsertAll(listOf(updated))
             fileCacheDao.deleteById(item.chatId, item.messageId)
+            if (normVpath.isNotBlank()) {
+                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
+            }
             "Moved 1 item"
         }.getOrElse { t ->
             Log.w("QuickFileActions: move failed", t)
             "Move failed: ${t.message ?: t.javaClass.simpleName}"
+        }
+    }
+
+    suspend fun copyItemToChat(
+        item: FileCacheEntity,
+        targetChatId: Long,
+        targetVirtualPath: String = "",
+    ): String = withContext(dispatchers.io) {
+        val normVpath = targetVirtualPath.trim('/')
+        runCatching {
+            val newMsgId = telegramClient.copyFile(item.chatId, item.messageId, targetChatId)
+            val copied = item.copy(
+                messageId = newMsgId,
+                chatId = targetChatId,
+                virtualPath = normVpath,
+                date = System.currentTimeMillis(),
+            )
+            fileCacheDao.upsertAll(listOf(copied))
+            if (normVpath.isNotBlank()) {
+                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
+            }
+            "Copied 1 item"
+        }.getOrElse { t ->
+            Log.w("QuickFileActions: copy failed", t)
+            "Copy failed: ${t.message ?: t.javaClass.simpleName}"
         }
     }
 
