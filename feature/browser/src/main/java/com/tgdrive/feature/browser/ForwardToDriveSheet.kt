@@ -175,11 +175,19 @@ fun ForwardToDriveSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            trailingIcon = {
+                            trailingContent = {
                                 Icon(
-                                    imageVector = if (picked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                    imageVector = if (picked) {
+                                        Icons.Filled.CheckCircle
+                                    } else {
+                                        Icons.Filled.RadioButtonUnchecked
+                                    },
                                     contentDescription = null,
-                                    tint = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (picked) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             },
                         )

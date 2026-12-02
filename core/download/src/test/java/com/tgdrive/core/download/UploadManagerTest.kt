@@ -939,7 +939,7 @@ class UploadManagerTest {
             coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
             coEvery { uploadFile(any(), any(), any(), any(), any()) } coAnswers {
                 val name = thirdArg<String>()
-                if (!allowFinish.isCompleted && name == "batch_1.bin") {
+                if (!allowFinish.isCompleted) {
                     firstGate.await()
                 }
                 uploadedNames += name

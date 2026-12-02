@@ -413,7 +413,11 @@ class BackupOrchestrator @Inject constructor(
                     } else {
                         syncedFileDao.forFolder(queryFolderId)
                     }
-                    val already = if (duplicateDetector.isChatHydrated(destChatId) && rawAlready.isNotEmpty()) {
+                    val already = if (
+                        duplicateDetector.isChatHydrated(destChatId) &&
+                        dupIndex.allRows.isNotEmpty() &&
+                        rawAlready.isNotEmpty()
+                    ) {
                         val liveMsgIds = dupIndex.allRows.mapTo(HashSet()) { it.messageId }
                         val stillLive = ArrayList<SyncedFileEntity>(rawAlready.size)
                         for (sf in rawAlready) {
