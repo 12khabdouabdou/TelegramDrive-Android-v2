@@ -1310,8 +1310,12 @@ class UploadManager @Inject constructor(
                         }
                         val distinctDeleteIds = deletedIds.distinct()
                         if (distinctDeleteIds.isNotEmpty()) {
-                            for (chunk in distinctDeleteIds.chunked(100)) {
-                                runCatching { telegramClient.deleteMessages(chatId, chunk) }
+                            if (distinctDeleteIds.size == 1) {
+                                runCatching { telegramClient.deleteMessage(chatId, distinctDeleteIds.first()) }
+                            } else {
+                                for (chunk in distinctDeleteIds.chunked(100)) {
+                                    runCatching { telegramClient.deleteMessages(chatId, chunk) }
+                                }
                             }
                             runCatching { fileCacheDao.deleteByIds(chatId, distinctDeleteIds) }
                             runCatching {

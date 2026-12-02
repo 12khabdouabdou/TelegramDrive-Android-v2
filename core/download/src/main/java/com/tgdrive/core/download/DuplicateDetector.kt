@@ -142,6 +142,7 @@ class DuplicateDetector @Inject constructor(
                 var cursor = 0L
                 var pages = 0
                 var consecutiveKnownPages = 0
+                var reachedRemoteEnd = false
                 val maxPages = if (hadExistingRows && !forceRefresh) INCREMENTAL_HYDRATE_PAGES else MAX_HYDRATE_PAGES
                 while (pages < maxPages) {
                     currentCoroutineContext().ensureActive()
@@ -172,13 +173,18 @@ class DuplicateDetector @Inject constructor(
                             consecutiveKnownPages = 0
                         }
                     }
+                    if (page.reachedEnd) {
+                        reachedRemoteEnd = true
+                    }
                     if (page.reachedEnd || page.nextFromMessageId == 0L || page.nextFromMessageId == cursor) {
                         break
                     }
                     cursor = page.nextFromMessageId
                 }
                 hydratedChats.add(chatId)
-                confirmedRemoteScanChats.add(chatId)
+                if (reachedRemoteEnd || existingIds.isNotEmpty()) {
+                    confirmedRemoteScanChats.add(chatId)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
