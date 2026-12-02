@@ -50,6 +50,7 @@ class SavedMessagesHashtagRouterTest {
             override val io: CoroutineDispatcher = d
             override val main: CoroutineDispatcher = d
             override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
         }
         val ctx = mockk<Context>(relaxed = true) {
             every { filesDir } returns tmp

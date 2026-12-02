@@ -86,6 +86,7 @@ class SmartRulesEngineTest {
             override val io: CoroutineDispatcher = d
             override val main: CoroutineDispatcher = d
             override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
         }
         val localSrc = File(tmp, "receipt.pdf").apply { writeBytes("pdf-content".toByteArray()) }
         val rules = listOf(
