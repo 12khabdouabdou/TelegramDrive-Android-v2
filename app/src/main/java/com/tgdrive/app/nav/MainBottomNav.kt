@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,8 +187,9 @@ fun MainBottomNav(
         nav.popBackStack()
     }
 
-    val scaffoldContent: @Composable (Modifier) -> Unit = { hostModifier ->
-        Scaffold(
+    val scaffoldContent = remember {
+        movableContentOf<Modifier> { hostModifier ->
+            Scaffold(
             modifier = hostModifier,
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
@@ -378,11 +380,10 @@ fun MainBottomNav(
                 ),
             ) { entry ->
                 val chatId = entry.arguments?.getLong("chatId") ?: return@composable
-                val rawTitle = entry.arguments?.getString("title").orEmpty()
-                val title = Uri.decode(rawTitle)
+                val title = entry.arguments?.getString("title").orEmpty()
                 val filterName = entry.arguments?.getString("filter").orEmpty()
                 val initialFilter = runCatching { FileFilter.valueOf(filterName) }.getOrNull()
-                val initialVirtualPath = Uri.decode(entry.arguments?.getString("virtualPath").orEmpty())
+                val initialVirtualPath = entry.arguments?.getString("virtualPath").orEmpty()
                 FolderScreen(
                     chatId = chatId,
                     title = title,
@@ -415,6 +416,7 @@ fun MainBottomNav(
                 onDismiss = rootVm::cancelShareUpload,
             )
         }
+    }
     }
     }
 

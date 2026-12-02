@@ -5,6 +5,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
+import coil.Coil
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
@@ -440,15 +441,32 @@ class SettingsViewModel @Inject constructor(
                     } catch (t: Throwable) {
                         Log.w("logout: could not delete TDLib session dir", t)
                     }
-                    try { keystore.clear() } catch (t: Throwable) { Log.w("logout: keystore.clear failed", t) }
+                    try {
+                        keystore.clear()
+                    } catch (t: Throwable) {
+                        Log.w("logout: keystore.clear failed", t)
+                    }
+                    try {
+                        accessLockManager.clearPassword()
+                    } catch (t: Throwable) {
+                        Log.w("logout: accessLockManager.clearPassword failed", t)
+                    }
                     try {
                         preferences.resetUserSession()
                     } catch (t: Throwable) {
                         Log.w("logout: preferences clear failed", t)
                     }
+                    try {
+                        appContext.getSharedPreferences("tgdrive_pdf_bookmarks", Context.MODE_PRIVATE)
+                            .edit().clear().apply()
+                    } catch (_: Throwable) {}
 
                     // 5. Purge all local cache / staging directories.
                     try { decryptedTempSweeper.wipeAll() } catch (_: Throwable) {}
+                    try { mediaThumbnailCache.clearDecryptedMemoryCache() } catch (_: Throwable) {}
+                    try {
+                        withContext(dispatchers.main) { Coil.imageLoader(appContext).memoryCache?.clear() }
+                    } catch (_: Throwable) {}
                     for (
                         dirName in listOf(
                             "backup_staging",
@@ -458,6 +476,7 @@ class SettingsViewModel @Inject constructor(
                             "image_cache",
                             "zip_extracts",
                             "share_staging",
+                            "saf_drafts",
                             "pdf_thumbs",
                             "zip_thumbs",
                             "cloud_sync",
@@ -467,12 +486,25 @@ class SettingsViewModel @Inject constructor(
                             "encrypted_thumbs",
                             "vault_sync",
                             "text_edits",
+                            "media_edits",
+                            "subs",
                             "crop_tmp",
                             "scan_tmp",
                         )
                     ) {
                         try { File(appContext.cacheDir, dirName).deleteRecursively() } catch (_: Throwable) {}
                     }
+                    try {
+                        appContext.cacheDir.listFiles()?.forEach { f ->
+                            if (
+                                f.name.startsWith("zip_export_") ||
+                                (f.name.startsWith("edited_") && f.name.endsWith(".jpg")) ||
+                                (f.name.startsWith("trimmed_") && f.name.endsWith(".mp4"))
+                            ) {
+                                runCatching { f.deleteRecursively() }
+                            }
+                        }
+                    } catch (_: Throwable) {}
                     try {
                         appContext.cacheDir.listFiles()?.forEach { f ->
                             if (f.name.startsWith("zip_export_")) {
@@ -496,6 +528,10 @@ class SettingsViewModel @Inject constructor(
             withContext(dispatchers.io) {
                 telegramClient.clearDownloadCache()
                 runCatching { decryptedTempSweeper.wipeAll() }
+                runCatching { mediaThumbnailCache.clearDecryptedMemoryCache() }
+                runCatching {
+                    withContext(dispatchers.main) { Coil.imageLoader(appContext).memoryCache?.clear() }
+                }
                 for (
                     dirName in listOf(
                         "downloads",
@@ -511,6 +547,8 @@ class SettingsViewModel @Inject constructor(
                         "upload_thumbs",
                         "cloud_sync",
                         "text_edits",
+                        "media_edits",
+                        "subs",
                         "crop_tmp",
                         "scan_tmp",
                     )
@@ -519,23 +557,29 @@ class SettingsViewModel @Inject constructor(
                 }
                 runCatching {
                     appContext.cacheDir.listFiles()?.forEach { f ->
-                        if (f.name.startsWith("zip_export_")) {
+                        if (
+                            f.name.startsWith("zip_export_") ||
+                            (f.name.startsWith("edited_") && f.name.endsWith(".jpg")) ||
+                            (f.name.startsWith("trimmed_") && f.name.endsWith(".mp4"))
+                        ) {
                             runCatching { f.deleteRecursively() }
                         }
                     }
                 }
                 val hasActiveUploads = uploadManager.uploads.value.items.any { it.status.isActive }
                 if (!hasActiveUploads) {
-                    for (dirName in listOf("upload_staging", "backup_staging", "share_staging")) {
+                    for (dirName in listOf("upload_staging", "backup_staging", "share_staging", "saf_drafts")) {
                         runCatching { File(appContext.cacheDir, dirName).deleteRecursively() }
                     }
                 } else {
                     val shareCutoff = System.currentTimeMillis() - 10L * 60 * 1000L
-                    val shareDir = File(appContext.cacheDir, "share_staging")
-                    if (shareDir.isDirectory) {
-                        shareDir.listFiles()?.forEach { f ->
-                            if (f.lastModified() < shareCutoff) {
-                                runCatching { f.deleteRecursively() }
+                    for (dirName in listOf("share_staging", "saf_drafts")) {
+                        val staleDir = File(appContext.cacheDir, dirName)
+                        if (staleDir.isDirectory) {
+                            staleDir.listFiles()?.forEach { f ->
+                                if (f.lastModified() < shareCutoff) {
+                                    runCatching { f.deleteRecursively() }
+                                }
                             }
                         }
                     }

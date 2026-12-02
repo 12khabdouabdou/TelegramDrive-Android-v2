@@ -60,6 +60,7 @@ data class ZipBrowserUiState(
     val splitPartsDownloaded: Int = 0,
     val reassemblingSplit: Boolean = false,
     val splitMergedPath: String? = null,
+    val remotePreviewOnly: Boolean = false,
 )
 
 @HiltViewModel
@@ -100,7 +101,7 @@ class ZipBrowserViewModel
                 val pinned = offlinePinStore.getPinnedFilePathSync(chatId, messageId)
                     ?.takeIf { File(it).isFile }
                 if (pinned != null) {
-                    _state.update { it.copy(resolvedLocalPath = pinned) }
+                    _state.update { it.copy(resolvedLocalPath = pinned, remotePreviewOnly = false) }
                     viewModelScope.launch(dispatchers.io) {
                         val cached = runCatching { fileCacheDao.getById(chatId, messageId) }.getOrNull()
                         if (cached != null) refreshSplitPartsState(cached.chatId, cached.fileName)
@@ -129,14 +130,65 @@ class ZipBrowserViewModel
                     runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == messageId } }.getOrNull()
                 } ?: return@launch
                 currentChatId = cached.chatId
+                currentZipName = cached.fileName
+                isVaultHinted = cached.isEncryptedVault
                 refreshSplitPartsState(cached.chatId, cached.fileName)
                 offlinePinStore.getPinnedFilePathSync(cached.chatId, cached.messageId)
                     ?.takeIf { File(it).isFile }
                     ?.let { pinned ->
-                        _state.update { it.copy(resolvedLocalPath = pinned) }
+                        _state.update { it.copy(resolvedLocalPath = pinned, remotePreviewOnly = false) }
                         return@launch
                     }
+                if (downloadManager.findItem(cached.chatId, cached.messageId) != null) {
+                    return@launch
+                }
+                if (currentZipPath == null && cached.remoteId.isNotBlank() && detectedSplitSiblings.isEmpty()) {
+                    val remoteEntries = runCatching {
+                        zipIndexService.getCachedOrPeekRemoteEntries(cached)
+                    }.getOrDefault(emptyList())
+                    if (remoteEntries.isNotEmpty()) {
+                        _state.update {
+                            it.copy(
+                                entries = remoteEntries,
+                                loading = false,
+                                error = null,
+                                zipReady = true,
+                                remotePreviewOnly = true,
+                                archiveFileName = cached.fileName,
+                                passwordRequired = remoteEntries.any { e -> e.isEncrypted },
+                                hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase(),
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 if (cached.remoteId.isNotEmpty()) {
+                    downloadManager.enqueue(
+                        DownloadItem(
+                            id = cached.messageId,
+                            chatId = cached.chatId,
+                            remoteId = cached.remoteId,
+                            fileName = cached.fileName,
+                            totalBytes = cached.fileSize,
+                        ),
+                    )
+                }
+            }
+        }
+
+        fun downloadFullArchive() {
+            val chatId = currentChatId
+            val msgId = currentMessageId
+            if (msgId == 0L) return
+            viewModelScope.launch(dispatchers.io) {
+                val cached = if (chatId != 0L) {
+                    runCatching { fileCacheDao.getById(chatId, msgId) }.getOrNull()
+                } else {
+                    runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == msgId } }.getOrNull()
+                } ?: return@launch
+                currentChatId = cached.chatId
+                _state.update { it.copy(remotePreviewOnly = false) }
+                if (cached.remoteId.isNotEmpty() && downloadManager.findItem(cached.chatId, cached.messageId) == null) {
                     downloadManager.enqueue(
                         DownloadItem(
                             id = cached.messageId,
@@ -204,6 +256,7 @@ class ZipBrowserViewModel
                             loading = false,
                             error = null,
                             zipReady = true,
+                            remotePreviewOnly = false,
                             archiveFileName = currentZipName,
                             passwordRequired = hasEncrypted,
                             unlockedPassword = cachedPassword,
@@ -405,6 +458,14 @@ class ZipBrowserViewModel
             }
         }
 
+        private fun surgicalCacheFile(outDir: File, entryName: String): File {
+            val safeName = entryName.substringAfterLast('/')
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .ifBlank { "entry.bin" }
+            val hashHex = entryName.hashCode().toUInt().toString(16)
+            return File(outDir, "${currentMessageId}_${hashHex}_$safeName")
+        }
+
         /**
          * Opens a single entry, transparently attempting the device Vault Key (and saved backup
          * passphrase) if the archive is marked vault-encrypted before prompting for a password.
@@ -413,6 +474,15 @@ class ZipBrowserViewModel
             entry: ZipEntryInfo,
             onNeedPassword: () -> Unit,
         ) {
+            if (currentZipPath == null && entry.isEncrypted) {
+                _state.update {
+                    it.copy(
+                        statusMessage = "Downloading archive to decrypt '${entry.name.substringAfterLast('/')}'…",
+                    )
+                }
+                downloadFullArchive()
+                return
+            }
             if (!entry.isEncrypted || cachedPassword != null) {
                 extractEntry(entry.name)
                 return
@@ -489,16 +559,22 @@ class ZipBrowserViewModel
                 _state.update { it.copy(extractingEntry = entryName, error = null) }
                 viewModelScope.launch(dispatchers.io) {
                     try {
-                        val entity = fileCacheDao.getById(currentChatId, currentMessageId)
                         val outDir = File(appContext.cacheDir, "zip_extracts").apply { mkdirs() }
-                        val safeName = entryName.substringAfterLast('/').ifBlank { "entry.bin" }
-                        val outFile = File(outDir, "${currentMessageId}_$safeName")
+                        val outFile = surgicalCacheFile(outDir, entryName)
+                        if (outFile.isFile && outFile.length() > 0L) {
+                            _state.update { it.copy(extractingEntry = null, extractedPath = outFile.absolutePath) }
+                            return@launch
+                        }
+                        val entity = fileCacheDao.getById(currentChatId, currentMessageId)
                         val ok = entity != null && zipIndexService.extractSingleEntrySurgical(entity, entryName, outFile)
                         if (ok) {
                             _state.update { it.copy(extractingEntry = null, extractedPath = outFile.absolutePath) }
                         } else {
                             _state.update {
-                                it.copy(extractingEntry = null, error = "Download archive to extract '$entryName'")
+                                it.copy(
+                                    extractingEntry = null,
+                                    error = "Tap 'Download Full' to extract '${entryName.substringAfterLast('/')}'",
+                                )
                             }
                         }
                     } catch (e: CancellationException) {
@@ -558,9 +634,64 @@ class ZipBrowserViewModel
             password: String? = null,
             onNeedPassword: () -> Unit = {},
         ) {
-            val zipPath = currentZipPath ?: return
+            val zipPath = currentZipPath
             if (_state.value.extractingEntry != null) return
             val targetEntry = _state.value.entries.find { it.name == entryName }
+            if (zipPath == null) {
+                if (targetEntry?.isEncrypted == true) {
+                    _state.update {
+                        it.copy(
+                            statusMessage = "Downloading archive to decrypt '${entryName.substringAfterLast('/')}'…",
+                        )
+                    }
+                    downloadFullArchive()
+                    return
+                }
+                if (currentChatId == 0L || currentMessageId == 0L) return
+                _state.update { it.copy(extractingEntry = entryName, error = null, statusMessage = null) }
+                viewModelScope.launch(dispatchers.io) {
+                    val stageDir = File(appContext.cacheDir, "zip_single_save/${System.nanoTime()}").apply { mkdirs() }
+                    try {
+                        val entity = fileCacheDao.getById(currentChatId, currentMessageId)
+                        val outFile = File(stageDir, entryName.substringAfterLast('/').ifBlank { "entry.bin" })
+                        val ok = entity != null && zipIndexService.extractSingleEntrySurgical(entity, entryName, outFile)
+                        if (!ok || !outFile.isFile || outFile.length() <= 0L) {
+                            _state.update {
+                                it.copy(
+                                    extractingEntry = null,
+                                    error = "Tap 'Download Full' to save '${entryName.substringAfterLast('/')}'",
+                                )
+                            }
+                            return@launch
+                        }
+                        val archiveFolder = currentZipName.ifBlank { "Archive" }
+                            .substringBeforeLast('.')
+                            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            .ifBlank { "Archive" }
+                        val savedOk = copyExtractedToDownloads(outFile, archiveFolder, outFile.name)
+                        if (savedOk) {
+                            _state.update {
+                                it.copy(
+                                    extractingEntry = null,
+                                    statusMessage = "Saved ${outFile.name} to Downloads/$archiveFolder",
+                                )
+                            }
+                        } else {
+                            _state.update {
+                                it.copy(extractingEntry = null, error = "Failed to save ${outFile.name} to Downloads")
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        _state.update { it.copy(extractingEntry = null) }
+                        throw e
+                    } catch (t: Throwable) {
+                        _state.update { it.copy(extractingEntry = null, error = t.message ?: "Failed to save entry") }
+                    } finally {
+                        runCatching { stageDir.deleteRecursively() }
+                    }
+                }
+                return
+            }
             val supplied = password ?: cachedPassword
             if (targetEntry?.isEncrypted == true && supplied.isNullOrBlank() && !isVaultHinted) {
                 onNeedPassword()
@@ -654,7 +785,12 @@ class ZipBrowserViewModel
             password: String? = null,
             onNeedPassword: () -> Unit = {},
         ) {
-            val zipPath = currentZipPath ?: return
+            val zipPath = currentZipPath
+            if (zipPath == null) {
+                _state.update { it.copy(statusMessage = "Downloading full archive before extracting all…") }
+                downloadFullArchive()
+                return
+            }
             if (_state.value.extractingAll) return
             val hasEncrypted = _state.value.entries.any { it.isEncrypted }
             val supplied = password ?: cachedPassword
@@ -869,7 +1005,72 @@ class ZipBrowserViewModel
             siblingImages: List<ZipEntryInfo>,
             onNeedPassword: () -> Unit,
         ) {
-            val zipPath = currentZipPath ?: return
+            val zipPath = currentZipPath
+            if (zipPath == null) {
+                if (targetEntry.isEncrypted) {
+                    _state.update {
+                        it.copy(
+                            statusMessage = "Downloading archive to decrypt '${targetEntry.name.substringAfterLast('/')}'…",
+                        )
+                    }
+                    downloadFullArchive()
+                    return
+                }
+                if (currentChatId == 0L || currentMessageId == 0L || _state.value.extractingEntry != null) return
+                _state.update { it.copy(extractingEntry = targetEntry.name, error = null) }
+                viewModelScope.launch(dispatchers.io) {
+                    try {
+                        val entity = fileCacheDao.getById(currentChatId, currentMessageId)
+                        if (entity == null) {
+                            _state.update { it.copy(extractingEntry = null, error = "Archive metadata unavailable") }
+                            return@launch
+                        }
+                        val outDir = File(appContext.cacheDir, "zip_extracts/swipe").apply { mkdirs() }
+                        val orderedSiblings = siblingImages.ifEmpty { listOf(targetEntry) }
+                        val targetIdx = orderedSiblings.indexOfFirst { it.name == targetEntry.name }
+                            .takeIf { it >= 0 } ?: 0
+                        val windowStart = (targetIdx - 2).coerceAtLeast(0)
+                        val windowEnd = (targetIdx + 2).coerceAtMost(orderedSiblings.lastIndex)
+                        val extractedList = ArrayList<Pair<Int, String>>()
+                        for (i in windowStart..windowEnd) {
+                            val e = orderedSiblings[i]
+                            if (e.isEncrypted) continue
+                            val outFile = surgicalCacheFile(outDir, e.name)
+                            val ready = (outFile.isFile && outFile.length() > 0L) ||
+                                zipIndexService.extractSingleEntrySurgical(entity, e.name, outFile)
+                            if (ready) {
+                                extractedList.add(i to outFile.absolutePath)
+                            }
+                        }
+                        val targetResult = extractedList.firstOrNull { it.first == targetIdx }
+                        if (targetResult == null) {
+                            _state.update {
+                                it.copy(
+                                    extractingEntry = null,
+                                    error = "Tap 'Download Full' to view '${targetEntry.name.substringAfterLast('/')}'",
+                                )
+                            }
+                            return@launch
+                        }
+                        val paths = extractedList.map { it.second }
+                        val initialViewerIdx = extractedList.indexOfFirst { it.first == targetIdx }.coerceAtLeast(0)
+                        _state.update {
+                            it.copy(
+                                extractingEntry = null,
+                                imageViewerData = ZipImageViewerData(paths = paths, initialIndex = initialViewerIdx),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        _state.update { it.copy(extractingEntry = null) }
+                        throw e
+                    } catch (t: Throwable) {
+                        _state.update {
+                            it.copy(extractingEntry = null, error = t.message ?: "Failed to open image")
+                        }
+                    }
+                }
+                return
+            }
             if (targetEntry.isEncrypted && cachedPassword == null) {
                 if (!isVaultHinted) {
                     onNeedPassword()

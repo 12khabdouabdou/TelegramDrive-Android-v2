@@ -8,6 +8,7 @@ import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -116,6 +117,18 @@ class BulkDeleteManager
                 try {
                     if (!permanent) {
                         val now = System.currentTimeMillis()
+                        for (item in targets) {
+                            val manifestJson = item.chunkManifestJson
+                            if (!manifestJson.isNullOrBlank()) {
+                                cloudSyncManager.noteChunkManifestRecorded(
+                                    chatId = item.chatId,
+                                    messageId = item.messageId,
+                                    manifestJson = manifestJson,
+                                    cryptoVersion = item.cryptoVersion,
+                                    schedulePush = false,
+                                )
+                            }
+                        }
                         val trashedAll = targets.map { item ->
                             TrashEntryEntity(
                                 messageId = item.messageId,
@@ -156,8 +169,11 @@ class BulkDeleteManager
                         val chunks = targets.chunked(100)
                         for ((idx, chunk) in chunks.withIndex()) {
                             val succeeded = ArrayList<FileCacheEntity>(chunk.size)
+                            val batchAllMsgIds = chunk.flatMap { allMessageIdsFor(it) }.distinct()
                             try {
-                                telegramClient.deleteMessages(chatId, chunk.map { it.messageId })
+                                for (msgSlice in batchAllMsgIds.chunked(100)) {
+                                    telegramClient.deleteMessages(chatId, msgSlice)
+                                }
                                 succeeded.addAll(chunk)
                             } catch (e: CancellationException) {
                                 throw e
@@ -167,7 +183,9 @@ class BulkDeleteManager
                                 val recoveredBatch = if (waitSec != null && waitSec in 1..60) {
                                     delay((waitSec + 1L) * 1000L)
                                     try {
-                                        telegramClient.deleteMessages(chatId, chunk.map { it.messageId })
+                                        for (msgSlice in batchAllMsgIds.chunked(100)) {
+                                            telegramClient.deleteMessages(chatId, msgSlice)
+                                        }
                                         succeeded.addAll(chunk)
                                         true
                                     } catch (eRetry: CancellationException) {
@@ -182,8 +200,9 @@ class BulkDeleteManager
                                 if (!recoveredBatch) {
                                     Log.w("BulkDeleteManager: batch delete failed (${chunk.size}), trying itemwise", t)
                                     for (item in chunk) {
+                                        val itemMsgIds = allMessageIdsFor(item)
                                         try {
-                                            telegramClient.deleteMessage(chatId, item.messageId)
+                                            deleteMessageIdsForItem(chatId, itemMsgIds)
                                             succeeded.add(item)
                                         } catch (e2: CancellationException) {
                                             throw e2
@@ -193,7 +212,7 @@ class BulkDeleteManager
                                             if (itemWait != null && itemWait in 1..60) {
                                                 delay((itemWait + 1L) * 1000L)
                                                 try {
-                                                    telegramClient.deleteMessage(chatId, item.messageId)
+                                                    deleteMessageIdsForItem(chatId, itemMsgIds)
                                                     succeeded.add(item)
                                                 } catch (e3: CancellationException) {
                                                     throw e3
@@ -209,7 +228,8 @@ class BulkDeleteManager
                                 }
                             }
                             if (succeeded.isNotEmpty()) {
-                                fileCacheDao.deleteByIds(chatId, succeeded.map { it.messageId })
+                                val deletedMsgIds = succeeded.flatMap { allMessageIdsFor(it) }.distinct()
+                                fileCacheDao.deleteByIds(chatId, deletedMsgIds)
                                 for (item in succeeded) {
                                     if (item.isPinnedOffline) {
                                         runCatching { offlinePinStore.unpinFile(chatId, item.messageId) }
@@ -218,7 +238,7 @@ class BulkDeleteManager
                                 runCatching {
                                     cloudSyncManager.onFilesDeleted(
                                         chatId = chatId,
-                                        messageIds = succeeded.map { it.messageId },
+                                        messageIds = deletedMsgIds,
                                         permanent = true,
                                     )
                                 }
@@ -307,6 +327,21 @@ class BulkDeleteManager
             _activeJobs.update { current ->
                 current.map { item ->
                     if (item.id == jobId) item.copy(completed = completed) else item
+                }
+            }
+        }
+
+        private fun allMessageIdsFor(item: FileCacheEntity): List<Long> {
+            val parts = ChunkedFileManifest.fromJson(item.chunkManifestJson)?.parts?.map { it.messageId }.orEmpty()
+            return (listOf(item.messageId) + parts).distinct()
+        }
+
+        private suspend fun deleteMessageIdsForItem(chatId: Long, messageIds: List<Long>) {
+            if (messageIds.size <= 1) {
+                telegramClient.deleteMessage(chatId, messageIds.first())
+            } else {
+                for (slice in messageIds.chunked(100)) {
+                    telegramClient.deleteMessages(chatId, slice)
                 }
             }
         }

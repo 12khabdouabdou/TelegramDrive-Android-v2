@@ -10,6 +10,7 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,62 +28,108 @@ class SmartRulesEngine @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val dispatchers: DispatchersProvider,
 ) {
-    suspend fun evaluateAndApply(file: FileCacheEntity): Int = withContext(dispatchers.io) {
-        val enabled = runCatching { smartRuleDao.getEnabled() }.getOrDefault(emptyList())
-        if (enabled.isEmpty()) return@withContext 0
-        var applied = 0
-        var currentFile = file
-        for (rule in enabled) {
-            if (!matches(rule, currentFile)) continue
-            try {
-                when (rule.actionKind.uppercase(Locale.US)) {
-                    ACTION_STAR -> {
-                        fileCacheDao.setStarred(currentFile.chatId, currentFile.messageId, true)
-                        currentFile = currentFile.copy(isStarred = true)
-                        applied++
-                    }
-                    ACTION_PIN_OFFLINE -> {
-                        fileCacheDao.setPinnedOffline(currentFile.chatId, currentFile.messageId, true)
-                        currentFile = currentFile.copy(isPinnedOffline = true)
-                        applied++
-                    }
-                    ACTION_TAG -> {
-                        val tag = rule.actionTarget.trim()
-                        if (tag.isNotEmpty()) {
-                            val existing = currentFile.userNote?.trim().orEmpty()
-                            val updatedNote = if (existing.isEmpty()) tag else "$existing, $tag"
-                            fileCacheDao.updateUserNote(currentFile.chatId, currentFile.messageId, updatedNote)
-                            currentFile = currentFile.copy(userNote = updatedNote)
+    suspend fun evaluateAndApply(file: FileCacheEntity, localSourcePath: String? = null): Int =
+        withContext(dispatchers.io) {
+            val enabled = runCatching { smartRuleDao.getEnabled() }.getOrDefault(emptyList())
+            if (enabled.isEmpty()) return@withContext 0
+            var applied = 0
+            var currentFile = file
+            for (rule in enabled) {
+                if (!matches(rule, currentFile)) continue
+                try {
+                    when (rule.actionKind.uppercase(Locale.US)) {
+                        ACTION_STAR -> {
+                            fileCacheDao.setStarred(currentFile.chatId, currentFile.messageId, true)
+                            cloudSyncManager.noteStarChanged(currentFile.chatId, currentFile.messageId, true)
+                            currentFile = currentFile.copy(isStarred = true)
                             applied++
                         }
-                    }
-                    ACTION_MOVE_TO_FOLDER -> {
-                        val targetChatId = rule.actionTarget.trim().toLongOrNull()
-                        if (targetChatId != null && targetChatId != 0L && targetChatId != currentFile.chatId) {
-                            val newMsgId = telegramClient.moveFile(
-                                fromChatId = currentFile.chatId,
-                                messageId = currentFile.messageId,
-                                toChatId = targetChatId,
-                            )
-                            if (newMsgId != 0L) {
-                                fileCacheDao.deleteById(currentFile.chatId, currentFile.messageId)
-                                val moved = currentFile.copy(chatId = targetChatId, messageId = newMsgId)
-                                fileCacheDao.upsertAll(listOf(moved))
-                                cloudSyncManager.schedulePushMetadata()
-                                currentFile = moved
+                        ACTION_PIN_OFFLINE -> {
+                            val validSrc = localSourcePath
+                                ?.takeIf { path -> File(path).let { it.isFile && it.length() > 0L } }
+                            val pinnedPath = if (validSrc != null) {
+                                offlinePinStore.pinFile(
+                                    chatId = currentFile.chatId,
+                                    messageId = currentFile.messageId,
+                                    sourcePath = validSrc,
+                                    fileName = currentFile.fileName,
+                                )
+                            } else {
+                                null
+                            }
+                            if (pinnedPath == null) {
+                                fileCacheDao.setPinnedOffline(currentFile.chatId, currentFile.messageId, true)
+                            }
+                            currentFile = currentFile.copy(isPinnedOffline = true)
+                            applied++
+                        }
+                        ACTION_TAG -> {
+                            val tag = rule.actionTarget.trim()
+                            if (tag.isNotEmpty()) {
+                                val existingParts = currentFile.userNote
+                                    ?.split(',')
+                                    ?.map { it.trim() }
+                                    ?.filter { it.isNotEmpty() }
+                                    .orEmpty()
+                                val updatedNote = if (existingParts.any { it.equals(tag, ignoreCase = true) }) {
+                                    existingParts.joinToString(", ")
+                                } else {
+                                    (existingParts + tag).joinToString(", ")
+                                }
+                                if (updatedNote != currentFile.userNote) {
+                                    fileCacheDao.updateUserNote(currentFile.chatId, currentFile.messageId, updatedNote)
+                                    cloudSyncManager.noteUserNoteChanged(
+                                        currentFile.chatId,
+                                        currentFile.messageId,
+                                        updatedNote,
+                                    )
+                                    currentFile = currentFile.copy(userNote = updatedNote)
+                                }
                                 applied++
                             }
                         }
+                        ACTION_MOVE_TO_FOLDER -> {
+                            val targetChatId = rule.actionTarget.trim().toLongOrNull()
+                            if (targetChatId != null && targetChatId != 0L && targetChatId != currentFile.chatId) {
+                                val newMsgId = telegramClient.moveFile(
+                                    fromChatId = currentFile.chatId,
+                                    messageId = currentFile.messageId,
+                                    toChatId = targetChatId,
+                                )
+                                if (newMsgId != 0L) {
+                                    if (currentFile.isPinnedOffline) {
+                                        val pinnedOld = offlinePinStore.getPinnedFilePathSync(
+                                            currentFile.chatId,
+                                            currentFile.messageId,
+                                        )
+                                        if (pinnedOld != null) {
+                                            offlinePinStore.pinFile(
+                                                chatId = targetChatId,
+                                                messageId = newMsgId,
+                                                sourcePath = pinnedOld,
+                                                fileName = currentFile.fileName,
+                                            )
+                                        }
+                                        offlinePinStore.unpinFile(currentFile.chatId, currentFile.messageId)
+                                    }
+                                    fileCacheDao.deleteById(currentFile.chatId, currentFile.messageId)
+                                    val moved = currentFile.copy(chatId = targetChatId, messageId = newMsgId)
+                                    fileCacheDao.upsertAll(listOf(moved))
+                                    cloudSyncManager.schedulePushMetadata()
+                                    currentFile = moved
+                                    applied++
+                                }
+                            }
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w("SmartRulesEngine: rule ${rule.id} failed", t)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.w("SmartRulesEngine: rule ${rule.id} failed", t)
             }
+            applied
         }
-        applied
-    }
 
     companion object {
         const val TRIGGER_UPLOAD_COMPLETE = "UPLOAD_COMPLETE"

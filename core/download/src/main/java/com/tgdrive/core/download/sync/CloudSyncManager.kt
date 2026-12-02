@@ -170,6 +170,8 @@ class CloudSyncManager private constructor(
         ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
     private val localVaultContentHashTimestamps =
         ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
+    private val localChunkManifests =
+        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudChunkManifestRecord>()
 
     private val syncDir: File
         get() = File(ctx.cacheDir, "cloud_sync").apply { mkdirs() }
@@ -546,6 +548,30 @@ class CloudSyncManager private constructor(
         return CloudContentHashValue(rec.sha256, rec.originalSize)
     }
 
+    fun noteChunkManifestRecorded(
+        chatId: Long,
+        messageId: Long,
+        manifestJson: String,
+        cryptoVersion: Int = 0,
+        schedulePush: Boolean = true,
+    ) {
+        val clean = manifestJson.trim()
+        if (clean.isEmpty()) return
+        localChunkManifests[chatId to messageId] = CloudSyncCodec.CloudChunkManifestRecord(
+            chatId = chatId,
+            messageId = messageId,
+            manifestJson = clean,
+            cryptoVersion = cryptoVersion,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        if (schedulePush) schedulePushMetadata()
+    }
+
+    fun getCloudChunkManifest(chatId: Long, messageId: Long): Pair<String, Int>? {
+        val rec = localChunkManifests[chatId to messageId] ?: return null
+        return rec.manifestJson to rec.cryptoVersion
+    }
+
     /**
      * Uploads an encrypted `.tgethumb` blob to `"TelegramDrive System"` and indexes its
      * `remoteId` in the LWW metadata snapshot so thumbnails follow across installs/devices.
@@ -624,6 +650,7 @@ class CloudSyncManager private constructor(
         }
         if (!permanent) return@withContext
 
+        distinctIds.forEach { localChunkManifests.remove(chatId to it) }
         val now = System.currentTimeMillis()
         val encDir = File(ctx.cacheDir, "encrypted_thumbs")
         val plainDir = File(ctx.cacheDir, "media_thumbs")
@@ -1246,6 +1273,21 @@ class CloudSyncManager private constructor(
         }
         localLockedFolderTimestamps.forEach { (id, rec) -> lockedFoldersMap[id] = rec }
 
+        val chunkManifestsMap = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudChunkManifestRecord>()
+        files.forEach { f ->
+            val manifest = f.chunkManifestJson?.takeIf { it.isNotBlank() } ?: return@forEach
+            val key = f.chatId to f.messageId
+            chunkManifestsMap[key] = localChunkManifests[key]
+                ?: CloudSyncCodec.CloudChunkManifestRecord(
+                    chatId = f.chatId,
+                    messageId = f.messageId,
+                    manifestJson = manifest,
+                    cryptoVersion = f.cryptoVersion,
+                    updatedAtMs = maxOf(f.date, f.lastAccessed),
+                )
+        }
+        localChunkManifests.forEach { (key, rec) -> chunkManifestsMap[key] = rec }
+
         return CloudSyncCodec.CloudMetaSnapshot(
             version = 1,
             updatedAtMs = System.currentTimeMillis(),
@@ -1265,6 +1307,7 @@ class CloudSyncManager private constructor(
             pinnedOfflineFolders = pinnedFoldersMap.values.toList(),
             lockedFolders = lockedFoldersMap.values.toList(),
             customVirtualFolders = localCustomVirtualFolders.values.toList(),
+            chunkManifests = chunkManifestsMap.values.toList(),
         )
     }
 
@@ -1504,6 +1547,15 @@ class CloudSyncManager private constructor(
         }
         if (contentHashUpdates.isNotEmpty()) {
             runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
+        }
+        merged.chunkManifests.forEach { rec ->
+            localChunkManifests[rec.chatId to rec.messageId] = rec
+            val local = existingByKey[rec.chatId to rec.messageId]
+            if (local != null && local.chunkManifestJson != rec.manifestJson) {
+                runCatching {
+                    fileCacheDao.updateChunkManifest(rec.chatId, rec.messageId, rec.manifestJson, rec.cryptoVersion)
+                }
+            }
         }
         merged.pinnedOfflineFolders.forEach { pf ->
             localPinnedFolderTimestamps[pf.channelId] = pf
@@ -1800,6 +1852,7 @@ class CloudSyncManager private constructor(
         localEncryptedThumbTimestamps.clear()
         localContentHashTimestamps.clear()
         localVaultContentHashTimestamps.clear()
+        localChunkManifests.clear()
         lastSessionSyncMs = 0L
         lastSessionVaultSynced = false
         runCatching { virtualPathOverlayFile.delete() }

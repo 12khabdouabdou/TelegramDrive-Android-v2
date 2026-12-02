@@ -14,6 +14,7 @@ import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.dao.TrashEntryDao
+import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.feature.autobackup.diff.Sha256Calculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -108,6 +109,7 @@ class FreeUpSpaceViewModel @Inject constructor(
     private val folderDao: FolderDao,
     private val fileCacheDao: FileCacheDao,
     private val trashEntryDao: TrashEntryDao,
+    private val telegramClient: TelegramClient,
     private val sha256Calculator: Sha256Calculator,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val ctx: Context,
@@ -186,7 +188,8 @@ class FreeUpSpaceViewModel @Inject constructor(
             FreeUpAgeFilter.OLDER_30_DAYS -> now - 30L * 86_400_000L
         }
         return source.filter { item ->
-            val ageOk = if (ageFilter == FreeUpAgeFilter.ALL) true else item.syncedAt <= ageCutoff
+            val effectiveAgeTs = item.lastModified.takeIf { it > 0L } ?: item.syncedAt
+            val ageOk = if (ageFilter == FreeUpAgeFilter.ALL) true else effectiveAgeTs <= ageCutoff
             if (!ageOk) return@filter false
             val bucket = classifyFile(item.mimeType, item.displayName)
             when (mediaFilter) {
@@ -202,6 +205,7 @@ class FreeUpSpaceViewModel @Inject constructor(
         val folderChannelById = runCatching {
             folderDao.getAll().associate { it.id to it.channelId }
         }.getOrDefault(emptyMap())
+        val selfChatId = runCatching { telegramClient.myUserId() }.getOrDefault(0L).takeIf { it != 0L }
         val cachedEntities = runCatching { fileCacheDao.getAll() }.getOrDefault(emptyList())
         val cachedByKey = cachedEntities.associateBy { it.chatId to it.messageId }
         val cachedByMsgIdFallback = cachedEntities.associateBy { it.messageId }
@@ -212,9 +216,9 @@ class FreeUpSpaceViewModel @Inject constructor(
         val synced = syncedFileDao.getAll().distinctBy { it.localPath }
         val result = ArrayList<ReclaimableFile>()
         for (entry in synced) {
-            val folderChannelId = entry.folderId?.let { folderChannelById[it] }
+            val resolvedChannelId = entry.folderId?.let { folderChannelById[it] } ?: selfChatId
             val verified = FreeUpSpacePolicy.isVerifiedInCloud(
-                folderChannelId = folderChannelId,
+                folderChannelId = resolvedChannelId,
                 telegramMessageId = entry.telegramMessageId,
                 cachedKeys = cachedByKey.keys,
                 cachedMsgIdsFallback = cachedByMsgIdFallback.keys,
@@ -222,8 +226,8 @@ class FreeUpSpaceViewModel @Inject constructor(
                 trashedMsgIdsFallback = trashedMsgIdsFallback,
             )
             if (!verified) continue
-            val cached = if (folderChannelId != null) {
-                cachedByKey[folderChannelId to entry.telegramMessageId]
+            val cached = if (resolvedChannelId != null) {
+                cachedByKey[resolvedChannelId to entry.telegramMessageId]
             } else {
                 cachedByMsgIdFallback[entry.telegramMessageId]
             } ?: continue
@@ -233,44 +237,54 @@ class FreeUpSpaceViewModel @Inject constructor(
                 val uri = runCatching { Uri.parse(path) }.getOrNull() ?: continue
                 val doc = runCatching { DocumentFile.fromSingleUri(ctx, uri) }.getOrNull()
                 if (doc != null && doc.exists()) {
+                    val docLen = doc.length().coerceAtLeast(0L)
+                    val docMod = doc.lastModified().coerceAtLeast(0L)
+                    if (!FreeUpSpacePolicy.matchesUnchangedMetadata(entry.size, entry.lastModified, docLen, docMod)) {
+                        continue
+                    }
                     val name = doc.name?.takeIf { it.isNotBlank() }
                         ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
                         ?: "file_${entry.id}"
-                    val mime = cached?.mimeType ?: doc.type
+                    val mime = cached.mimeType ?: doc.type
                     val bucket = classifyFile(mime, name)
-                    val thumb = cached?.thumbnailPath?.takeIf { File(it).isFile }
+                    val thumb = cached.thumbnailPath?.takeIf { File(it).isFile }
                         ?: if (bucket == FileBucket.IMAGES || bucket == FileBucket.VIDEOS) path else null
-                    val length = if (entry.size > 0L) entry.size else doc.length().coerceAtLeast(0L)
+                    val length = if (entry.size > 0L) entry.size else docLen
                     result += ReclaimableFile(
                         id = entry.id,
                         localPath = path,
                         displayName = name,
                         size = length,
                         syncedAt = entry.syncedAt,
-                        lastModified = doc.lastModified().coerceAtLeast(0L),
+                        lastModified = entry.lastModified.takeIf { it > 0L } ?: docMod,
                         mimeType = mime,
                         sha256 = entry.sha256,
-                        verifiedInCloud = cached != null,
+                        verifiedInCloud = true,
                         thumbnailUri = thumb,
                     )
                 }
             } else {
                 val file = File(path)
                 if (file.isFile) {
-                    val mime = cached?.mimeType
+                    val fileLen = file.length()
+                    val fileMod = file.lastModified().coerceAtLeast(0L)
+                    if (!FreeUpSpacePolicy.matchesUnchangedMetadata(entry.size, entry.lastModified, fileLen, fileMod)) {
+                        continue
+                    }
+                    val mime = cached.mimeType
                     val bucket = classifyFile(mime, file.name)
-                    val thumb = cached?.thumbnailPath?.takeIf { File(it).isFile }
+                    val thumb = cached.thumbnailPath?.takeIf { File(it).isFile }
                         ?: if (bucket == FileBucket.IMAGES || bucket == FileBucket.VIDEOS) path else null
                     result += ReclaimableFile(
                         id = entry.id,
                         localPath = path,
                         displayName = file.name,
-                        size = if (entry.size > 0L) entry.size else file.length(),
+                        size = if (entry.size > 0L) entry.size else fileLen,
                         syncedAt = entry.syncedAt,
-                        lastModified = file.lastModified().coerceAtLeast(0L),
+                        lastModified = entry.lastModified.takeIf { it > 0L } ?: fileMod,
                         mimeType = mime,
                         sha256 = entry.sha256,
-                        verifiedInCloud = cached != null,
+                        verifiedInCloud = true,
                         thumbnailUri = thumb,
                     )
                 }
@@ -310,32 +324,29 @@ class FreeUpSpaceViewModel @Inject constructor(
                         skippedModified++
                         continue
                     }
-                    if (current.verifyShaBeforeDelete) {
-                        if (!item.sha256.isNullOrBlank()) {
-                            val actualSha = sha256Calculator.compute(item.localPath)
-                            if (!FreeUpSpacePolicy.shouldDeleteAfterShaCheck(true, item.sha256, actualSha)) {
-                                Log.w("FreeUpSpace: skipping ${item.displayName} (SHA mismatch or unreadable local file)")
-                                skippedModified++
-                                continue
-                            }
+                    val (actualSize, actualMod) = if (item.localPath.startsWith("content://")) {
+                        val uri = runCatching { Uri.parse(item.localPath) }.getOrNull()
+                        val doc = uri?.let { runCatching { DocumentFile.fromSingleUri(ctx, it) }.getOrNull() }
+                        if (doc != null && doc.exists()) {
+                            doc.length().coerceAtLeast(0L) to doc.lastModified().coerceAtLeast(0L)
                         } else {
-                            val (actualSize, actualMod) = if (item.localPath.startsWith("content://")) {
-                                val uri = runCatching { Uri.parse(item.localPath) }.getOrNull()
-                                val doc = uri?.let { runCatching { DocumentFile.fromSingleUri(ctx, it) }.getOrNull() }
-                                if (doc != null && doc.exists()) {
-                                    doc.length().coerceAtLeast(0L) to doc.lastModified().coerceAtLeast(0L)
-                                } else {
-                                    -1L to 0L
-                                }
-                            } else {
-                                val f = File(item.localPath)
-                                if (f.isFile) f.length() to f.lastModified().coerceAtLeast(0L) else -1L to 0L
-                            }
-                            if (!FreeUpSpacePolicy.matchesUnchangedMetadata(item.size, item.lastModified, actualSize, actualMod)) {
-                                Log.w("FreeUpSpace: skipping ${item.displayName} (local size/mtime changed since sync)")
-                                skippedModified++
-                                continue
-                            }
+                            -1L to 0L
+                        }
+                    } else {
+                        val f = File(item.localPath)
+                        if (f.isFile) f.length() to f.lastModified().coerceAtLeast(0L) else -1L to 0L
+                    }
+                    if (!FreeUpSpacePolicy.matchesUnchangedMetadata(item.size, item.lastModified, actualSize, actualMod)) {
+                        Log.w("FreeUpSpace: skipping ${item.displayName} (local size/mtime changed since scan)")
+                        skippedModified++
+                        continue
+                    }
+                    if (current.verifyShaBeforeDelete && !item.sha256.isNullOrBlank()) {
+                        val actualSha = sha256Calculator.compute(item.localPath)
+                        if (!FreeUpSpacePolicy.shouldDeleteAfterShaCheck(true, item.sha256, actualSha)) {
+                            Log.w("FreeUpSpace: skipping ${item.displayName} (SHA mismatch or unreadable local file)")
+                            skippedModified++
+                            continue
                         }
                     }
 
@@ -355,6 +366,7 @@ class FreeUpSpaceViewModel @Inject constructor(
                         false
                     }
                     if (deleted) {
+                        runCatching { syncedFileDao.deleteById(item.id) }
                         freedCount++
                         freedBytes += item.size.coerceAtLeast(0L)
                     }

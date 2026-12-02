@@ -32,6 +32,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,45 +42,70 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.core.telegram.TelegramMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * Zero-byte Forward-to-Drive chat browser: browses recent Telegram chats and copies
- * messages directly into the active Drive channel using `copyFile` without downloading.
+ * messages directly into the selected Drive channel using `copyFile` without downloading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForwardToDriveSheet(
     targetChatId: Long,
     targetFolderTitle: String,
+    destinationFolders: List<FolderEntity>,
     telegramClient: TelegramClient,
     onRunSavedMessagesInbox: suspend () -> Int,
-    onCopiedCount: (Int) -> Unit,
+    onCopiedMessages: (destChatId: Long, destTitle: String, messages: List<TelegramMessage>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    var activeTargetChatId by remember(targetChatId) { mutableLongStateOf(targetChatId) }
+    val activeTargetTitle = remember(activeTargetChatId, destinationFolders, targetFolderTitle) {
+        destinationFolders.firstOrNull { it.channelId == activeTargetChatId }?.title ?: targetFolderTitle
+    }
     var chats by remember { mutableStateOf<List<TelegramFolder>>(emptyList()) }
     var selectedChat by remember { mutableStateOf<TelegramFolder?>(null) }
     var messages by remember { mutableStateOf<List<TelegramMessage>>(emptyList()) }
     var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var loading by remember { mutableStateOf(true) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var fetchJob by remember { mutableStateOf<Job?>(null) }
+
+    val filteredSourceChats = remember(chats, activeTargetChatId) {
+        chats.filter { it.chatId != activeTargetChatId }
+    }
 
     LaunchedEffect(Unit) {
         loading = true
-        chats = runCatching { telegramClient.listRecentTelegramChats(40) }
-            .getOrDefault(emptyList())
-            .filter { it.chatId != targetChatId }
-        val first = chats.firstOrNull()
+        chats = runCatching { telegramClient.listRecentTelegramChats(40) }.getOrDefault(emptyList())
+        val first = chats.firstOrNull { it.chatId != activeTargetChatId }
         selectedChat = first
         if (first != null) {
             messages = runCatching { telegramClient.fetchMessages(first.chatId, 0L, 40) }.getOrDefault(emptyList())
         }
         loading = false
+    }
+
+    LaunchedEffect(activeTargetChatId, chats) {
+        if (selectedChat?.chatId == activeTargetChatId) {
+            val next = filteredSourceChats.firstOrNull()
+            selectedChat = next
+            selectedMessageIds = emptySet()
+            fetchJob?.cancel()
+            messages = if (next != null) {
+                runCatching { telegramClient.fetchMessages(next.chatId, 0L, 40) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -95,12 +121,29 @@ fun ForwardToDriveSheet(
             ) {
                 Icon(Icons.Filled.ForwardToInbox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "Forward to $targetFolderTitle (0-Byte Copy)",
+                    text = "Forward to $activeTargetTitle (0-Byte Copy)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            if (destinationFolders.size > 1) {
+                Text(
+                    text = "Destination folder",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(destinationFolders, key = { it.channelId }) { dest ->
+                        FilterChip(
+                            selected = activeTargetChatId == dest.channelId,
+                            onClick = { activeTargetChatId = dest.channelId },
+                            label = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
             }
 
             OutlinedButton(
@@ -127,20 +170,24 @@ fun ForwardToDriveSheet(
                 )
             }
 
-            if (chats.isNotEmpty()) {
+            if (filteredSourceChats.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(chats, key = { it.chatId }) { chat ->
+                    items(filteredSourceChats, key = { it.chatId }) { chat ->
                         FilterChip(
                             selected = selectedChat?.chatId == chat.chatId,
                             onClick = {
                                 selectedChat = chat
                                 selectedMessageIds = emptySet()
-                                scope.launch {
+                                fetchJob?.cancel()
+                                fetchJob = scope.launch {
                                     loading = true
-                                    messages = runCatching {
-                                        telegramClient.fetchMessages(chat.chatId, 0L, 40)
-                                    }.getOrDefault(emptyList())
-                                    loading = false
+                                    try {
+                                        messages = runCatching {
+                                            telegramClient.fetchMessages(chat.chatId, 0L, 40)
+                                        }.getOrDefault(emptyList())
+                                    } finally {
+                                        loading = false
+                                    }
                                 }
                             },
                             label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -198,18 +245,24 @@ fun ForwardToDriveSheet(
             Button(
                 onClick = {
                     val srcChat = selectedChat ?: return@Button
-                    val picks = selectedMessageIds.toList()
+                    val picks = messages.filter { it.id in selectedMessageIds }
                     scope.launch {
                         loading = true
-                        var copied = 0
-                        for (mid in picks) {
-                            val res = runCatching {
-                                telegramClient.copyFile(srcChat.chatId, mid, targetChatId)
-                            }.getOrDefault(0L)
-                            if (res != 0L) copied++
+                        val copiedList = mutableListOf<TelegramMessage>()
+                        for (msg in picks) {
+                            val newId = try {
+                                telegramClient.copyFile(srcChat.chatId, msg.id, activeTargetChatId)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                0L
+                            }
+                            if (newId != 0L) {
+                                copiedList.add(msg.copy(id = newId, chatId = activeTargetChatId))
+                            }
                         }
                         loading = false
-                        onCopiedCount(copied)
+                        onCopiedMessages(activeTargetChatId, activeTargetTitle, copiedList)
                         onDismiss()
                     }
                 },

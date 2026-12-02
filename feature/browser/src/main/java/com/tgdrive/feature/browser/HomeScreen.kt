@@ -1036,16 +1036,18 @@ fun HomeScreen(
     }
 
     if (showForwardToDriveSheet) {
-        val targetFolder = state.folders.firstOrNull { !it.isVault }
+        val nonVaultFolders = remember(state.folders) { state.folders.filter { !it.isVault } }
+        val targetFolder = nonVaultFolders.firstOrNull()
         val targetChat = targetFolder?.channelId ?: state.savedMessagesChatId
         val targetTitle = targetFolder?.title ?: "Saved Messages"
         if (targetChat != 0L) {
             ForwardToDriveSheet(
                 targetChatId = targetChat,
                 targetFolderTitle = targetTitle,
+                destinationFolders = nonVaultFolders,
                 telegramClient = vm.clientForForward,
                 onRunSavedMessagesInbox = vm::runSavedMessagesInbox,
-                onCopiedCount = { count -> vm.showMessage("Copied $count file(s) to $targetTitle") },
+                onCopiedMessages = vm::recordForwardedMessages,
                 onDismiss = { showForwardToDriveSheet = false },
             )
         }

@@ -3,6 +3,7 @@ package com.tgdrive.feature.autobackup.worker
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.tgdrive.core.common.Log
@@ -67,6 +68,9 @@ class BackupWorker @AssistedInject constructor(
         const val KEY_OVERRIDE_FOLDER_URI = "override_folder_uri"
         const val KEY_OVERRIDE_TARGET_ID = "override_target_id"
     }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        notifier.buildForegroundInfo("autobackup", 0, 0, null)
 
     override suspend fun doWork(): Result {
         val jobId = inputData.getString(KEY_JOB_ID) ?: java.util.UUID.randomUUID().toString()
@@ -159,7 +163,7 @@ class BackupWorker @AssistedInject constructor(
             }
         } catch (t: CancellationException) {
             Log.i("BackupWorker: $effectiveJobId coroutine cancelled")
-            Result.success(workDataOf(KEY_JOB_ID to effectiveJobId))
+            throw t
         } catch (t: Throwable) {
             // LAST RESORT: catch EVERYTHING. This prevents the app from
             // hard-crashing no matter what goes wrong inside the orchestrator.

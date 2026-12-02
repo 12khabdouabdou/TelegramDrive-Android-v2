@@ -414,8 +414,7 @@ class BackupOrchestrator @Inject constructor(
                         syncedFileDao.forFolder(queryFolderId)
                     }
                     val already = if (
-                        duplicateDetector.isChatHydrated(destChatId) &&
-                        dupIndex.allRows.isNotEmpty() &&
+                        duplicateDetector.hasConfirmedRemoteScan(destChatId) &&
                         rawAlready.isNotEmpty()
                     ) {
                         val liveMsgIds = dupIndex.allRows.mapTo(HashSet()) { it.messageId }
@@ -742,6 +741,14 @@ class BackupOrchestrator @Inject constructor(
                                 break
                             }
                             val liveAtStart = currentLivePrefs()
+                            if (!isManual && checkBatterySkipReason(liveAtStart.backupMinBatteryPercent) != null) {
+                                abortedMidLoop.set(true)
+                                break
+                            }
+                            if (!isManual && !liveAtStart.backupOnCellular && isNetworkMetered()) {
+                                abortedMidLoop.set(true)
+                                break
+                            }
                             if (isMetered && liveAtStart.backupCellularDailyLimitMb > 0 &&
                                 usedCellularCounter.get() >= cellularLimitBytes
                             ) {
@@ -1085,12 +1092,12 @@ class BackupOrchestrator @Inject constructor(
                                     val remBytes = (totalBytesAll - totalBytesDone).coerceAtLeast(0L)
                                     val etaSec = if (overallSpeed > 0L) remBytes / overallSpeed else -1L
                                     val sub = buildNotifSubtext(staged.effectiveName, overallSpeed, etaSec)
-                                    runCatching { setForeground(jobId, doneCount, filesToUpload, sub) }
                                     val nowAfter = System.currentTimeMillis()
                                     val prevAfter = lastNotifMs.get()
                                     val throttled = nowAfter - prevAfter >= 1_000L &&
                                         lastNotifMs.compareAndSet(prevAfter, nowAfter)
                                     if (doneCount == filesToUpload || throttled) {
+                                        runCatching { setForeground(jobId, doneCount, filesToUpload, sub) }
                                         runCatching { notifier.showForeground(jobId, doneCount, filesToUpload, sub) }
                                     }
 

@@ -136,7 +136,7 @@ fun DecryptFileDialog(
                                     if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
                                         onSaveAsVaultPassphrase?.invoke(trimmed)
                                     }
-                                    onDecryptAndOpen(passphrase.takeIf { it.isNotBlank() })
+                                    onDecryptAndOpen(trimmed)
                                 }
                             },
                         ),
@@ -197,7 +197,7 @@ fun DecryptFileDialog(
                             if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
                                 onSaveAsVaultPassphrase?.invoke(trimmed)
                             }
-                            onDecryptAndSave(passphrase.takeIf { it.isNotBlank() })
+                            onDecryptAndSave(trimmed)
                         },
                     ) {
                         Text(stringResource(R.string.decrypt_action_save))
@@ -209,7 +209,7 @@ fun DecryptFileDialog(
                             if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
                                 onSaveAsVaultPassphrase?.invoke(trimmed)
                             }
-                            onDecryptAndOpen(passphrase.takeIf { it.isNotBlank() })
+                            onDecryptAndOpen(trimmed)
                         },
                     ) {
                         Text(stringResource(R.string.decrypt_action_open))

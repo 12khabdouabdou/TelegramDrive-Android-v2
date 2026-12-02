@@ -31,6 +31,8 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -133,7 +135,10 @@ class StagingManager @Inject constructor(
     ): StageOutcome {
         val cleanName = sanitizeStagingFileName(displayName)
         val willCompress = quality == BackupQuality.STORAGE_SAVER &&
-            shouldTryStorageSaver(cleanName, mimeType, expectedSize)
+            (
+                shouldTryStorageSaver(cleanName, mimeType, expectedSize) ||
+                    shouldTryVideoStorageSaver(cleanName, mimeType, expectedSize)
+                )
 
         if (encrypt && !willCompress) {
             val neededBytes = expectedSize + (expectedSize / 50L) + 65_536L
@@ -411,8 +416,8 @@ class StagingManager @Inject constructor(
         val parent = source.parentFile ?: stagingDir
         val outFile = File(parent, "saver_vid_${source.nameWithoutExtension}.mp4")
         val latch = CountDownLatch(1)
-        var succeeded = false
-        var activeTransformer: Transformer? = null
+        val succeeded = AtomicBoolean(false)
+        val activeTransformer = AtomicReference<Transformer?>(null)
         val mainHandler = Handler(Looper.getMainLooper())
         mainHandler.post {
             runCatching {
@@ -422,7 +427,7 @@ class StagingManager @Inject constructor(
                     .addListener(
                         object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                                succeeded = true
+                                succeeded.set(true)
                                 latch.countDown()
                             }
 
@@ -432,23 +437,30 @@ class StagingManager @Inject constructor(
                                 exportException: ExportException,
                             ) {
                                 Log.w("StagingManager: Media3 Transformer error", exportException)
-                                succeeded = false
+                                succeeded.set(false)
                                 latch.countDown()
                             }
                         },
                     )
                     .build()
-                activeTransformer = transformer
+                activeTransformer.set(transformer)
                 transformer.start(MediaItem.fromUri(Uri.fromFile(source)), outFile.absolutePath)
             }.onFailure { t ->
                 Log.w("StagingManager: Media3 Transformer start failed", t)
                 latch.countDown()
             }
         }
-        val finished = latch.await(180L, TimeUnit.SECONDS)
-        if (!finished || !succeeded || !outFile.isFile || outFile.length() <= 0L) {
+        val finished = try {
+            latch.await(180L, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            mainHandler.post { runCatching { activeTransformer.get()?.cancel() } }
+            outFile.delete()
+            return null
+        }
+        if (!finished || !succeeded.get() || !outFile.isFile || outFile.length() <= 0L) {
             if (!finished) {
-                mainHandler.post { runCatching { activeTransformer?.cancel() } }
+                mainHandler.post { runCatching { activeTransformer.get()?.cancel() } }
             }
             outFile.delete()
             return null
@@ -522,7 +534,7 @@ class StagingManager @Inject constructor(
         var bitmap = BitmapFactory.decodeFile(source.absolutePath, decodeOpts) ?: return null
         var rotated: Bitmap? = null
         var scaled: Bitmap? = null
-        val outFile = File(stagingDir, "${source.name}_saver.jpg")
+        val outFile = File(source.parentFile ?: stagingDir, "${source.name}_saver.jpg")
         try {
             val orientation = runCatching {
                 ExifInterface(source.absolutePath).getAttributeInt(

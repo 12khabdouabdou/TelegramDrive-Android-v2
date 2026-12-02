@@ -273,4 +273,46 @@ class CloudSyncCodecTest {
         assertThat(merged.customVirtualFolders.first { it.virtualPath == "Old" }.deleted).isTrue()
         assertThat(merged.customVirtualFolders.any { it.chatId == 30L && it.virtualPath == "Projects/Alpha" }).isTrue()
     }
+
+    @Test
+    fun `chunkManifests round trip and merge LWW`() {
+        val local = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 100L,
+            chunkManifests = listOf(
+                CloudSyncCodec.CloudChunkManifestRecord(
+                    chatId = 10L,
+                    messageId = 200L,
+                    manifestJson = "{\"v\":1}",
+                    cryptoVersion = 2,
+                    updatedAtMs = 100L,
+                ),
+            ),
+        )
+        val remote = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 200L,
+            chunkManifests = listOf(
+                CloudSyncCodec.CloudChunkManifestRecord(
+                    chatId = 10L,
+                    messageId = 200L,
+                    manifestJson = "{\"v\":2}",
+                    cryptoVersion = 2,
+                    updatedAtMs = 250L,
+                ),
+                CloudSyncCodec.CloudChunkManifestRecord(
+                    chatId = 20L,
+                    messageId = 300L,
+                    manifestJson = "{\"parts\":[]}",
+                    cryptoVersion = 0,
+                    updatedAtMs = 220L,
+                ),
+            ),
+        )
+        val roundTripped = CloudSyncCodec.decodeMetaGzip(CloudSyncCodec.encodeMetaGzip(local))!!
+        assertThat(roundTripped.chunkManifests).containsExactlyElementsIn(local.chunkManifests)
+
+        val merged = CloudSyncCodec.mergeMeta(local, remote)
+        assertThat(merged.chunkManifests).hasSize(2)
+        assertThat(merged.chunkManifests.first { it.chatId == 10L && it.messageId == 200L }.manifestJson)
+            .isEqualTo("{\"v\":2}")
+    }
 }

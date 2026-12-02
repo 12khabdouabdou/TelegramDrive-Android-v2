@@ -522,4 +522,9 @@
     <string name="photos_zoom_year">Year</string>
     <string name="photos_device_media">Device photos</string>
     <string name="photos_delete_device_copy">Delete from device</string>
+    <string name="vault_gallery_close">Close Vault Gallery</string>
+    <string name="vault_gallery_unavailable">RAM preview unavailable — tap file in Vault to decrypt full item</string>
+    <string name="zip_remote_preview_title">Instant Remote Browse</string>
+    <string name="zip_remote_preview_desc">Entries open surgically on demand without full download</string>
+    <string name="zip_remote_preview_action">Download Full</string>
 </resources>

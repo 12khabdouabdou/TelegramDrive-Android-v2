@@ -83,9 +83,9 @@ fun FileDetailsSheet(
     isDownloaded: Boolean,
     onDownload: () -> Unit,
     onCopyToDownloads: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit,
-    onToggleStar: () -> Unit,
+    onMove: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    onToggleStar: (() -> Unit)? = null,
     isPinnedOffline: Boolean = item.isPinnedOffline,
     onTogglePinOffline: (() -> Unit)? = null,
     onShareLink: (() -> Unit)? = null,
@@ -195,16 +195,18 @@ fun FileDetailsSheet(
                     onDownload()
                     onDismiss()
                 }
-                QuickActionTile(
-                    icon = if (item.isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    label = stringResource(
-                        if (item.isStarred) R.string.details_quick_unstar else R.string.details_quick_star,
-                    ),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    onToggleStar()
-                    onDismiss()
+                if (onToggleStar != null) {
+                    QuickActionTile(
+                        icon = if (item.isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        label = stringResource(
+                            if (item.isStarred) R.string.details_quick_unstar else R.string.details_quick_star,
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onToggleStar()
+                        onDismiss()
+                    }
                 }
                 when {
                     onTogglePinOffline != null -> {
@@ -232,14 +234,16 @@ fun FileDetailsSheet(
                         }
                     }
                 }
-                QuickActionTile(
-                    icon = Icons.Filled.Delete,
-                    label = stringResource(R.string.browser_action_delete),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    onDelete()
-                    onDismiss()
+                if (onDelete != null) {
+                    QuickActionTile(
+                        icon = Icons.Filled.Delete,
+                        label = stringResource(R.string.browser_action_delete),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onDelete()
+                        onDismiss()
+                    }
                 }
             }
 
@@ -349,13 +353,15 @@ fun FileDetailsSheet(
                     onDismiss()
                 }
             }
-            ActionRow(
-                icon = Icons.Filled.DriveFileMove,
-                label = stringResource(R.string.details_move),
-                tint = MaterialTheme.colorScheme.primary,
-            ) {
-                onMove()
-                onDismiss()
+            if (onMove != null) {
+                ActionRow(
+                    icon = Icons.Filled.DriveFileMove,
+                    label = stringResource(R.string.details_move),
+                    tint = MaterialTheme.colorScheme.primary,
+                ) {
+                    onMove()
+                    onDismiss()
+                }
             }
             if (onMakeCopy != null) {
                 ActionRow(

@@ -439,6 +439,13 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             val prefs = ep.appPreferences().data.first()
             if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
             val (cid, mid) = fileKey
+            val item = ep.fileCacheDao().getById(cid, mid) ?: throw FileNotFoundException("File not found")
+            val lockedChatIds = prefs.lockedFolderIdsAsLong()
+            val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
+            val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
+            if (SafVisibilityFilter.isHiddenFile(item, trashedIds, vaultChatIds, lockedChatIds)) {
+                throw FileNotFoundException("Cannot rename hidden or locked document")
+            }
             ep.fileCacheDao().updateFileName(cid, mid, cleanName)
             ep.cloudSyncManager().noteFileRenamed(cid, mid, cleanName)
             runCatching { ep.telegramClient().renameFile(cid, mid, cleanName) }
@@ -451,8 +458,13 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         runBlocking {
             val prefs = ep.appPreferences().data.first()
             if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
+            val lockedChatIds = prefs.lockedFolderIdsAsLong()
+            val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
             val vdir = SafDocId.parseVirtualDir(documentId)
             if (vdir != null) {
+                if (vdir.first in vaultChatIds || vdir.first in lockedChatIds) {
+                    throw FileNotFoundException("Cannot delete private folder")
+                }
                 ep.cloudSyncManager().noteCustomVirtualFolderChanged(vdir.first, vdir.second, deleted = true)
                 return@runBlocking
             }
@@ -460,6 +472,10 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 ?: throw FileNotFoundException("Cannot delete $documentId")
             val (cid, mid) = fileKey
             val item = ep.fileCacheDao().getById(cid, mid) ?: throw FileNotFoundException("File not found")
+            val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
+            if (SafVisibilityFilter.isHiddenFile(item, trashedIds, vaultChatIds, lockedChatIds)) {
+                throw FileNotFoundException("Cannot delete hidden or locked document")
+            }
             ep.trashEntryDao().upsertAll(
                 listOf(
                     TrashEntryEntity(

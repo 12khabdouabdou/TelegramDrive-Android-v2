@@ -119,8 +119,8 @@ internal fun VirtualBreadcrumbBar(
     virtualPath: String,
     onNavigate: (String) -> Unit,
     onRefresh: () -> Unit = {},
-    onRenameCurrent: () -> Unit = {},
-    onDeleteCurrent: () -> Unit = {},
+    onRenameCurrent: (() -> Unit)? = null,
+    onDeleteCurrent: (() -> Unit)? = null,
 ) {
     val segments = virtualPath.split('/').filter { it.isNotEmpty() }
     var menuOpen by remember { mutableStateOf(false) }
@@ -186,33 +186,37 @@ internal fun VirtualBreadcrumbBar(
                         onRefresh()
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.browser_subfolder_rename)) },
-                    leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-                    onClick = {
-                        menuOpen = false
-                        onRenameCurrent()
-                    },
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = stringResource(R.string.browser_subfolder_delete),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onDeleteCurrent()
-                    },
-                )
+                if (onRenameCurrent != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.browser_subfolder_rename)) },
+                        leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onRenameCurrent()
+                        },
+                    )
+                }
+                if (onDeleteCurrent != null) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.browser_subfolder_delete),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onDeleteCurrent()
+                        },
+                    )
+                }
             }
         }
     }
@@ -314,8 +318,8 @@ internal fun VirtualSubfoldersRow(
     thumbRefreshNonce: Int = 0,
     thumbReadyVersions: Map<Long, Int> = emptyMap(),
     onOpenSubfolder: (String) -> Unit,
-    onRenameSubfolder: (String) -> Unit = {},
-    onDeleteSubfolder: (String) -> Unit = {},
+    onRenameSubfolder: ((String) -> Unit)? = null,
+    onDeleteSubfolder: ((String) -> Unit)? = null,
     onRetryThumb: (SubfolderThumbItem) -> Unit = {},
 ) {
     LazyRow(
@@ -437,6 +441,7 @@ internal fun VirtualSubfoldersRow(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                if (onRenameSubfolder != null || onDeleteSubfolder != null) {
                     IconButton(
                         onClick = { menuOpen = true },
                         modifier = Modifier.size(48.dp),
@@ -448,36 +453,41 @@ internal fun VirtualSubfoldersRow(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browser_subfolder_rename)) },
-                        leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onRenameSubfolder(target)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.browser_subfolder_delete),
-                                color = MaterialTheme.colorScheme.error,
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onRenameSubfolder != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.browser_subfolder_rename)) },
+                                leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onRenameSubfolder(target)
+                                },
                             )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
+                        }
+                        if (onDeleteSubfolder != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.browser_subfolder_delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onDeleteSubfolder(target)
+                                },
                             )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onDeleteSubfolder(target)
-                        },
-                    )
+                        }
+                    }
                 }
+            }
             }
         }
     }
@@ -491,8 +501,8 @@ internal fun FolderMultiSelectBottomBar(
     onStar: (() -> Unit)? = null,
     onPinOffline: (() -> Unit)? = null,
     onExportZip: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit,
+    onMove: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     Surface(
         tonalElevation = 3.dp,
@@ -554,20 +564,24 @@ internal fun FolderMultiSelectBottomBar(
                     modifier = Modifier.weight(1f),
                     onClick = onExportZip,
                 )
-                MultiSelectBarAction(
-                    icon = Icons.Filled.DriveFileMove,
-                    label = stringResource(R.string.browser_action_move),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                    onClick = onMove,
-                )
-                MultiSelectBarAction(
-                    icon = Icons.Filled.Delete,
-                    label = stringResource(R.string.browser_action_delete),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                    onClick = onDelete,
-                )
+                if (onMove != null) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.DriveFileMove,
+                        label = stringResource(R.string.browser_action_move),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                        onClick = onMove,
+                    )
+                }
+                if (onDelete != null) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.Delete,
+                        label = stringResource(R.string.browser_action_delete),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                        onClick = onDelete,
+                    )
+                }
             }
         }
     }

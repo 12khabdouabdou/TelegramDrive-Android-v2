@@ -23,6 +23,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -94,9 +95,12 @@ class DuplicateDetector @Inject constructor(
 
     private val chatHydrateMutexes = ConcurrentHashMap<Long, Mutex>()
     private val hydratedChats = ConcurrentHashMap.newKeySet<Long>()
+    private val confirmedRemoteScanChats = ConcurrentHashMap.newKeySet<Long>()
     private val blindedPathTagsByMsgKey = ConcurrentHashMap<Pair<Long, Long>, String>()
 
     fun isChatHydrated(chatId: Long): Boolean = chatId in hydratedChats
+
+    fun hasConfirmedRemoteScan(chatId: Long): Boolean = chatId in confirmedRemoteScanChats
 
     private val inFlightLock = Any()
     private val inFlightFolderNameKeys = ConcurrentHashMap<Long, MutableSet<Pair<String, String>>>()
@@ -174,6 +178,7 @@ class DuplicateDetector @Inject constructor(
                     cursor = page.nextFromMessageId
                 }
                 hydratedChats.add(chatId)
+                confirmedRemoteScanChats.add(chatId)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -294,13 +299,17 @@ class DuplicateDetector @Inject constructor(
 
         // 1. Same folder/subfolder + canonical logical name
         val sameFolderCandidates = ArrayList<FileCacheEntity>(2)
-        index.byFolderAndName[folderKey]?.let { sameFolderCandidates.addAll(it) }
+        index.byFolderAndName[folderKey]?.let { list ->
+            synchronized(list) { sameFolderCandidates.addAll(list) }
+        }
         if (normVpath.isNotEmpty()) {
             val blindedPathTag = backupCrypto.computeBlindedPathTag(normVpath, candidate.customPassphrase)
             if (blindedPathTag != null) {
                 index.byBlindedPathAndName[blindedPathTag to logicalName]?.let { matches ->
-                    for (m in matches) {
-                        if (m !in sameFolderCandidates) sameFolderCandidates.add(m)
+                    synchronized(matches) {
+                        for (m in matches) {
+                            if (m !in sameFolderCandidates) sameFolderCandidates.add(m)
+                        }
                     }
                 }
             }
@@ -348,7 +357,9 @@ class DuplicateDetector @Inject constructor(
         // 2. Storage Saver stem match (.heic/.png/.webp -> .jpg / .jpg.tgenc in same folder/subfolder)
         if (isStorageSaverImageCandidate(candidate.displayName)) {
             val stemKey = normVpath to canonicalStem(candidate.displayName)
-            val stemMatches = index.byFolderAndStem[stemKey].orEmpty()
+            val stemMatches = index.byFolderAndStem[stemKey]?.let { list ->
+                synchronized(list) { list.toList() }
+            }.orEmpty()
             val matchedStem = stemMatches.firstOrNull { existing ->
                 val ext = BackupCrypto.stripEncryptedExtension(existing.fileName)
                     .substringAfterLast('.', "")
@@ -424,7 +435,9 @@ class DuplicateDetector @Inject constructor(
         val normVpath = normalizeVpath(virtualPath)
         val logicalName = canonicalLogicalName(displayName)
         val matches = LinkedHashSet<FileCacheEntity>()
-        index.byFolderAndName[normVpath to logicalName]?.let { matches.addAll(it) }
+        index.byFolderAndName[normVpath to logicalName]?.let { list ->
+            synchronized(list) { matches.addAll(list) }
+        }
         if (!plaintextSha256.isNullOrBlank()) {
             index.byContentHash[plaintextSha256.lowercase(Locale.US)]?.let { matches.add(it) }
         }
@@ -548,18 +561,24 @@ class DuplicateDetector @Inject constructor(
     ) {
         val normVpath = normalizeVpath(row.virtualPath)
         val logicalName = canonicalLogicalName(row.fileName)
-        byFolderAndName.computeIfAbsent(normVpath to logicalName) { mutableListOf() }.add(row)
+        byFolderAndName.computeIfAbsent(normVpath to logicalName) {
+            Collections.synchronizedList(mutableListOf())
+        }.add(row)
 
         if (isStorageSaverImageCandidate(row.fileName)) {
             val stem = canonicalStem(row.fileName)
             if (stem.isNotEmpty()) {
-                byFolderAndStem.computeIfAbsent(normVpath to stem) { mutableListOf() }.add(row)
+                byFolderAndStem.computeIfAbsent(normVpath to stem) {
+                    Collections.synchronizedList(mutableListOf())
+                }.add(row)
             }
         }
 
         val blindedPath = blindedPathTagsByMsgKey[row.chatId to row.messageId]
         if (!blindedPath.isNullOrBlank()) {
-            byBlindedPathAndName.computeIfAbsent(blindedPath to logicalName) { mutableListOf() }.add(row)
+            byBlindedPathAndName.computeIfAbsent(blindedPath to logicalName) {
+                Collections.synchronizedList(mutableListOf())
+            }.add(row)
         }
 
         splitArchiveBase(row.fileName)?.let { splitBase ->

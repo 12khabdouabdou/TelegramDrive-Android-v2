@@ -630,22 +630,24 @@ fun FileUploadReviewDialog(
                 enabled = files.isNotEmpty(),
                 onClick = {
                     val cleanZip = zipName.trim().removeSuffix(".zip")
+                    val trimmedPwd = password.trim()
+                    val trimmedConfirm = confirm.trim()
                     when {
                         packAsZip && cleanZip.isBlank() -> error = errEmptyName
-                        encrypt && !useSavedPassphrase && password.isBlank() -> error = errEmptyPwd
-                        encrypt && !useSavedPassphrase && password != confirm -> error = errMismatch
-                        encrypt && !useSavedPassphrase && saveAsPassVault && password.trim().length < 8 -> error = errSaveShort
-                        encrypt && !useSavedPassphrase && password.length < 4 -> error = errShort
+                        encrypt && !useSavedPassphrase && trimmedPwd.isBlank() -> error = errEmptyPwd
+                        encrypt && !useSavedPassphrase && trimmedPwd != trimmedConfirm -> error = errMismatch
+                        encrypt && !useSavedPassphrase && saveAsPassVault && trimmedPwd.length < 8 -> error = errSaveShort
+                        encrypt && !useSavedPassphrase && trimmedPwd.length < 4 -> error = errShort
                         packAsZip -> {
                             if (encrypt && !useSavedPassphrase && saveAsPassVault) {
-                                onSavePassphrase?.invoke(password.trim())
+                                onSavePassphrase?.invoke(trimmedPwd)
                             }
                             onConfirm(
                                 FileReviewAction.PackAsZip(
                                     files = files.toList(),
                                     options = ZipUploadOptions(
                                         name = cleanZip,
-                                        password = if (encrypt && !useSavedPassphrase) password else null,
+                                        password = if (encrypt && !useSavedPassphrase) trimmedPwd else null,
                                         useSavedPassphrase = encrypt && useSavedPassphrase,
                                         compressionMode = compressionMode,
                                         wifiOnly = wifiOnly,
@@ -655,7 +657,7 @@ fun FileUploadReviewDialog(
                         }
                         else -> {
                             if (encrypt && !useSavedPassphrase && saveAsPassVault) {
-                                onSavePassphrase?.invoke(password.trim())
+                                onSavePassphrase?.invoke(trimmedPwd)
                             }
                             onConfirm(
                                 FileReviewAction.NormalUpload(
@@ -665,7 +667,7 @@ fun FileUploadReviewDialog(
                                         encryption = UploadEncryptionSpec(
                                             enabled = encrypt,
                                             useSavedPassphrase = useSavedPassphrase,
-                                            customPassphrase = if (encrypt && !useSavedPassphrase) password else null,
+                                            customPassphrase = if (encrypt && !useSavedPassphrase) trimmedPwd else null,
                                         ),
                                         autoSplitOversized = autoSplitOversized,
                                         wifiOnly = wifiOnly,

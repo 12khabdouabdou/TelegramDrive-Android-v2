@@ -993,26 +993,44 @@ class FolderViewModel
         }
 
         fun updateFolderShareRole(role: String) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             viewModelScope.launch(dispatchers.io) {
                 val cleanRole = role.uppercase()
                 val current = _folderMeta.value ?: folderDao.getByChannelId(chatId)
                 val link = current?.inviteLink
-                folderDao.updateShareState(chatId, isShared = current?.isShared == true || !link.isNullOrBlank(), accessRole = cleanRole, inviteLink = link)
+                folderDao.updateShareState(
+                    chatId,
+                    isShared = current?.isShared == true || !link.isNullOrBlank(),
+                    accessRole = cleanRole,
+                    inviteLink = link,
+                )
                 _folderMeta.value = folderDao.getByChannelId(chatId)
             }
         }
 
-        fun generateFolderInviteLink(role: String) {
+        fun generateFolderInviteLink(inviteRole: String) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             viewModelScope.launch(dispatchers.io) {
-                val cleanRole = role.uppercase()
-                val link = telegramClient.createChatInviteLink(chatId = chatId, name = "Team Drive ($cleanRole)")
+                val cleanInviteRole = inviteRole.uppercase()
+                val link = telegramClient.createChatInviteLink(
+                    chatId = chatId,
+                    name = "Team Drive ($cleanInviteRole)",
+                )
                 if (link.isNullOrBlank()) {
                     _error.value = "Could not create invite link for this folder"
                     return@launch
                 }
-                folderDao.updateShareState(chatId, isShared = true, accessRole = cleanRole, inviteLink = link)
+                // Preserve the current user's own local accessRole (do not lock out OWNER).
+                val current = _folderMeta.value ?: folderDao.getByChannelId(chatId)
+                val ownRole = current?.accessRole ?: "OWNER"
+                folderDao.updateShareState(
+                    chatId,
+                    isShared = true,
+                    accessRole = ownRole,
+                    inviteLink = link,
+                )
                 _folderMeta.value = folderDao.getByChannelId(chatId)
             }
         }
@@ -1526,6 +1544,7 @@ class FolderViewModel
         }
 
         fun toggleStar(messageId: Long) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             viewModelScope.launch(dispatchers.io) {
                 try {
@@ -1691,6 +1710,7 @@ class FolderViewModel
             messageId: Long,
             newName: String,
         ) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             viewModelScope.launch(dispatchers.io) {
                 try {
@@ -1723,6 +1743,7 @@ class FolderViewModel
         }
 
         fun deleteSelected() {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val toDelete = _selected.value.toList()
             if (toDelete.isEmpty()) return
@@ -1730,6 +1751,7 @@ class FolderViewModel
         }
 
         fun deleteSingle(messageId: Long) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             moveIdsToTrash(chatId, listOf(messageId))
         }
@@ -1823,6 +1845,7 @@ class FolderViewModel
         }
 
         fun moveSelected(targetChatId: Long) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val toMove = _selected.value.toList()
             if (toMove.isEmpty()) return
@@ -1872,6 +1895,7 @@ class FolderViewModel
             }
 
         fun createSubfolderInChat(targetChatId: Long, fullVirtualPath: String) {
+            if (state.value.isReadOnlyMember) return
             val norm = normalizeVirtualPath(fullVirtualPath)
             if (norm.isEmpty()) return
             _createdVirtualFolders.update { map ->
@@ -1882,6 +1906,7 @@ class FolderViewModel
         }
 
         fun moveSelectedToTarget(targetChatId: Long, targetVirtualPath: String) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val normPath = normalizeVirtualPath(targetVirtualPath)
             if (chatId == targetChatId) {
@@ -2040,6 +2065,7 @@ class FolderViewModel
         }
 
         fun confirmFileReview(action: FileReviewAction) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             _pendingReviewFiles.value = emptyList()
             val activeVPath = normalizeVirtualPath(_virtualPath.value)
@@ -2079,6 +2105,7 @@ class FolderViewModel
             treeUri: Uri,
             options: NormalUploadOptions,
         ) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val activeVPath = normalizeVirtualPath(_virtualPath.value)
             val opts = if (activeVPath.isNotEmpty() && options.virtualPath.isEmpty()) {
@@ -2147,6 +2174,7 @@ class FolderViewModel
         }
 
         fun confirmZipFolderUpload(options: ZipUploadOptions) {
+            if (state.value.isReadOnlyMember) return
             val treeUri = _pendingZipFolder.value.first ?: return
             val chatId = currentChatId ?: return
             val activeVPath = normalizeVirtualPath(_virtualPath.value)
@@ -2358,6 +2386,7 @@ class FolderViewModel
             raw.trim().trim('/').replace('\\', '/')
 
         fun createVirtualFolder(rawName: String) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val cleanSeg = sanitizeSubfolderSegment(rawName)
             if (cleanSeg.isEmpty()) return
@@ -2411,6 +2440,7 @@ class FolderViewModel
             targetVirtualPath: String,
             permanent: Boolean,
         ) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val target = normalizeVirtualPath(targetVirtualPath)
             if (target.isEmpty()) return
@@ -2469,6 +2499,7 @@ class FolderViewModel
             oldVirtualPath: String,
             newLeafName: String,
         ) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val oldNorm = normalizeVirtualPath(oldVirtualPath)
             val cleanSeg = sanitizeSubfolderSegment(newLeafName)
@@ -2579,6 +2610,7 @@ class FolderViewModel
         }
 
         fun moveSelectedToVirtualPath(targetVirtualPath: String) {
+            if (state.value.isReadOnlyMember) return
             val chatId = currentChatId ?: return
             val ids = _selected.value.toList()
             if (ids.isEmpty()) return
@@ -2660,6 +2692,7 @@ class FolderViewModel
         }
 
         fun updateUserNote(item: FileCacheEntity, rawNote: String) {
+            if (state.value.isReadOnlyMember) return
             val cleaned = rawNote.trim().ifEmpty { null }
             viewModelScope.launch(dispatchers.io) {
                 runCatching {
@@ -2671,6 +2704,7 @@ class FolderViewModel
         }
 
         fun setItemLocked(item: FileCacheEntity, locked: Boolean) {
+            if (state.value.isReadOnlyMember) return
             viewModelScope.launch(dispatchers.io) {
                 runCatching {
                     fileCacheDao.setLocked(item.chatId, item.messageId, locked)

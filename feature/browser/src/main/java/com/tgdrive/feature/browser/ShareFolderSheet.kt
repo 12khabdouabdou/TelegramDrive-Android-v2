@@ -3,6 +3,7 @@ package com.tgdrive.feature.browser
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -28,7 +31,12 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,16 +60,31 @@ fun ShareFolderSheet(
     folderName: String,
     accessRole: String,
     inviteLink: String?,
-    onSelectRole: (String) -> Unit,
-    onGenerateInviteLink: (String) -> Unit,
+    onGenerateInviteLink: (inviteRole: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
-    val roles = listOf("OWNER" to "Owner", "ADMIN" to "Editor / Admin", "MEMBER" to "Read-Only Member")
-    val qrBitmap: ImageBitmap? = remember(inviteLink) {
-        val link = inviteLink?.takeIf { it.isNotBlank() } ?: return@remember null
-        runCatching { renderQrImageBitmap(link, 480) }.getOrNull()
+    val scope = rememberCoroutineScope()
+    val roles = remember {
+        listOf("MEMBER" to "Read-Only Member", "ADMIN" to "Editor / Admin", "OWNER" to "Co-Owner")
+    }
+    var selectedInviteRole by remember { mutableStateOf("MEMBER") }
+    var generating by remember { mutableStateOf(false) }
+    var copiedNotice by remember { mutableStateOf(false) }
+    var qrBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(inviteLink) {
+        generating = false
+        copiedNotice = false
+        val link = inviteLink?.takeIf { it.isNotBlank() }
+        qrBitmap = if (link == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching { renderQrImageBitmap(link, 480) }.getOrNull()
+            }
+        }
     }
 
     ModalBottomSheet(
@@ -83,7 +109,7 @@ fun ShareFolderSheet(
                 )
             }
             Text(
-                text = "Folder: $folderName",
+                text = "Folder: $folderName (Your role: ${accessRole.uppercase()})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -91,29 +117,32 @@ fun ShareFolderSheet(
             )
 
             Text(
-                text = "Access Role Policy",
+                text = "Invite Role Policy",
                 style = MaterialTheme.typography.labelLarge,
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 roles.forEach { (roleKey, label) ->
                     FilterChip(
-                        selected = accessRole.equals(roleKey, ignoreCase = true),
-                        onClick = { onSelectRole(roleKey) },
+                        selected = selectedInviteRole.equals(roleKey, ignoreCase = true),
+                        onClick = { selectedInviteRole = roleKey },
                         label = { Text(label) },
                     )
                 }
             }
 
             if (qrBitmap != null) {
+                val qr = qrBitmap ?: return@Column
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        bitmap = qrBitmap,
+                        bitmap = qr,
                         contentDescription = "Telegram channel invite QR code",
                         modifier = Modifier
                             .size(180.dp)
@@ -134,15 +163,29 @@ fun ShareFolderSheet(
                     ) {
                         Icon(Icons.Filled.Link, contentDescription = null)
                         Text(
-                            text = inviteLink,
+                            text = if (copiedNotice) "Copied to clipboard" else inviteLink,
                             style = MaterialTheme.typography.bodySmall,
+                            color = if (copiedNotice) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 8.dp),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        IconButton(onClick = { clipboard.setText(AnnotatedString(inviteLink)) }) {
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(inviteLink))
+                                copiedNotice = true
+                                scope.launch {
+                                    kotlinx.coroutines.delay(1800)
+                                    copiedNotice = false
+                                }
+                            },
+                        ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = "Copy invite link")
                         }
                     }
@@ -150,10 +193,18 @@ fun ShareFolderSheet(
             }
 
             Button(
-                onClick = { onGenerateInviteLink(accessRole) },
+                onClick = {
+                    generating = true
+                    onGenerateInviteLink(selectedInviteRole)
+                },
+                enabled = !generating,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (inviteLink.isNullOrBlank()) "Create Telegram Invite Link" else "Regenerate Invite Link")
+                if (generating) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(if (inviteLink.isNullOrBlank()) "Create Telegram Invite Link" else "Regenerate Invite Link")
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
         }

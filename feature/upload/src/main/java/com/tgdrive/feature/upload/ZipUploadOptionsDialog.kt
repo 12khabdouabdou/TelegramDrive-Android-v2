@@ -493,6 +493,8 @@ fun ZipUploadOptionsDialog(
         confirmButton = {
             TextButton(onClick = {
                 val trimmedName = zipName.trim().removeSuffix(".zip")
+                val trimmedPwd = password.trim()
+                val trimmedConfirm = confirm.trim()
                 when {
                     trimmedName.isBlank() -> error = errEmptyName
                     !encrypt -> onConfirm(
@@ -517,18 +519,18 @@ fun ZipUploadOptionsDialog(
                             wifiOnly = wifiOnly,
                         ),
                     )
-                    password.isBlank() -> error = errEmptyPwd
-                    password != confirm -> error = errMismatch
-                    saveAsPassVault && password.trim().length < 8 -> error = errSaveShort
-                    password.length < 4 -> error = errShort
+                    trimmedPwd.isBlank() -> error = errEmptyPwd
+                    trimmedPwd != trimmedConfirm -> error = errMismatch
+                    saveAsPassVault && trimmedPwd.length < 8 -> error = errSaveShort
+                    trimmedPwd.length < 4 -> error = errShort
                     else -> {
                         if (saveAsPassVault) {
-                            onSavePassphrase?.invoke(password.trim())
+                            onSavePassphrase?.invoke(trimmedPwd)
                         }
                         onConfirm(
                             ZipUploadOptions(
                                 name = trimmedName,
-                                password = password,
+                                password = trimmedPwd,
                                 useSavedPassphrase = false,
                                 compressionMode = compressionMode,
                                 maxPartBytesOverride = partCapOverride,

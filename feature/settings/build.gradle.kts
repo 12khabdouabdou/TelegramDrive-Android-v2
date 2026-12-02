@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":designsystem"))
 
     implementation(libs.work.runtime.ktx)
+    implementation(libs.coil.compose)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

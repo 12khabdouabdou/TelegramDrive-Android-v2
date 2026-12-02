@@ -30,7 +30,6 @@ import java.util.Locale
 enum class EncryptedFileFormat {
     VAULT_TGE1,
     PASSPHRASE_TGE2,
-    ENVELOPE_TGE3,
     UNKNOWN,
 }
 
@@ -513,21 +512,6 @@ class BackupCrypto @Inject constructor(
                                 passChars.fill('\u0000')
                             }
                         }
-                        EncryptedFileFormat.ENVELOPE_TGE3 -> {
-                            val resolved = passphrase?.takeIf { it.isNotBlank() } ?: getVaultPassphrase()
-                                ?: throw WrongPassphraseException("Enter your PassVault passphrase to decrypt this TGE3 file")
-                            val vmk = resolveOrUnwrapVmk(resolved)
-                            try {
-                                Tge3EnvelopeCrypto.decryptStream(
-                                    input = input,
-                                    output = output,
-                                    vmk = vmk,
-                                    onProgress = progressCb,
-                                )
-                            } finally {
-                                vmk.fill(0)
-                            }
-                        }
                         EncryptedFileFormat.UNKNOWN -> {
                             throw IllegalArgumentException("Unrecognized encrypted file header")
                         }
@@ -543,51 +527,10 @@ class BackupCrypto @Inject constructor(
         }
     }
 
-    @Synchronized
-    fun getOrCreateVaultMasterKey(passphrase: String? = null): ByteArray {
-        val pass = passphrase?.trim()?.takeIf { it.isNotEmpty() } ?: requireVaultPassphrase()
-        val existingWrapped = keystoreHelper.getString(KEY_WRAPPED_VMK_V3)
-        if (!existingWrapped.isNullOrBlank()) {
-            return Tge3EnvelopeCrypto.unwrapVmkWithPassphrase(existingWrapped, pass)
-        }
-        val vmk = Tge3EnvelopeCrypto.generateVmk()
-        val wrapped = Tge3EnvelopeCrypto.wrapVmkWithPassphrase(vmk, pass)
-        keystoreHelper.putString(KEY_WRAPPED_VMK_V3, wrapped)
-        return vmk
-    }
-
-    @Synchronized
-    fun resolveOrUnwrapVmk(passphrase: String): ByteArray {
-        val existingWrapped = keystoreHelper.getString(KEY_WRAPPED_VMK_V3)
-        if (!existingWrapped.isNullOrBlank()) {
-            return Tge3EnvelopeCrypto.unwrapVmkWithPassphrase(existingWrapped, passphrase)
-        }
-        throw WrongPassphraseException("No Vault Master Key configured for TGE3 decryption")
-    }
-
-    @Synchronized
-    fun rotateVaultPassphraseInstant(oldPassphrase: String, newPassphrase: String): String {
-        val existingWrapped = keystoreHelper.getString(KEY_WRAPPED_VMK_V3)
-        val newWrapped = if (!existingWrapped.isNullOrBlank()) {
-            Tge3EnvelopeCrypto.rewrapVmk(existingWrapped, oldPassphrase, newPassphrase)
-        } else {
-            val freshVmk = Tge3EnvelopeCrypto.generateVmk()
-            try {
-                Tge3EnvelopeCrypto.wrapVmkWithPassphrase(freshVmk, newPassphrase)
-            } finally {
-                freshVmk.fill(0)
-            }
-        }
-        keystoreHelper.putString(KEY_WRAPPED_VMK_V3, newWrapped)
-        setVaultPassphrase(newPassphrase)
-        return newWrapped
-    }
-
     companion object {
         const val ENCRYPTED_EXT = ".tgenc"
         const val BLINDED_HASH_PREFIX = "hmac:"
         private const val KEY_BACKUP_PASSPHRASE_V1 = "tgdrive_backup_custom_passphrase_v1"
-        private const val KEY_WRAPPED_VMK_V3 = "tgdrive_vault_wrapped_vmk_v3"
         private val THUMB_DOMAIN_SALT = "tgdrive-thumb-v1".toByteArray(Charsets.UTF_8)
         private val DEDUP_DOMAIN_SALT = "tgdrive-dedup-v1".toByteArray(Charsets.UTF_8)
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
@@ -622,7 +565,6 @@ class BackupCrypto @Inject constructor(
             return when {
                 prefix.contentEquals(MAGIC) -> EncryptedFileFormat.VAULT_TGE1
                 prefix.contentEquals(MAGIC_V2) -> EncryptedFileFormat.PASSPHRASE_TGE2
-                prefix.contentEquals(Tge3EnvelopeCrypto.MAGIC_V3) -> EncryptedFileFormat.ENVELOPE_TGE3
                 else -> EncryptedFileFormat.UNKNOWN
             }
         }

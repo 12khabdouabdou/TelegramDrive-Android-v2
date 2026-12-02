@@ -11,6 +11,7 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -217,6 +218,9 @@ class TrashViewModel @Inject constructor(
                 val restoredVpath = runCatching {
                     cloudSyncManager.getCloudVirtualPath(entry.chatId, entry.messageId)
                 }.getOrNull().orEmpty()
+                val restoredManifest = runCatching {
+                    cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                }.getOrNull()
                 fileCacheDao.upsertAll(
                     listOf(
                         FileCacheEntity(
@@ -232,6 +236,8 @@ class TrashViewModel @Inject constructor(
                             isStarred = entry.isStarred,
                             virtualPath = restoredVpath,
                             isEncryptedVault = BackupCrypto.isEncryptedFileName(entry.fileName),
+                            chunkManifestJson = restoredManifest?.first,
+                            cryptoVersion = restoredManifest?.second ?: 0,
                         ),
                     ),
                 )
@@ -253,8 +259,19 @@ class TrashViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             _busy.value = true
             try {
+                val partIds = cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                    ?.first
+                    ?.let { ChunkedFileManifest.fromJson(it)?.parts?.map { p -> p.messageId } }
+                    .orEmpty()
+                val allIds = (listOf(entry.messageId) + partIds).distinct()
                 try {
-                    telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                    if (allIds.size == 1) {
+                        telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                    } else {
+                        for (chunk in allIds.chunked(100)) {
+                            telegramClient.deleteMessages(entry.chatId, chunk)
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -263,7 +280,7 @@ class TrashViewModel @Inject constructor(
                 }
                 trashEntryDao.deleteById(entry.chatId, entry.messageId)
                 cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
-                runCatching { cloudSyncManager.onFilesDeleted(entry.chatId, listOf(entry.messageId), permanent = true) }
+                runCatching { cloudSyncManager.onFilesDeleted(entry.chatId, allIds, permanent = true) }
                 _error.value = null
             } catch (e: CancellationException) {
                 throw e
@@ -281,9 +298,22 @@ class TrashViewModel @Inject constructor(
             _busy.value = true
             try {
                 val all = trashEntryDao.getAll()
+                val deletedIdsByChat = HashMap<Long, MutableList<Long>>()
                 for (entry in all) {
+                    val partIds = cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                        ?.first
+                        ?.let { ChunkedFileManifest.fromJson(it)?.parts?.map { p -> p.messageId } }
+                        .orEmpty()
+                    val allIds = (listOf(entry.messageId) + partIds).distinct()
+                    deletedIdsByChat.getOrPut(entry.chatId) { mutableListOf() }.addAll(allIds)
                     try {
-                        telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                        if (allIds.size == 1) {
+                            telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                        } else {
+                            for (chunk in allIds.chunked(100)) {
+                                telegramClient.deleteMessages(entry.chatId, chunk)
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -292,8 +322,8 @@ class TrashViewModel @Inject constructor(
                     trashEntryDao.deleteById(entry.chatId, entry.messageId)
                     cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
                 }
-                all.groupBy { it.chatId }.forEach { (cid, list) ->
-                    runCatching { cloudSyncManager.onFilesDeleted(cid, list.map { it.messageId }, permanent = true) }
+                deletedIdsByChat.forEach { (cid, ids) ->
+                    runCatching { cloudSyncManager.onFilesDeleted(cid, ids.distinct(), permanent = true) }
                 }
                 _error.value = null
             } catch (e: CancellationException) {

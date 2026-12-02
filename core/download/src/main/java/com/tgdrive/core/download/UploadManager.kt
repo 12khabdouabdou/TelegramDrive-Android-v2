@@ -93,6 +93,7 @@ class UploadManager @Inject constructor(
     private val duplicateDetector: DuplicateDetector,
     private val appPreferences: AppPreferences,
     private val networkMonitor: NetworkMonitor,
+    private val smartRulesEngine: SmartRulesEngine,
     private val dispatchers: DispatchersProvider,
 ) {
     data class UploadBatchSummary(
@@ -1299,19 +1300,35 @@ class UploadManager @Inject constructor(
                             plaintextSha256 = finalSha,
                             blindedHash = blindedShaFormatted,
                         ).filter { it.messageId != uploadResult.messageId }
+                        val deletedIds = ArrayList<Long>()
                         replaceTargets.forEach { old ->
-                            runCatching { telegramClient.deleteMessage(chatId, old.messageId) }
-                            runCatching { fileCacheDao.deleteById(chatId, old.messageId) }
+                            val partIds = ChunkedFileManifest.fromJson(old.chunkManifestJson)
+                                ?.parts
+                                ?.map { it.messageId }
+                                .orEmpty()
+                            deletedIds += (listOf(old.messageId) + partIds).distinct()
                         }
-                        if (replaceTargets.isNotEmpty()) {
+                        val distinctDeleteIds = deletedIds.distinct()
+                        if (distinctDeleteIds.isNotEmpty()) {
+                            for (chunk in distinctDeleteIds.chunked(100)) {
+                                runCatching { telegramClient.deleteMessages(chatId, chunk) }
+                            }
+                            runCatching { fileCacheDao.deleteByIds(chatId, distinctDeleteIds) }
                             runCatching {
                                 cloudSyncManager.onFilesDeleted(
                                     chatId = chatId,
-                                    messageIds = replaceTargets.map { it.messageId },
+                                    messageIds = distinctDeleteIds,
                                     permanent = true,
                                 )
                             }
                         }
+                    }
+
+                    runCatching {
+                        smartRulesEngine.evaluateAndApply(
+                            file = cachedEntity,
+                            localSourcePath = if (options.encryption.enabled) null else fileToUpload.absolutePath,
+                        )
                     }
 
                     waitingForWifiIds.remove(id)
@@ -1360,6 +1377,15 @@ class UploadManager @Inject constructor(
                     runCatching { stagedFile?.delete() }
                     runCatching { encryptedFile?.delete() }
                     runCatching { taskDir.deleteRecursively() }
+                    if (spec.uri.scheme == "file") {
+                        runCatching {
+                            val safDir = File(ctx.cacheDir, "saf_drafts").canonicalFile
+                            val srcFile = spec.uri.path?.let(::File)?.canonicalFile
+                            if (srcFile != null && srcFile.parentFile == safDir) {
+                                srcFile.delete()
+                            }
+                        }
+                    }
                 }
             }
     }
@@ -1404,6 +1430,7 @@ class UploadManager @Inject constructor(
             isEncrypted = isEncrypted,
         )
         val splitWorkDir = File(stagingDir, "split_${id.take(16)}").apply { mkdirs() }
+        val uploadedMsgIds = mutableListOf<Long>()
         return try {
             if (isStreamableMedia) {
                 val totalLen = sourceFile.length()
@@ -1455,6 +1482,7 @@ class UploadManager @Inject constructor(
                             fileName = partName,
                             mimeType = "application/octet-stream",
                         )
+                        uploadedMsgIds += res.messageId
                         runCatching { partFile.delete() }
                         chunkParts += ChunkPart(
                             index = partIndex - 1,
@@ -1495,6 +1523,13 @@ class UploadManager @Inject constructor(
                     chunkManifestJson = manifestJson,
                 )
                 fileCacheDao.upsertAll(listOf(primaryEntity))
+                cloudSyncManager.noteChunkManifestRecorded(
+                    chatId = chatId,
+                    messageId = headPart.messageId,
+                    manifestJson = manifestJson,
+                    cryptoVersion = 0,
+                    schedulePush = true,
+                )
                 if (dupIndex != null) {
                     duplicateDetector.recordUploaded(dupIndex, primaryEntity, plaintextSha256 = plaintextSha256)
                 }
@@ -1554,6 +1589,7 @@ class UploadManager @Inject constructor(
                     fileName = partName,
                     mimeType = "application/zip",
                 )
+                uploadedMsgIds += res.messageId
                 val partSha = if (isFirstPart) plaintextSha256 else null
                 val partOrigSize = if (isFirstPart) originalSize else 0L
                 val entity = FileCacheEntity(
@@ -1619,17 +1655,37 @@ class UploadManager @Inject constructor(
                     parts = chunkParts,
                 ).toJson()
                 val cryptoVer = if (isEncrypted) 2 else 0
+                val headMsgId = chunkParts.first().messageId
                 runCatching {
                     fileCacheDao.updateChunkManifest(
                         chatId = chatId,
-                        messageId = chunkParts.first().messageId,
+                        messageId = headMsgId,
                         manifestJson = manifestJson,
                         cryptoVersion = cryptoVer,
                     )
                 }
+                cloudSyncManager.noteChunkManifestRecorded(
+                    chatId = chatId,
+                    messageId = headMsgId,
+                    manifestJson = manifestJson,
+                    cryptoVersion = cryptoVer,
+                    schedulePush = true,
+                )
             }
             uploadTracker.completeUpload(id, detail = "Split into ${uploadedParts.size} volumes")
             true
+        } catch (t: Throwable) {
+            if (uploadedMsgIds.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    val rollbackIds = uploadedMsgIds.distinct()
+                    for (batch in rollbackIds.chunked(100)) {
+                        runCatching { telegramClient.deleteMessages(chatId, batch) }
+                    }
+                    runCatching { fileCacheDao.deleteByIds(chatId, rollbackIds) }
+                    runCatching { cloudSyncManager.onFilesDeleted(chatId, rollbackIds, permanent = true) }
+                }
+            }
+            throw t
         } finally {
             runCatching { splitWorkDir.deleteRecursively() }
         }
@@ -2647,11 +2703,13 @@ class UploadManager @Inject constructor(
             }
         }
         val shareCutoff = System.currentTimeMillis() - SHARE_STALE_STAGING_MS
-        val shareDir = File(ctx.cacheDir, "share_staging")
-        if (shareDir.isDirectory) {
-            shareDir.listFiles()?.forEach { child ->
-                if (child.lastModified() < shareCutoff) {
-                    runCatching { child.deleteRecursively() }
+        for (dirName in listOf("share_staging", "saf_drafts")) {
+            val staleDir = File(ctx.cacheDir, dirName)
+            if (staleDir.isDirectory) {
+                staleDir.listFiles()?.forEach { child ->
+                    if (child.lastModified() < shareCutoff) {
+                        runCatching { child.deleteRecursively() }
+                    }
                 }
             }
         }

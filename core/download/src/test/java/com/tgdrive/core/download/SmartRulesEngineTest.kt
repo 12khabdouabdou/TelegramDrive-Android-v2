@@ -1,9 +1,23 @@
 package com.tgdrive.core.download
 
 import com.google.common.truth.Truth.assertThat
+import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.dao.SmartRuleDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
+import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.telegram.TelegramClient
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 class SmartRulesEngineTest {
 
@@ -63,5 +77,67 @@ class SmartRulesEngineTest {
                 sampleFile("may_invoice_2025.jpg", aiTags = "receipt"),
             ),
         ).isFalse()
+    }
+
+    @Test
+    fun `evaluateAndApply deduplicates tags syncs metadata and pins offline source file`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = d
+            override val main: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+        }
+        val localSrc = File(tmp, "receipt.pdf").apply { writeBytes("pdf-content".toByteArray()) }
+        val rules = listOf(
+            SmartRuleEntity(
+                id = "star",
+                name = "Star PDFs",
+                triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+                conditionPattern = "ext:pdf",
+                actionKind = SmartRulesEngine.ACTION_STAR,
+                actionTarget = "",
+                enabled = true,
+                createdAtMs = 1L,
+            ),
+            SmartRuleEntity(
+                id = "tag_dup",
+                name = "Tag Finance",
+                triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+                conditionPattern = "ext:pdf",
+                actionKind = SmartRulesEngine.ACTION_TAG,
+                actionTarget = "finance",
+                enabled = true,
+                createdAtMs = 2L,
+            ),
+            SmartRuleEntity(
+                id = "pin",
+                name = "Pin Offline",
+                triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+                conditionPattern = "ext:pdf",
+                actionKind = SmartRulesEngine.ACTION_PIN_OFFLINE,
+                actionTarget = "",
+                enabled = true,
+                createdAtMs = 3L,
+            ),
+        )
+        val ruleDao = mockk<SmartRuleDao> {
+            coEvery { getEnabled() } returns rules
+        }
+        val fileDao = mockk<FileCacheDao>(relaxed = true)
+        val pinStore = mockk<OfflinePinStore>(relaxed = true) {
+            coEvery { pinFile(any(), any(), any(), any()) } returns "/pinned/receipt.pdf"
+        }
+        val tg = mockk<TelegramClient>(relaxed = true)
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, tg, cloudSync, dispatchers)
+        val file = sampleFile("receipt.pdf").copy(userNote = "Finance")
+        val count = engine.evaluateAndApply(file, localSourcePath = localSrc.absolutePath)
+
+        assertThat(count).isEqualTo(3)
+        coVerify { fileDao.setStarred(1L, 10L, true) }
+        verify { cloudSync.noteStarChanged(1L, 10L, true) }
+        coVerify(exactly = 0) { fileDao.updateUserNote(any(), any(), any()) }
+        coVerify { pinStore.pinFile(1L, 10L, localSrc.absolutePath, "receipt.pdf") }
     }
 }

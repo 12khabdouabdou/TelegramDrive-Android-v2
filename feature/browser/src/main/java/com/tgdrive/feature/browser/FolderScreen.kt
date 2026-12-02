@@ -668,18 +668,23 @@ fun FolderScreen(
                 val hasSelectedEncrypted = state.items.any {
                     it.messageId in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
                 }
+                val ro = state.isReadOnlyMember
                 FolderMultiSelectBottomBar(
                     hasSelectedEncrypted = hasSelectedEncrypted,
                     onDownload = { vm.downloadAllSelected() },
                     onDecrypt = { showBatchDecryptDialog = true },
-                    onStar = { vm.starSelected() },
+                    onStar = if (ro) null else ({ vm.starSelected() }),
                     onPinOffline = { vm.pinSelectedOffline() },
                     onExportZip = { vm.exportSelectedAsLocalZip() },
-                    onMove = {
-                        moveFromDetails = false
-                        showMoveChoiceDialog = true
+                    onMove = if (ro) {
+                        null
+                    } else {
+                        {
+                            moveFromDetails = false
+                            showMoveChoiceDialog = true
+                        }
                     },
-                    onDelete = { vm.deleteSelected() },
+                    onDelete = if (ro) null else ({ vm.deleteSelected() }),
                 )
             }
         },
@@ -852,13 +857,16 @@ fun FolderScreen(
             }
 
             if (state.currentVirtualPath.isNotEmpty()) {
+                val ro = state.isReadOnlyMember
                 VirtualBreadcrumbBar(
                     virtualPath = state.currentVirtualPath,
                     onNavigate = vm::openVirtualFolder,
                     onRefresh = vm::refresh,
-                    onRenameCurrent = { renameSubfolderTarget = state.currentVirtualPath },
-                    onDeleteCurrent = {
-                        deleteSubfolderTarget = vm.computeSubfolderStats(state.currentVirtualPath)
+                    onRenameCurrent = if (ro) null else ({ renameSubfolderTarget = state.currentVirtualPath }),
+                    onDeleteCurrent = if (ro) {
+                        null
+                    } else {
+                        { deleteSubfolderTarget = vm.computeSubfolderStats(state.currentVirtualPath) }
                     },
                 )
             }
@@ -925,6 +933,7 @@ fun FolderScreen(
             }
 
             if (state.childVirtualFolders.isNotEmpty()) {
+                val ro = state.isReadOnlyMember
                 VirtualSubfoldersRow(
                     currentVirtualPath = state.currentVirtualPath,
                     subfolders = state.childVirtualFolders,
@@ -933,8 +942,12 @@ fun FolderScreen(
                     thumbRefreshNonce = state.thumbRefreshNonce,
                     thumbReadyVersions = state.thumbReadyVersions,
                     onOpenSubfolder = vm::openVirtualFolder,
-                    onRenameSubfolder = { path -> renameSubfolderTarget = path },
-                    onDeleteSubfolder = { path -> deleteSubfolderTarget = vm.computeSubfolderStats(path) },
+                    onRenameSubfolder = if (ro) null else ({ path -> renameSubfolderTarget = path }),
+                    onDeleteSubfolder = if (ro) {
+                        null
+                    } else {
+                        { path -> deleteSubfolderTarget = vm.computeSubfolderStats(path) }
+                    },
                     onRetryThumb = vm::requestSubfolderThumb,
                 )
             }
@@ -1177,6 +1190,7 @@ fun FolderScreen(
 
     detailsItem?.let { item ->
         val isEncryptedTgenc = BackupCrypto.isEncryptedFileName(item.fileName)
+        val ro = state.isReadOnlyMember
         FileDetailsSheet(
             item = item,
             isDownloaded = vm.getLocalPath(item.messageId) != null,
@@ -1186,31 +1200,43 @@ fun FolderScreen(
                 vm.showSnackbar(context.getString(R.string.browser_downloading_file, item.fileName))
             },
             onCopyToDownloads = { vm.copyToDownloads(item.messageId) },
-            onMove = {
-                vm.clearSelection()
-                vm.toggleSelection(item.messageId)
-                moveFromDetails = true
-                showMovePicker = true
+            onMove = if (ro) {
+                null
+            } else {
+                {
+                    vm.clearSelection()
+                    vm.toggleSelection(item.messageId)
+                    moveFromDetails = true
+                    showMovePicker = true
+                }
             },
-            onDelete = { vm.deleteSingle(item.messageId) },
-            onToggleStar = { vm.toggleStar(item.messageId) },
+            onDelete = if (ro) null else ({ vm.deleteSingle(item.messageId) }),
+            onToggleStar = if (ro) null else ({ vm.toggleStar(item.messageId) }),
             onTogglePinOffline = { vm.togglePinOffline(item) },
             onShareLink = if (isSavedMessages) null else ({ vm.shareLink(item) }),
             onDecrypt = if (isEncryptedTgenc) ({ vm.startDecryptFlow(item) }) else null,
-            onSaveNote = { note -> vm.updateUserNote(item, note) },
-            onToggleLock = { vm.setItemLocked(item, !item.isLocked) },
-            onRename = { renameFileTarget = item },
-            onMoveSubfolder = {
-                vm.clearSelection()
-                vm.toggleSelection(item.messageId)
-                moveFromDetails = true
-                showSubfolderMovePicker = true
+            onSaveNote = if (ro) null else ({ note -> vm.updateUserNote(item, note) }),
+            onToggleLock = if (ro) null else ({ vm.setItemLocked(item, !item.isLocked) }),
+            onRename = if (ro) null else ({ renameFileTarget = item }),
+            onMoveSubfolder = if (ro) {
+                null
+            } else {
+                {
+                    vm.clearSelection()
+                    vm.toggleSelection(item.messageId)
+                    moveFromDetails = true
+                    showSubfolderMovePicker = true
+                }
             },
-            onMakeCopy = {
-                vm.clearSelection()
-                vm.toggleSelection(item.messageId)
-                moveFromDetails = true
-                showCopyPicker = true
+            onMakeCopy = if (ro) {
+                null
+            } else {
+                {
+                    vm.clearSelection()
+                    vm.toggleSelection(item.messageId)
+                    moveFromDetails = true
+                    showCopyPicker = true
+                }
             },
             onPinToHomeScreen = {
                 HomeShortcutHelper.pinFileShortcut(context, item.chatId, item.messageId, item.fileName)
@@ -1632,7 +1658,6 @@ fun FolderScreen(
             folderName = title.ifBlank { "Folder $chatId" },
             accessRole = state.folderAccessRole,
             inviteLink = state.folderInviteLink,
-            onSelectRole = vm::updateFolderShareRole,
             onGenerateInviteLink = vm::generateFolderInviteLink,
             onDismiss = { showShareFolderSheet = false },
         )

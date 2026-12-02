@@ -155,7 +155,7 @@ fun ZipBrowserScreen(
                 ?: downloadItem?.takeIf { it.status == DownloadStatus.DONE }?.localPath
         }
 
-    var currentPath by remember(localPath, initialEntryPath) {
+    var currentPath by remember(chatId, messageId, initialEntryPath) {
         mutableStateOf(
             initialEntryPath.substringBeforeLast('/', "").let {
                 if (it.isNotEmpty()) "$it/" else ""
@@ -471,6 +471,41 @@ fun ZipBrowserScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Remote surgical-peek banner before full download
+                if (state.zipReady && state.remotePreviewOnly && localPath == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.zip_remote_preview_title),
+                                style = TgTypography.Display.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = stringResource(R.string.zip_remote_preview_desc),
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = { vm.downloadFullArchive() }) {
+                            Text(
+                                stringResource(R.string.zip_remote_preview_action),
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }

@@ -6,6 +6,11 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.tgdrive.core.db.entity.ZipEntryEntity
 
+data class ZipChatMessageKey(
+    val chatId: Long,
+    val zipMessageId: Long,
+)
+
 @Dao
 interface ZipEntryDao {
 
@@ -37,6 +42,9 @@ interface ZipEntryDao {
 
     @Query("SELECT DISTINCT zip_message_id FROM zip_entries")
     suspend fun indexedZipMessageIds(): List<Long>
+
+    @Query("SELECT DISTINCT chat_id AS chatId, zip_message_id AS zipMessageId FROM zip_entries")
+    suspend fun indexedZipKeys(): List<ZipChatMessageKey>
 
     @Query("SELECT COUNT(*) FROM zip_entries WHERE chat_id = :chatId AND zip_message_id = :zipMessageId")
     suspend fun countForZip(chatId: Long, zipMessageId: Long): Int

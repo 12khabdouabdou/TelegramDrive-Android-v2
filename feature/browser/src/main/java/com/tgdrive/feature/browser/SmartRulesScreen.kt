@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -45,11 +48,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.SmartRuleDao
+import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.SavedMessagesInboxService
 import com.tgdrive.core.download.SmartRulesEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +68,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SmartRulesViewModel @Inject constructor(
     private val smartRuleDao: SmartRuleDao,
+    private val folderDao: FolderDao,
     private val savedMessagesInboxService: SavedMessagesInboxService,
     private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
@@ -69,20 +76,35 @@ class SmartRulesViewModel @Inject constructor(
     val rules: StateFlow<List<SmartRuleEntity>> =
         smartRuleDao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val folders: StateFlow<List<FolderEntity>> =
+        folderDao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _inboxStatus = MutableStateFlow<String?>(null)
     val inboxStatus: StateFlow<String?> = _inboxStatus.asStateFlow()
 
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
     fun addRule(name: String, conditionPattern: String, actionKind: String, actionTarget: String) {
-        if (name.isBlank() || conditionPattern.isBlank()) return
+        val cleanName = name.trim()
+        val cleanPattern = conditionPattern.trim()
+        val cleanTarget = actionTarget.trim()
+        if (cleanName.isBlank() || cleanPattern.isBlank()) return
+        if (
+            (actionKind == SmartRulesEngine.ACTION_TAG || actionKind == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) &&
+            cleanTarget.isBlank()
+        ) {
+            return
+        }
         viewModelScope.launch(dispatchers.io) {
             smartRuleDao.upsert(
                 SmartRuleEntity(
                     id = UUID.randomUUID().toString(),
-                    name = name.trim(),
+                    name = cleanName,
                     triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
-                    conditionPattern = conditionPattern.trim(),
+                    conditionPattern = cleanPattern,
                     actionKind = actionKind,
-                    actionTarget = actionTarget.trim(),
+                    actionTarget = cleanTarget,
                     enabled = true,
                     createdAtMs = System.currentTimeMillis(),
                 ),
@@ -103,10 +125,20 @@ class SmartRulesViewModel @Inject constructor(
     }
 
     fun runSavedMessagesInbox() {
+        if (_scanning.value) return
         viewModelScope.launch(dispatchers.io) {
+            _scanning.value = true
             _inboxStatus.value = "Scanning Saved Messages…"
-            val routed = savedMessagesInboxService.scanAndRouteSavedMessages()
-            _inboxStatus.value = "Routed $routed file(s) from Saved Messages #hashtags"
+            try {
+                val routed = savedMessagesInboxService.scanAndRouteSavedMessages()
+                _inboxStatus.value = "Routed $routed file(s) from Saved Messages #hashtags"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _inboxStatus.value = "Scan failed: ${t.message ?: "Unknown error"}"
+            } finally {
+                _scanning.value = false
+            }
         }
     }
 }
@@ -118,7 +150,9 @@ fun SmartRulesScreen(
     vm: SmartRulesViewModel = hiltViewModel(),
 ) {
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
     val inboxStatus by vm.inboxStatus.collectAsStateWithLifecycle()
+    val scanning by vm.scanning.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -172,8 +206,12 @@ fun SmartRulesScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        OutlinedButton(onClick = vm::runSavedMessagesInbox, modifier = Modifier.fillMaxWidth()) {
-                            Text("Scan & Route Saved Messages Now")
+                        OutlinedButton(
+                            onClick = vm::runSavedMessagesInbox,
+                            enabled = !scanning,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (scanning) "Scanning Saved Messages…" else "Scan & Route Saved Messages Now")
                         }
                     }
                 }
@@ -192,6 +230,16 @@ fun SmartRulesScreen(
             }
 
             items(rules, key = { it.id }) { rule ->
+                val actionSummary = when (rule.actionKind) {
+                    SmartRulesEngine.ACTION_TAG -> "Tag: ${rule.actionTarget}"
+                    SmartRulesEngine.ACTION_MOVE_TO_FOLDER -> {
+                        val destTitle = folders.firstOrNull {
+                            it.channelId.toString() == rule.actionTarget
+                        }?.title ?: rule.actionTarget
+                        "Move → $destTitle"
+                    }
+                    else -> rule.actionKind
+                }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -200,7 +248,7 @@ fun SmartRulesScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(rule.name, fontWeight = FontWeight.Medium)
                             Text(
-                                text = "${rule.conditionPattern} → ${rule.actionKind}",
+                                text = "${rule.conditionPattern} → $actionSummary",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -220,6 +268,9 @@ fun SmartRulesScreen(
         var pattern by remember { mutableStateOf("ext:pdf") }
         var action by remember { mutableStateOf(SmartRulesEngine.ACTION_STAR) }
         var target by remember { mutableStateOf("") }
+        val nonVaultFolders = remember(folders) { folders.filter { !it.isVault } }
+        val needsTarget = action == SmartRulesEngine.ACTION_TAG || action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER
+        val canSave = pattern.isNotBlank() && (!needsTarget || target.isNotBlank())
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             title = { Text("New Smart Rule") },
@@ -237,15 +288,26 @@ fun SmartRulesScreen(
                         label = { Text("Pattern (e.g. ext:pdf size:>5mb)") },
                         singleLine = true,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         listOf(
                             SmartRulesEngine.ACTION_STAR to "Star",
                             SmartRulesEngine.ACTION_PIN_OFFLINE to "Offline",
                             SmartRulesEngine.ACTION_TAG to "Tag",
+                            SmartRulesEngine.ACTION_MOVE_TO_FOLDER to "Move",
                         ).forEach { (k, label) ->
                             FilterChip(
                                 selected = action == k,
-                                onClick = { action = k },
+                                onClick = {
+                                    action = k
+                                    target = if (k == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
+                                        nonVaultFolders.firstOrNull()?.channelId?.toString().orEmpty()
+                                    } else {
+                                        ""
+                                    }
+                                },
                                 label = { Text(label) },
                             )
                         }
@@ -254,15 +316,40 @@ fun SmartRulesScreen(
                         OutlinedTextField(
                             value = target,
                             onValueChange = { target = it },
-                            label = { Text("Tag text") },
+                            label = { Text("Tag text (required)") },
                             singleLine = true,
                         )
+                    } else if (action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
+                        if (nonVaultFolders.isEmpty()) {
+                            Text(
+                                text = "Create a Drive folder first to use Move rules.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            Text(
+                                text = "Destination folder",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(nonVaultFolders, key = { it.channelId }) { folder ->
+                                    val cidStr = folder.channelId.toString()
+                                    FilterChip(
+                                        selected = target == cidStr,
+                                        onClick = { target = cidStr },
+                                        label = { Text(folder.title) },
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                 }
             },
             confirmButton = {
                 Button(
+                    enabled = canSave,
                     onClick = {
                         vm.addRule(name.ifBlank { "Rule ($pattern)" }, pattern, action, target)
                         showCreateDialog = false

@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -211,7 +214,7 @@ fun PhotoEditorSheet(
                 }
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(270.dp)
@@ -227,9 +230,24 @@ fun PhotoEditorSheet(
                     val colorFilter = remember(selectedFilter) {
                         ColorFilter.colorMatrix(ComposeColorMatrix(filterMatrixValues(selectedFilter)))
                     }
+                    val targetAspect = aspectRatio ?: (bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f))
+                    val containerRatio = constraints.maxWidth.toFloat() / constraints.maxHeight.coerceAtLeast(1).toFloat()
+                    val (fitWpx, fitHpx) = if (containerRatio > targetAspect) {
+                        val h = constraints.maxHeight.coerceAtLeast(1)
+                        val w = (h * targetAspect).toInt().coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
+                        w to h
+                    } else {
+                        val w = constraints.maxWidth.coerceAtLeast(1)
+                        val h = (w / targetAspect.coerceAtLeast(0.01f)).toInt().coerceIn(1, constraints.maxHeight.coerceAtLeast(1))
+                        w to h
+                    }
+                    val density = LocalDensity.current
+                    val fitW = with(density) { fitWpx.toDp() }
+                    val fitH = with(density) { fitHpx.toDp() }
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .size(fitW, fitH)
+                            .clip(RoundedCornerShape(4.dp))
                             .pointerInput(brushEnabled, brushRedaction) {
                                 if (!brushEnabled) return@pointerInput
                                 detectDragGestures(
@@ -262,7 +280,7 @@ fun PhotoEditorSheet(
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = originalName,
-                            contentScale = ContentScale.Fit,
+                            contentScale = ContentScale.Crop,
                             colorFilter = colorFilter,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -282,7 +300,10 @@ fun PhotoEditorSheet(
                                     drawPath(
                                         path = path,
                                         color = if (redact) Color.Black else Color(0xFFFF4081),
-                                        style = Stroke(width = if (redact) 28f else 10f, cap = StrokeCap.Round),
+                                        style = Stroke(
+                                            width = if (redact) size.width * 0.045f else size.width * 0.015f,
+                                            cap = StrokeCap.Round,
+                                        ),
                                     )
                                 }
                             }
@@ -586,7 +607,7 @@ private fun decodePreviewBitmap(sourcePath: String, baseRotationDeg: Float, maxS
     BitmapFactory.decodeFile(sourcePath, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
-    while (bounds.outWidth / sample > maxSide * 2 || bounds.outHeight / sample > maxSide * 2) {
+    while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
         sample *= 2
     }
     val decoded = BitmapFactory.decodeFile(
@@ -632,12 +653,15 @@ private suspend fun renderEditedPhotoFile(
         val y = ((base.height - cropH) / 2).coerceAtLeast(0)
         val canvasBmp = Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888).also { cropped = it }
         val canvas = Canvas(canvasBmp)
-        val srcBmp = Bitmap.createBitmap(base, x, y, cropW, cropH)
         val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(ColorMatrix(filterMatrixValues(preset)))
         }
-        canvas.drawBitmap(srcBmp, 0f, 0f, filterPaint)
-        if (!srcBmp.isRecycled) srcBmp.recycle()
+        canvas.drawBitmap(
+            base,
+            android.graphics.Rect(x, y, x + cropW, y + cropH),
+            android.graphics.Rect(0, 0, cropW, cropH),
+            filterPaint,
+        )
 
         for (st in strokes) {
             if (st.normalizedPoints.size < 2) continue
@@ -673,10 +697,13 @@ private suspend fun transcodeTrimmedVideo(
     startMs: Long,
     endMs: Long,
     muteAudio: Boolean,
-): File? = withContext(Dispatchers.Main) {
+): File? {
     val srcFile = File(sourcePath)
-    if (!srcFile.isFile) return@withContext null
-    val outFile = File(ctx.cacheDir, "trimmed_${System.currentTimeMillis()}.mp4")
+    val srcExists = withContext(Dispatchers.IO) { srcFile.isFile }
+    if (!srcExists) return null
+    val outFile = withContext(Dispatchers.IO) {
+        File(ctx.cacheDir, "trimmed_${System.currentTimeMillis()}.mp4")
+    }
     val mediaItem = MediaItem.Builder()
         .setUri(Uri.fromFile(srcFile))
         .setClippingConfiguration(
@@ -690,38 +717,45 @@ private suspend fun transcodeTrimmedVideo(
         .setRemoveAudio(muteAudio)
         .build()
 
-    val ok = suspendCancellableCoroutine<Boolean> { cont ->
-        val mainHandler = Handler(Looper.getMainLooper())
-        val transformer = Transformer.Builder(ctx)
-            .addListener(
-                object : Transformer.Listener {
-                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                        if (cont.isActive) cont.resume(true)
-                    }
+    val ok = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine<Boolean> { cont ->
+            val mainHandler = Handler(Looper.getMainLooper())
+            val transformer = Transformer.Builder(ctx)
+                .addListener(
+                    object : Transformer.Listener {
+                        override fun onCompleted(
+                            composition: androidx.media3.transformer.Composition,
+                            exportResult: ExportResult,
+                        ) {
+                            if (cont.isActive) cont.resume(true)
+                        }
 
-                    override fun onError(
-                        composition: androidx.media3.transformer.Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException,
-                    ) {
-                        Log.w("VideoEditorSheet: Transformer error", exportException)
-                        if (cont.isActive) cont.resume(false)
-                    }
-                },
-            )
-            .build()
-        mainHandler.post {
-            runCatching { transformer.start(edited, outFile.absolutePath) }
-                .onFailure { if (cont.isActive) cont.resume(false) }
-        }
-        cont.invokeOnCancellation {
-            mainHandler.post { runCatching { transformer.cancel() } }
+                        override fun onError(
+                            composition: androidx.media3.transformer.Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            Log.w("VideoEditorSheet: Transformer error", exportException)
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    },
+                )
+                .build()
+            mainHandler.post {
+                runCatching { transformer.start(edited, outFile.absolutePath) }
+                    .onFailure { if (cont.isActive) cont.resume(false) }
+            }
+            cont.invokeOnCancellation {
+                mainHandler.post { runCatching { transformer.cancel() } }
+            }
         }
     }
-    if (ok && outFile.isFile && outFile.length() > 0L) {
-        outFile
-    } else {
-        runCatching { outFile.delete() }
-        null
+    return withContext(Dispatchers.IO) {
+        if (ok && outFile.isFile && outFile.length() > 0L) {
+            outFile
+        } else {
+            runCatching { outFile.delete() }
+            null
+        }
     }
 }

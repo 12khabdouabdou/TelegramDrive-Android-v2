@@ -142,6 +142,14 @@ object CloudSyncCodec {
         val deleted: Boolean = false,
     )
 
+    data class CloudChunkManifestRecord(
+        val chatId: Long,
+        val messageId: Long,
+        val manifestJson: String,
+        val cryptoVersion: Int = 0,
+        val updatedAtMs: Long,
+    )
+
     data class CloudMetaSnapshot(
         val version: Int = 1,
         val updatedAtMs: Long = 0L,
@@ -161,6 +169,7 @@ object CloudSyncCodec {
         val pinnedOfflineFolders: List<CloudFolderFlagRecord> = emptyList(),
         val lockedFolders: List<CloudFolderFlagRecord> = emptyList(),
         val customVirtualFolders: List<CloudCustomFolderRecord> = emptyList(),
+        val chunkManifests: List<CloudChunkManifestRecord> = emptyList(),
     )
 
     data class CloudZipEntryRecord(
@@ -327,6 +336,17 @@ object CloudSyncCodec {
                 deleted = o.boolVal("deleted") ?: false,
             )
         }
+        val chunkManifests = root.optArray("chunkManifests").mapNotNull { el ->
+            val o = el as? Map<*, *> ?: return@mapNotNull null
+            val manifestJson = o.strVal("manifestJson")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            CloudChunkManifestRecord(
+                chatId = o.longVal("chatId") ?: return@mapNotNull null,
+                messageId = o.longVal("messageId") ?: return@mapNotNull null,
+                manifestJson = manifestJson,
+                cryptoVersion = o.longVal("cryptoVersion")?.toInt() ?: 0,
+                updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
+            )
+        }
         CloudMetaSnapshot(
             version = root.longVal("version")?.toInt() ?: 1,
             updatedAtMs = root.longVal("updatedAtMs") ?: 0L,
@@ -346,6 +366,7 @@ object CloudSyncCodec {
             pinnedOfflineFolders = pinnedOfflineFolders,
             lockedFolders = lockedFolders,
             customVirtualFolders = customVirtualFolders,
+            chunkManifests = chunkManifests,
         )
     }.getOrNull()
 
@@ -587,6 +608,15 @@ object CloudSyncCodec {
             }
         }
 
+        val chunkManifestMap = LinkedHashMap<Pair<Long, Long>, CloudChunkManifestRecord>()
+        (local.chunkManifests + remote.chunkManifests).forEach { r ->
+            val key = r.chatId to r.messageId
+            val cur = chunkManifestMap[key]
+            if (cur == null || r.updatedAtMs >= cur.updatedAtMs) {
+                chunkManifestMap[key] = r
+            }
+        }
+
         return CloudMetaSnapshot(
             version = 1,
             updatedAtMs = maxOf(local.updatedAtMs, remote.updatedAtMs, System.currentTimeMillis()),
@@ -606,6 +636,7 @@ object CloudSyncCodec {
             pinnedOfflineFolders = pinnedFolderMap.values.toList(),
             lockedFolders = lockedFolderMap.values.toList(),
             customVirtualFolders = customFolderMap.values.toList(),
+            chunkManifests = chunkManifestMap.values.toList(),
         )
     }
 
@@ -786,6 +817,16 @@ object CloudSyncCodec {
                 .append(",\"virtualPath\":").append(jsonStr(r.virtualPath))
                 .append(",\"updatedAtMs\":").append(r.updatedAtMs)
                 .append(",\"deleted\":").append(r.deleted).append("}")
+        }
+        append("],\n")
+        append("  \"chunkManifests\": [")
+        s.chunkManifests.forEachIndexed { i, r ->
+            if (i > 0) append(",")
+            append("{\"chatId\":").append(r.chatId)
+                .append(",\"messageId\":").append(r.messageId)
+                .append(",\"manifestJson\":").append(jsonStr(r.manifestJson))
+                .append(",\"cryptoVersion\":").append(r.cryptoVersion)
+                .append(",\"updatedAtMs\":").append(r.updatedAtMs).append("}")
         }
         append("]\n}\n")
     }

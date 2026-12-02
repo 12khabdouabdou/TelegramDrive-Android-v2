@@ -194,7 +194,7 @@ fun RootNavHost(
                     },
                 ),
             ) { entry ->
-                val path = Uri.decode(entry.arguments?.getString("path").orEmpty())
+                val path = entry.arguments?.getString("path").orEmpty()
                 if (path.isNotBlank()) {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
@@ -224,8 +224,8 @@ fun RootNavHost(
                     },
                 ),
             ) { entry ->
-                val path = Uri.decode(entry.arguments?.getString("path").orEmpty())
-                val title = Uri.decode(entry.arguments?.getString("title").orEmpty()).takeIf { it.isNotBlank() }
+                val path = entry.arguments?.getString("path").orEmpty()
+                val title = entry.arguments?.getString("title").orEmpty().takeIf { it.isNotBlank() }
                 if (path.isNotBlank()) {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
@@ -255,8 +255,8 @@ fun RootNavHost(
                     },
                 ),
             ) { entry ->
-                val path = Uri.decode(entry.arguments?.getString("path").orEmpty())
-                val title = Uri.decode(entry.arguments?.getString("title").orEmpty()).takeIf { it.isNotBlank() }
+                val path = entry.arguments?.getString("path").orEmpty()
+                val title = entry.arguments?.getString("title").orEmpty().takeIf { it.isNotBlank() }
                 if (path.isNotBlank()) {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
@@ -325,7 +325,7 @@ fun RootNavHost(
                 val msgId = entry.arguments?.getLong("msgId") ?: return@composable
                 val chatId = entry.arguments?.getLong("chatId") ?: 0L
                 val timeline = entry.arguments?.getBoolean("timeline") ?: false
-                val albumId = Uri.decode(entry.arguments?.getString("albumId").orEmpty())
+                val albumId = entry.arguments?.getString("albumId").orEmpty()
                 ImagePlayerScreen(
                     messageId = msgId,
                     chatId = chatId,
@@ -371,7 +371,7 @@ fun RootNavHost(
                 ZipBrowserScreen(
                     messageId = msgId,
                     chatId = chatId,
-                    initialEntryPath = Uri.decode(entryPath),
+                    initialEntryPath = entryPath,
                     onOpenLocalVideo = openLocalVideo,
                     onOpenLocalPdf = openLocalPdf,
                     onOpenLocalText = openLocalText,

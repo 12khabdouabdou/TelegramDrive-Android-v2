@@ -285,7 +285,42 @@ class HomeViewModel
 
         val clientForForward: TelegramClient get() = telegramClient
 
-        suspend fun runSavedMessagesInbox(): Int = savedMessagesInboxService.scanAndRouteSavedMessages()
+        suspend fun runSavedMessagesInbox(): Int {
+            val routed = savedMessagesInboxService.scanAndRouteSavedMessages()
+            if (routed > 0) refreshDashboard()
+            return routed
+        }
+
+        fun recordForwardedMessages(
+            destChatId: Long,
+            destTitle: String,
+            copied: List<com.tgdrive.core.telegram.TelegramMessage>,
+        ) {
+            if (copied.isEmpty()) {
+                _snackbar.value = "No files copied to $destTitle"
+                return
+            }
+            viewModelScope.launch(dispatchers.io) {
+                val now = System.currentTimeMillis()
+                val entities = copied.map { msg ->
+                    FileCacheEntity(
+                        messageId = msg.id,
+                        chatId = destChatId,
+                        fileName = msg.fileName,
+                        fileSize = msg.fileSize,
+                        mimeType = msg.mimeType,
+                        thumbnailPath = msg.thumbnailPath,
+                        remoteId = msg.fileRemoteId,
+                        date = msg.date,
+                        lastAccessed = now,
+                    )
+                }
+                runCatching { fileCacheDao.upsertAll(entities) }
+                runCatching { cloudSyncManager.schedulePushMetadata() }
+                refreshDashboard()
+                _snackbar.value = "Copied ${copied.size} file(s) to $destTitle"
+            }
+        }
 
         fun deletePinnedSmartFolder(id: String) {
             viewModelScope.launch(dispatchers.io) {

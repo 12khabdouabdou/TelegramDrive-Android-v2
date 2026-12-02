@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -143,7 +142,6 @@ fun VaultScreen(
     var showBatchDecryptDialog by remember { mutableStateOf(false) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var showVaultLockDialog by remember { mutableStateOf(false) }
-    var showSecurity2Sheet by remember { mutableStateOf(false) }
     var showRamGallery by remember { mutableStateOf(false) }
     var promptFired by remember { mutableStateOf(false) }
 
@@ -326,7 +324,15 @@ fun VaultScreen(
                                 }
                             }
                         } else {
-                            if (state.filteredItems.isNotEmpty()) {
+                            val galleryImages = remember(state.filteredItems) {
+                                state.filteredItems.filter {
+                                    classifyFile(
+                                        it.mimeType,
+                                        BackupCrypto.stripEncryptedExtension(it.fileName),
+                                    ) == FileBucket.IMAGES
+                                }
+                            }
+                            if (galleryImages.isNotEmpty()) {
                                 IconButton(onClick = { showRamGallery = true }) {
                                     Icon(
                                         Icons.Filled.Image,
@@ -334,13 +340,6 @@ fun VaultScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            }
-                            IconButton(onClick = { showSecurity2Sheet = true }) {
-                                Icon(
-                                    Icons.Filled.Shield,
-                                    contentDescription = "PassVault 2.0 Security",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
                             }
                             IconButton(onClick = { showVaultLockDialog = true }) {
                                 Icon(
@@ -828,29 +827,22 @@ fun VaultScreen(
         }
     }
 
-    if (showSecurity2Sheet) {
-        val recoveryWords by vm.recoveryWords.collectAsStateWithLifecycle()
-        val shamirShares by vm.shamirShares.collectAsStateWithLifecycle()
-        val zkShareUrl by vm.zkShareUrl.collectAsStateWithLifecycle()
-        val pv2Status by vm.pv2Status.collectAsStateWithLifecycle()
-        PassVault2SecuritySheet(
-            recoveryWords = recoveryWords,
-            shamirShares = shamirShares,
-            zkShareUrl = zkShareUrl,
-            statusMessage = pv2Status,
-            onGenerateRecoveryKit = vm::generateRecoveryKit,
-            onRotatePassphraseInstant = vm::rotatePassphraseInstant,
-            onGenerateZkShareLink = vm::generateZkShareLink,
-            onDismiss = { showSecurity2Sheet = false },
-        )
-    }
-
     if (showRamGallery) {
-        VaultGalleryScreen(
-            items = state.filteredItems,
-            decryptToMemory = vm::decryptItemThumbnailToMemory,
-            onClose = { showRamGallery = false },
-        )
+        val galleryImages = remember(state.filteredItems) {
+            state.filteredItems.filter {
+                classifyFile(
+                    it.mimeType,
+                    BackupCrypto.stripEncryptedExtension(it.fileName),
+                ) == FileBucket.IMAGES
+            }
+        }
+        if (galleryImages.isNotEmpty()) {
+            VaultGalleryScreen(
+                items = galleryImages,
+                decryptToBitmap = vm::decryptItemThumbnailToBitmap,
+                onClose = { showRamGallery = false },
+            )
+        }
     }
 }
 

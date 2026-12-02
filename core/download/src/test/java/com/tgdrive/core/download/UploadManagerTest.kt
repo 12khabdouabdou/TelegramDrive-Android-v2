@@ -131,6 +131,7 @@ class UploadManagerTest {
             duplicateDetector = detector,
             appPreferences = appPreferences,
             networkMonitor = networkMonitor,
+            smartRulesEngine = mockk(relaxed = true),
             dispatchers = testDispatchers(dispatcher),
         )
         return manager to tracker

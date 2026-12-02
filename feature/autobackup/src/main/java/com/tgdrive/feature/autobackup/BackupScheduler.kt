@@ -254,7 +254,7 @@ class BackupScheduler @Inject constructor(
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             CONTENT_TRIGGER_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             req,
         )
         Log.i("BackupScheduler: armed ContentUriTrigger ($triggerCount URIs)")
