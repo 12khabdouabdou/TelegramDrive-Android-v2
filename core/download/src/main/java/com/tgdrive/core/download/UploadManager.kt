@@ -1377,10 +1377,10 @@ class UploadManager @Inject constructor(
                     runCatching { stagedFile?.delete() }
                     runCatching { encryptedFile?.delete() }
                     runCatching { taskDir.deleteRecursively() }
-                    if (spec.uri.scheme == "file") {
+                    if (item.uri.scheme == "file") {
                         runCatching {
                             val safDir = File(ctx.cacheDir, "saf_drafts").canonicalFile
-                            val srcFile = spec.uri.path?.let(::File)?.canonicalFile
+                            val srcFile = item.uri.path?.let(::File)?.canonicalFile
                             if (srcFile != null && srcFile.parentFile == safDir) {
                                 srcFile.delete()
                             }
