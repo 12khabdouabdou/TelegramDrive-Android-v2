@@ -475,7 +475,8 @@ class RootViewModel @Inject constructor(
      */
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
-        if (clean.length >= 8) {
+        if (clean.length < 8) return
+        viewModelScope.launch(dispatchers.io) {
             backupCrypto.setVaultPassphrase(clean)
             _state.update { it.copy(hasSavedPassphrase = true) }
         }

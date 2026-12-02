@@ -188,7 +188,7 @@ internal fun LibraryHygieneSheet(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f, fill = false),
             ) {
-                item {
+                item(key = "free_up_banner") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -217,7 +217,7 @@ internal fun LibraryHygieneSheet(
                     }
                 }
 
-                item {
+                item(key = "blurry") {
                     HygieneCategorySection(
                         title = "Blurry & Dark Shots (${summary.blurryOrDark.size})",
                         icon = Icons.Filled.ImageNotSupported,
@@ -233,7 +233,7 @@ internal fun LibraryHygieneSheet(
                     )
                 }
 
-                item {
+                item(key = "burst") {
                     HygieneCategorySection(
                         title = "Burst Shots (${summary.burstExtras.size})",
                         icon = Icons.Filled.BurstMode,
@@ -249,7 +249,7 @@ internal fun LibraryHygieneSheet(
                     )
                 }
 
-                item {
+                item(key = "duplicates") {
                     HygieneCategorySection(
                         title = "Duplicates (${summary.duplicates.size})",
                         icon = Icons.Filled.ContentCopy,
@@ -265,7 +265,7 @@ internal fun LibraryHygieneSheet(
                     )
                 }
 
-                item {
+                item(key = "screenshots") {
                     HygieneCategorySection(
                         title = "Screenshots (${summary.screenshots.size})",
                         icon = Icons.Filled.PhotoSizeSelectSmall,
@@ -281,7 +281,7 @@ internal fun LibraryHygieneSheet(
                     )
                 }
 
-                item {
+                item(key = "large_videos") {
                     HygieneCategorySection(
                         title = "Large Videos (${summary.largeVideos.size})",
                         icon = Icons.Filled.VideoFile,

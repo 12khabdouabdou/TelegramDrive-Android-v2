@@ -572,6 +572,17 @@ class CloudSyncManager private constructor(
         return rec.manifestJson to rec.cryptoVersion
     }
 
+    private suspend fun resolveSystemChatId(): Long? {
+        val cached = cachedSystemChatId
+        if (cached != 0L) return cached
+        val resolved = runCatching { telegramClient.getOrCreateSystemChannel() }
+            .getOrNull()
+            ?.takeIf { it != 0L }
+            ?: return null
+        cachedSystemChatId = resolved
+        return resolved
+    }
+
     /**
      * Uploads an encrypted `.tgethumb` blob to `"TelegramDrive System"` and indexes its
      * `remoteId` in the LWW metadata snapshot so thumbnails follow across installs/devices.
@@ -582,8 +593,7 @@ class CloudSyncManager private constructor(
         bytes: ByteArray,
     ): String? = withContext(dispatchers.io) {
         if (bytes.isEmpty()) return@withContext null
-        val systemChatId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull()
-            ?: return@withContext null
+        val systemChatId = resolveSystemChatId() ?: return@withContext null
         val fileName = "${chatId}_${messageId}.tgethumb"
         val tmpFile = File(syncDir, "up_$fileName")
         try {
@@ -654,11 +664,17 @@ class CloudSyncManager private constructor(
         val now = System.currentTimeMillis()
         val encDir = File(ctx.cacheDir, "encrypted_thumbs")
         val plainDir = File(ctx.cacheDir, "media_thumbs")
-        val remoteNames = HashSet<String>(distinctIds.size)
+        val remoteNames = HashSet<String>()
         for (msgId in distinctIds) {
             val fileName = "${chatId}_${msgId}.tgethumb"
-            remoteNames.add(fileName)
-            runCatching { File(encDir, fileName).delete() }
+            val encFile = File(encDir, fileName)
+            val hasEncryptedThumb =
+                localEncryptedThumbTimestamps[chatId to msgId]?.thumbRemoteId?.isNotBlank() == true ||
+                    encFile.exists()
+            if (hasEncryptedThumb) {
+                remoteNames.add(fileName)
+            }
+            runCatching { encFile.delete() }
             runCatching {
                 plainDir.listFiles { _, name ->
                     name.startsWith("${chatId}_${msgId}.") || name.startsWith("${chatId}_${msgId}_")
@@ -673,7 +689,7 @@ class CloudSyncManager private constructor(
                 )
         }
 
-        val systemChatId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull() ?: 0L
+        val systemChatId = if (remoteNames.isNotEmpty()) resolveSystemChatId() ?: 0L else 0L
         if (systemChatId != 0L) {
             val sysIdsToDelete = ArrayList<Long>()
             for (name in remoteNames) {
@@ -759,8 +775,7 @@ class CloudSyncManager private constructor(
         mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return@withLock false
-                cachedSystemChatId = systemChatId
+                val systemChatId = resolveSystemChatId() ?: return@withLock false
                 val prefs = preferences.data.first()
                 var newMetaId = prefs.lastSyncedMetaMessageId
                 var newSearchId = prefs.lastSyncedSearchMessageId
@@ -855,8 +870,7 @@ class CloudSyncManager private constructor(
         mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel() ?: return@withLock false
-                cachedSystemChatId = systemChatId
+                val systemChatId = resolveSystemChatId() ?: return@withLock false
 
                 val metaPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
@@ -952,12 +966,11 @@ class CloudSyncManager private constructor(
         return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                val systemChatId = resolveSystemChatId()
                 if (systemChatId == null) {
                     recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, "No system channel")
                     return@withLock false
                 }
-                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
@@ -1005,12 +1018,11 @@ class CloudSyncManager private constructor(
         return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                val systemChatId = resolveSystemChatId()
                 if (systemChatId == null) {
                     recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, "No system channel")
                     return@withLock false
                 }
-                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
@@ -1057,12 +1069,11 @@ class CloudSyncManager private constructor(
         return mutex.withLock {
             _syncing.value = true
             try {
-                val systemChatId = telegramClient.getOrCreateSystemChannel()
+                val systemChatId = resolveSystemChatId()
                 if (systemChatId == null) {
                     recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, "No system channel")
                     return@withLock false
                 }
-                cachedSystemChatId = systemChatId
                 val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
                     backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                 }

@@ -151,9 +151,11 @@ class AudioPlayerController @Inject constructor(
     }
 
     private fun syncNotification() {
-        val notif = ensureNotification().update(_state.value, cachedPositionMs, cachedDurationMs)
+        val cur = _state.value
+        if (cur.path == null && lastNotification == null && mediaNotification == null) return
+        val notif = ensureNotification().update(cur, cachedPositionMs, cachedDurationMs)
         lastNotification = notif
-        if (_state.value.isPlaying && _state.value.path != null) {
+        if (cur.isPlaying && cur.path != null) {
             runCatching {
                 appContext.startForegroundService(
                     Intent(appContext, AudioPlaybackService::class.java),

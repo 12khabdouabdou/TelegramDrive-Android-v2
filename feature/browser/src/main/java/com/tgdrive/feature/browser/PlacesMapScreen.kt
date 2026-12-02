@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -177,18 +178,23 @@ internal fun PlacesSlippyMapView(
                     val tx = ((rawTx % tileCount) + tileCount) % tileCount
                     val px = (rawTx * TILE_SIZE_PX - leftWorld).roundToInt()
                     val py = (ty * TILE_SIZE_PX - topWorld).roundToInt()
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data("https://tile.openstreetmap.org/$zoom/$tx/$ty.png")
-                            .setHeader("User-Agent", "TelegramDrive-Android/2.0")
-                            .crossfade(false)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier
-                            .offset { IntOffset(px, py) }
-                            .size(tileDp),
-                    )
+                    key(zoom, rawTx, ty) {
+                        val tileReq = remember(context, zoom, tx, ty) {
+                            ImageRequest.Builder(context)
+                                .data("https://tile.openstreetmap.org/$zoom/$tx/$ty.png")
+                                .setHeader("User-Agent", "TelegramDrive-Android/2.0")
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = tileReq,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier
+                                .offset { IntOffset(px, py) }
+                                .size(tileDp),
+                        )
+                    }
                 }
             }
 
@@ -222,50 +228,54 @@ internal fun PlacesSlippyMapView(
                 val cx = (lonToWorldX(cluster.lng, zoom) - leftWorld).roundToInt()
                 val cy = (latToWorldY(cluster.lat, zoom) - topWorld).roundToInt()
                 if (cx in -80..(mapSize.width + 80) && cy in -80..(mapSize.height + 80)) {
-                    val leadThumb = cluster.items.firstOrNull()?.thumbnailPath?.let(::File)
-                        ?.takeIf { it.isFile && it.length() > 0L }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .offset { IntOffset(cx - 24, cy - 24) }
-                            .clickable { onOpenPlace(cluster.id) },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(4.dp),
+                    key(cluster.id) {
+                        val leadThumbPath = cluster.items.firstOrNull()?.thumbnailPath
+                        val leadThumb = remember(leadThumbPath) {
+                            leadThumbPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .offset { IntOffset(cx - 24, cy - 24) }
+                                .clickable { onOpenPlace(cluster.id) },
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(4.dp),
                             ) {
-                                if (leadThumb != null) {
-                                    AsyncImage(
-                                        model = leadThumb,
-                                        contentDescription = cluster.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Filled.LocationOn,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (leadThumb != null) {
+                                        AsyncImage(
+                                            model = leadThumb,
+                                            contentDescription = cluster.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Filled.LocationOn,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "${cluster.items.size}",
+                                    style = TgTypography.Caption,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
                             }
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "${cluster.items.size}",
-                                style = TgTypography.Caption,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(end = 6.dp),
-                            )
                         }
                     }
                 }

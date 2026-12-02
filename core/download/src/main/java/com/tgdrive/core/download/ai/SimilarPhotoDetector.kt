@@ -10,8 +10,11 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -102,6 +105,7 @@ class SimilarPhotoDetector @Inject constructor(
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val dispatchers: DispatchersProvider,
 ) {
+    private val dHashCache = ConcurrentHashMap<String, Long>()
 
     suspend fun findSimilarGroups(
         mediaItems: List<FileCacheEntity>,
@@ -119,10 +123,11 @@ class SimilarPhotoDetector @Inject constructor(
         val hashed = ArrayList<Pair<FileCacheEntity, Long>>(candidates.size)
         val total = candidates.size
         candidates.forEachIndexed { idx, entity ->
+            currentCoroutineContext().ensureActive()
             onProgress(idx + 1, total)
             val path = resolveImagePath(entity)
             if (path != null) {
-                val hash = computeFileDHash(path)
+                val hash = computeFileDHashCached(path)
                 if (hash != null) {
                     hashed.add(entity to hash)
                 }
@@ -203,4 +208,20 @@ class SimilarPhotoDetector @Inject constructor(
             decoded.recycle()
         }
     }.getOrNull()
+
+    private fun computeFileDHashCached(path: String): Long? {
+        val file = File(path)
+        val cacheKey = "$path|${file.lastModified()}|${file.length()}"
+        dHashCache[cacheKey]?.let { return it }
+        val computed = computeFileDHash(path) ?: return null
+        if (dHashCache.size >= MAX_DHASH_CACHE) {
+            dHashCache.clear()
+        }
+        dHashCache[cacheKey] = computed
+        return computed
+    }
+
+    private companion object {
+        private const val MAX_DHASH_CACHE = 512
+    }
 }

@@ -34,38 +34,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 
 /**
  * Animated horizontal shimmer highlight over surface container tokens for loading skeletons.
  */
 fun Modifier.shimmerEffect(): Modifier = composed {
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val colors = remember(baseColor, highlightColor) {
+        listOf(baseColor, highlightColor, baseColor)
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val startOffsetX by transition.animateFloat(
-        initialValue = -2f * size.width.toFloat(),
-        targetValue = 2f * size.width.toFloat(),
+    val progress by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1100, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "shimmer_x",
     )
-    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val width = size.width.toFloat().coerceAtLeast(1f)
-    val height = size.height.toFloat().coerceAtLeast(1f)
-    background(
-        brush = Brush.linearGradient(
-            colors = listOf(baseColor, highlightColor, baseColor),
-            start = Offset(startOffsetX, 0f),
-            end = Offset(startOffsetX + width, height),
-        ),
-    ).onGloballyPositioned { size = it.size }
+    drawWithCache {
+        val width = size.width.coerceAtLeast(1f)
+        val height = size.height.coerceAtLeast(1f)
+        val highlightBrush = Brush.linearGradient(
+            colors = colors,
+            start = Offset.Zero,
+            end = Offset(width, height),
+        )
+        onDrawBehind {
+            drawRect(color = baseColor)
+            clipRect {
+                translate(left = progress * width) {
+                    drawRect(brush = highlightBrush)
+                }
+            }
+        }
+    }
 }
 
 /**

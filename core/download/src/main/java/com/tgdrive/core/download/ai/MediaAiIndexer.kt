@@ -695,6 +695,9 @@ class MediaAiIndexer @Inject constructor(
                 .distinct()
                 .map { "loc:$it" }
         }.getOrDefault(emptyList())
+        if (geocodeCache.size >= MAX_GEOCODE_CACHE) {
+            geocodeCache.clear()
+        }
         geocodeCache[cacheKey] = resolved
         return resolved
     }
@@ -751,7 +754,7 @@ class MediaAiIndexer @Inject constructor(
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / sample > maxSide * 2 || bounds.outHeight / sample > maxSide * 2) {
+        while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
@@ -766,7 +769,7 @@ class MediaAiIndexer @Inject constructor(
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / sample > maxSide * 2 || bounds.outHeight / sample > maxSide * 2) {
+        while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
@@ -792,6 +795,7 @@ class MediaAiIndexer @Inject constructor(
         private const val MAX_OCR_CHARS = 1200
         private const val MAX_PDF_OCR_PAGES = 3
         private const val MAX_TEXT_READ_BYTES = 4096L
+        private const val MAX_GEOCODE_CACHE = 512
         private val WHITESPACE_REGEX = Regex("\\s+")
 
         internal fun mergeAiTags(

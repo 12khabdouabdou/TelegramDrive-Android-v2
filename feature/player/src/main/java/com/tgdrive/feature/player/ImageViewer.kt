@@ -56,10 +56,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import coil.ImageLoader
+import coil.Coil
 import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -189,17 +187,7 @@ internal fun ZoomableImagePage(
         val ext = File(path).extension.lowercase()
         ext == "gif" || ext == "webp"
     }
-    val animatedLoader = remember(context) {
-        ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .build()
-    }
+    val sharedLoader = remember(context) { Coil.imageLoader(context) }
 
     LaunchedEffect(isActive) {
         if (!isActive && scale != 1f) {
@@ -283,7 +271,7 @@ internal fun ZoomableImagePage(
                     model = ImageRequest.Builder(context)
                         .data(File(path))
                         .build(),
-                    imageLoader = animatedLoader,
+                    imageLoader = sharedLoader,
                     contentDescription = stringResource(R.string.player_image_desc),
                     contentScale = ContentScale.Fit,
                     onError = { decodeFailed = true },

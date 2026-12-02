@@ -353,8 +353,7 @@ class PhotosTimelineViewModel @Inject constructor(
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val yesterday = today.minusDays(1)
-        val dateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
-        val monthFmt = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+        val (dateFmt, monthFmt) = dateAndMonthFormatters(Locale.getDefault())
 
         val filtered = when (modeCtrl.filter) {
             MediaFilter.ALL -> activeMedia
@@ -1317,4 +1316,20 @@ class PhotosTimelineViewModel @Inject constructor(
             displayName = fileName,
             mimeType = mimeType,
         ) != null
+
+    companion object {
+        @Volatile
+        private var cachedFmtTriple: Triple<Locale, DateTimeFormatter, DateTimeFormatter>? = null
+
+        private fun dateAndMonthFormatters(locale: Locale): Pair<DateTimeFormatter, DateTimeFormatter> {
+            val cached = cachedFmtTriple
+            if (cached != null && cached.first == locale) {
+                return cached.second to cached.third
+            }
+            val dateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
+            val monthFmt = DateTimeFormatter.ofPattern("MMM yyyy", locale)
+            cachedFmtTriple = Triple(locale, dateFmt, monthFmt)
+            return dateFmt to monthFmt
+        }
+    }
 }

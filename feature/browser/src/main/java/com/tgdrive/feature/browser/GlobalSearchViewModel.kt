@@ -227,14 +227,15 @@ class GlobalSearchViewModel
         @OptIn(ExperimentalCoilApi::class)
         fun saveVaultPassphrase(passphrase: String) {
             val clean = passphrase.trim()
-            if (clean.length >= 8) {
+            if (clean.length < 8) return
+            viewModelScope.launch(dispatchers.io) {
                 backupCrypto.setVaultPassphrase(clean)
                 _hasSavedBackupPassphrase.value = true
                 _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
                 mediaThumbnailCache.clearDecryptedMemoryCache()
                 runCatching { appContext.imageLoader.memoryCache?.clear() }
                 MediaAiIndexWorker.enqueueSoon(appContext)
-                viewModelScope.launch(dispatchers.io) { refreshUnindexedAiCount() }
+                refreshUnindexedAiCount()
             }
         }
 

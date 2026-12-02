@@ -113,11 +113,13 @@ object MemoryEngine {
             "docs" to ("Receipts & Documents" to setOf("receipt", "invoice", "document", "paper", "passport", "text")),
             "night" to ("Night & Cityscapes" to setOf("night", "city", "neon", "street", "building", "fireworks")),
         )
+        val haystacks = media.map { item ->
+            item to "${item.aiTags.orEmpty()} ${item.ocrText.orEmpty()}".lowercase(Locale.US)
+        }
         return themes.mapNotNull { (key, spec) ->
             val (title, keywords) = spec
-            val matched = media.filter { item ->
-                val hay = "${item.aiTags.orEmpty()} ${item.ocrText.orEmpty()}".lowercase(Locale.US)
-                keywords.any { kw -> hay.contains(kw) }
+            val matched = haystacks.mapNotNull { (item, hay) ->
+                if (keywords.any { kw -> hay.contains(kw) }) item else null
             }
             if (matched.size >= 3) {
                 SmartMemoryGroup(

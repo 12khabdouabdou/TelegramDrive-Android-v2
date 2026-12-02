@@ -60,14 +60,23 @@ class DownloadManager @Inject constructor(
     private val _state = MutableStateFlow(DownloadQueueState())
     val state: StateFlow<DownloadQueueState> = _state.asStateFlow()
 
-    private val downloadsDir = File(ctx.cacheDir, "downloads").apply { mkdirs() }
+    private val downloadsDir: File by lazy {
+        File(ctx.cacheDir, "downloads").apply { mkdirs() }
+    }
 
     init {
-        val restored = queueStore.load()
-        if (restored.isNotEmpty()) {
-            _state.value = DownloadQueueState(items = restored)
-        }
-        scope.launch {
+        scope.launch(dispatchers.io) {
+            val restored = runCatching { queueStore.load() }.getOrDefault(emptyList())
+            if (restored.isNotEmpty()) {
+                _state.update { cur ->
+                    if (cur.items.isEmpty()) {
+                        cur.copy(items = restored)
+                    } else {
+                        val existingKeys = cur.items.mapTo(HashSet()) { keyFor(it.chatId, it.id) }
+                        cur.copy(items = cur.items + restored.filterNot { keyFor(it.chatId, it.id) in existingKeys })
+                    }
+                }
+            }
             combine(
                 appPreferences.data,
                 networkMonitor.isUnmetered,

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -47,7 +48,8 @@ class TdLibVideoDataSource(
     private var lookaheadJob: Job? = null
     @Volatile
     private var lastLookaheadOffset: Long = -1L
-    private val lookaheadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var lookaheadScope: CoroutineScope? = null
     private var totalSize: Long = 0L
     private var position: Long = 0L
     private var bytesRemaining: Long = 0L
@@ -64,6 +66,8 @@ class TdLibVideoDataSource(
         lastLookaheadOffset = -1L
         lookaheadJob?.cancel()
         lookaheadJob = null
+        lookaheadScope?.cancel()
+        lookaheadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         transferInitializing(dataSpec)
         dataUri = dataSpec.uri
         val manifest = chunkManifest
@@ -250,7 +254,7 @@ class TdLibVideoDataSource(
                         PREFETCH_CHUNK_BYTES
                     }
                     lookaheadJob?.cancel()
-                    lookaheadJob = lookaheadScope.launch {
+                    lookaheadJob = lookaheadScope?.launch {
                         runCatching {
                             telegramClient.ensureFileRangeDownloaded(fileId, nextOffset, nextLen)
                         }
@@ -414,6 +418,8 @@ class TdLibVideoDataSource(
         activeJob = null
         lookaheadJob?.cancel()
         lookaheadJob = null
+        lookaheadScope?.cancel()
+        lookaheadScope = null
         dataUri = null
         cachedState = null
         chunkStates.clear()

@@ -73,6 +73,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
@@ -110,7 +111,8 @@ class DownloadListViewModel @Inject constructor(
 
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
-        if (clean.length >= 8) {
+        if (clean.length < 8) return
+        viewModelScope.launch(Dispatchers.IO) {
             backupCrypto.setVaultPassphrase(clean)
         }
     }

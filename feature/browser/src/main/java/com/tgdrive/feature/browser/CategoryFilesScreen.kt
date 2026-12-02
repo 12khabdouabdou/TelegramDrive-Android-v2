@@ -381,7 +381,10 @@ class CategoryFilesViewModel @Inject constructor(
     fun showMessage(msg: String) { _snackbar.value = msg }
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
-        if (clean.length >= 8) backupCrypto.setVaultPassphrase(clean)
+        if (clean.length < 8) return
+        viewModelScope.launch(dispatchers.io) {
+            backupCrypto.setVaultPassphrase(clean)
+        }
     }
     fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
     fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item) } }

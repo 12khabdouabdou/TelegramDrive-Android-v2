@@ -151,6 +151,9 @@ class TdLibTelegramClient(
         chatId: Long,
         messageId: Long,
     ) {
+        if (!pendingThumbnails.containsKey(fileId) && pendingThumbnails.size >= MAX_PENDING_THUMBS) {
+            pendingThumbnails.keys.firstOrNull()?.let { pendingThumbnails.remove(it) }
+        }
         val list = pendingThumbnails.computeIfAbsent(fileId) { CopyOnWriteArrayList() }
         val key = chatId to messageId
         if (!list.contains(key)) {
@@ -2057,6 +2060,7 @@ class TdLibTelegramClient(
         private const val UPLOAD_FINALIZE_TIMEOUT_MS = 180_000L
         private const val UPLOAD_NO_FILE_ID_TIMEOUT_MS = 60_000L
         private const val MAX_ORPHAN_CACHE = 256
+        private const val MAX_PENDING_THUMBS = 512
         private const val MAX_COMPLETED_THUMBS = 4000
         private const val MAX_ZIP_COVER_BYTES = 10L * 1024 * 1024
         private const val MAX_CONCURRENT_REQUESTS = 16
