@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -167,19 +168,22 @@ internal fun LibraryHygieneSheet(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Library Hygiene",
+                            text = stringResource(R.string.hygiene_title),
                             style = TgTypography.Display.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Up to ${summary.totalReclaimableBytes.toHumanSize()} cleanable",
+                            text = stringResource(
+                                R.string.hygiene_reclaimable,
+                                summary.totalReclaimableBytes.toHumanSize(),
+                            ),
                             style = TgTypography.Caption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = null)
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.hygiene_close))
                 }
             }
 
@@ -206,9 +210,9 @@ internal fun LibraryHygieneSheet(
                             Icon(Icons.Filled.PhoneAndroid, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Free up device storage", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.hygiene_free_up_title), fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Remove local camera copies already backed up to Telegram",
+                                    stringResource(R.string.hygiene_free_up_desc),
                                     style = TgTypography.Caption,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -311,7 +315,7 @@ internal fun LibraryHygieneSheet(
                         onScanSimilar()
                     },
                 ) {
-                    Text("Find Visual Similar")
+                    Text(stringResource(R.string.hygiene_find_similar))
                 }
                 Button(
                     enabled = selectedKeys.isNotEmpty(),
@@ -325,9 +329,13 @@ internal fun LibraryHygieneSheet(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         if (selectedKeys.isEmpty()) {
-                            "Move to Trash"
+                            stringResource(R.string.hygiene_move_to_trash)
                         } else {
-                            "Trash ${selectedKeys.size} (${selectedBytes.toHumanSize()})"
+                            stringResource(
+                                R.string.hygiene_trash_selected,
+                                selectedKeys.size,
+                                selectedBytes.toHumanSize(),
+                            )
                         },
                     )
                 }
@@ -364,13 +372,13 @@ private fun HygieneCategorySection(
                 }
                 if (items.isNotEmpty()) {
                     TextButton(onClick = onSelectAll) {
-                        Text("Select all")
+                        Text(stringResource(R.string.hygiene_select_all))
                     }
                 }
             }
             if (items.isEmpty()) {
                 Text(
-                    text = "None found — library looks clean",
+                    text = stringResource(R.string.hygiene_none_found),
                     style = TgTypography.Caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

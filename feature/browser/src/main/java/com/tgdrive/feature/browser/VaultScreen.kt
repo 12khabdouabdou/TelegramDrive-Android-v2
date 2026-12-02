@@ -102,7 +102,6 @@ import coil.size.Size
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.EncryptedThumbRequest
@@ -206,40 +205,16 @@ fun VaultScreen(
         vm.clearSnackbar()
     }
 
-    LaunchedEffect(decryptedOpenEvent?.id) {
-        val ev = decryptedOpenEvent ?: return@LaunchedEffect
-        vm.clearDecryptedOpenEvent()
-        val file = ev.outcome.file
-        val ext = file.extension.lowercase()
-        val isVideo = ev.outcome.mimeType.startsWith("video/", ignoreCase = true) ||
-            ext in setOf("mp4", "m4v", "mkv", "mov", "webm", "avi", "3gp", "ts", "flv")
-        val isAudio = ev.outcome.mimeType.startsWith("audio/", ignoreCase = true) ||
-            ext in setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff")
-        val isPdf = ev.outcome.mimeType.equals("application/pdf", ignoreCase = true) || ext == "pdf"
-        val isText = isTextPreviewable(ev.outcome.mimeType, ev.outcome.displayName)
-        when {
-            ev.outcome.mimeType.startsWith("image/", ignoreCase = true) -> {
-                decryptedImageViewerPath = file.absolutePath
-            }
-            isVideo -> onOpenLocalVideo(file.absolutePath)
-            isAudio -> onPlayLocalAudio(file.absolutePath, ev.outcome.displayName)
-            isPdf -> onOpenLocalPdf(file.absolutePath, ev.outcome.displayName)
-            isText -> onOpenLocalText(file.absolutePath, ev.outcome.displayName)
-            else -> {
-                try {
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, ev.outcome.mimeType)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                } catch (t: Throwable) {
-                    Log.w("VaultScreen: failed opening decrypted file", t)
-                    snackbarHostState.showSnackbar(noAppMsg)
-                }
-            }
-        }
-    }
+    DecryptedFileOpenEffect(
+        event = decryptedOpenEvent,
+        onClearEvent = vm::clearDecryptedOpenEvent,
+        onOpenImagePath = { decryptedImageViewerPath = it },
+        onOpenLocalVideo = onOpenLocalVideo,
+        onPlayLocalAudio = onPlayLocalAudio,
+        onOpenLocalPdf = onOpenLocalPdf,
+        onOpenLocalText = onOpenLocalText,
+        onNoAppFound = { snackbarHostState.showSnackbar(noAppMsg) },
+    )
 
     BackHandler(enabled = selectionMode || decryptedImageViewerPath != null) {
         when {

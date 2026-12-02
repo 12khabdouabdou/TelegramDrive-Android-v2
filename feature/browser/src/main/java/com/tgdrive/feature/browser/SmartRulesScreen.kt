@@ -41,107 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import com.tgdrive.core.common.DispatchersProvider
-import com.tgdrive.core.db.dao.FolderDao
-import com.tgdrive.core.db.dao.SmartRuleDao
-import com.tgdrive.core.db.entity.FolderEntity
-import com.tgdrive.core.db.entity.SmartRuleEntity
-import com.tgdrive.core.download.SavedMessagesInboxService
 import com.tgdrive.core.download.SmartRulesEngine
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import java.util.UUID
-import javax.inject.Inject
-
-@HiltViewModel
-class SmartRulesViewModel @Inject constructor(
-    private val smartRuleDao: SmartRuleDao,
-    private val folderDao: FolderDao,
-    private val savedMessagesInboxService: SavedMessagesInboxService,
-    private val dispatchers: DispatchersProvider,
-) : ViewModel() {
-
-    val rules: StateFlow<List<SmartRuleEntity>> =
-        smartRuleDao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val folders: StateFlow<List<FolderEntity>> =
-        folderDao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val _inboxStatus = MutableStateFlow<String?>(null)
-    val inboxStatus: StateFlow<String?> = _inboxStatus.asStateFlow()
-
-    private val _scanning = MutableStateFlow(false)
-    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
-
-    fun addRule(name: String, conditionPattern: String, actionKind: String, actionTarget: String) {
-        val cleanName = name.trim()
-        val cleanPattern = conditionPattern.trim()
-        val cleanTarget = actionTarget.trim()
-        if (cleanName.isBlank() || cleanPattern.isBlank()) return
-        if (
-            (actionKind == SmartRulesEngine.ACTION_TAG || actionKind == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) &&
-            cleanTarget.isBlank()
-        ) {
-            return
-        }
-        viewModelScope.launch(dispatchers.io) {
-            smartRuleDao.upsert(
-                SmartRuleEntity(
-                    id = UUID.randomUUID().toString(),
-                    name = cleanName,
-                    triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
-                    conditionPattern = cleanPattern,
-                    actionKind = actionKind,
-                    actionTarget = cleanTarget,
-                    enabled = true,
-                    createdAtMs = System.currentTimeMillis(),
-                ),
-            )
-        }
-    }
-
-    fun toggleRule(id: String, enabled: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            smartRuleDao.setEnabled(id, enabled)
-        }
-    }
-
-    fun deleteRule(id: String) {
-        viewModelScope.launch(dispatchers.io) {
-            smartRuleDao.deleteById(id)
-        }
-    }
-
-    fun runSavedMessagesInbox() {
-        if (_scanning.value) return
-        viewModelScope.launch(dispatchers.io) {
-            _scanning.value = true
-            _inboxStatus.value = "Scanning Saved Messages…"
-            try {
-                val routed = savedMessagesInboxService.scanAndRouteSavedMessages()
-                _inboxStatus.value = "Routed $routed file(s) from Saved Messages #hashtags"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                _inboxStatus.value = "Scan failed: ${t.message ?: "Unknown error"}"
-            } finally {
-                _scanning.value = false
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,17 +63,20 @@ fun SmartRulesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Smart Automation Rules") },
+                title = { Text(stringResource(R.string.smart_rules_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.smart_rules_back),
+                        )
                     }
                 },
             )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "Add smart rule")
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.smart_rules_add))
             }
         },
     ) { padding ->
@@ -191,11 +99,13 @@ fun SmartRulesScreen(
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
-                            Text("Saved Messages #hashtag Inbox", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = stringResource(R.string.smart_rules_inbox_title),
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                         Text(
-                            text = "Forward files with captions like #taxes or #work " +
-                                "to Saved Messages to route them automatically.",
+                            text = stringResource(R.string.smart_rules_inbox_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -211,7 +121,13 @@ fun SmartRulesScreen(
                             enabled = !scanning,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (scanning) "Scanning Saved Messages…" else "Scan & Route Saved Messages Now")
+                            Text(
+                                if (scanning) {
+                                    stringResource(R.string.smart_rules_scanning)
+                                } else {
+                                    stringResource(R.string.smart_rules_scan_now)
+                                },
+                            )
                         }
                     }
                 }
@@ -220,8 +136,7 @@ fun SmartRulesScreen(
             if (rules.isEmpty()) {
                 item {
                     Text(
-                        text = "No automation rules yet. Tap + to auto-star receipts, " +
-                            "pin work PDFs offline, or tag large videos.",
+                        text = stringResource(R.string.smart_rules_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -255,7 +170,10 @@ fun SmartRulesScreen(
                         }
                         Switch(checked = rule.enabled, onCheckedChange = { vm.toggleRule(rule.id, it) })
                         IconButton(onClick = { vm.deleteRule(rule.id) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete rule")
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.smart_rules_delete),
+                            )
                         }
                     }
                 }
@@ -273,19 +191,19 @@ fun SmartRulesScreen(
         val canSave = pattern.isNotBlank() && (!needsTarget || target.isNotBlank())
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            title = { Text("New Smart Rule") },
+            title = { Text(stringResource(R.string.smart_rules_new_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Rule name") },
+                        label = { Text(stringResource(R.string.smart_rules_name_label)) },
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = pattern,
                         onValueChange = { pattern = it },
-                        label = { Text("Pattern (e.g. ext:pdf size:>5mb)") },
+                        label = { Text(stringResource(R.string.smart_rules_pattern_label)) },
                         singleLine = true,
                     )
                     Row(
@@ -316,19 +234,19 @@ fun SmartRulesScreen(
                         OutlinedTextField(
                             value = target,
                             onValueChange = { target = it },
-                            label = { Text("Tag text (required)") },
+                            label = { Text(stringResource(R.string.smart_rules_tag_label)) },
                             singleLine = true,
                         )
                     } else if (action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
                         if (nonVaultFolders.isEmpty()) {
                             Text(
-                                text = "Create a Drive folder first to use Move rules.",
+                                text = stringResource(R.string.smart_rules_no_folders),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
                         } else {
                             Text(
-                                text = "Destination folder",
+                                text = stringResource(R.string.smart_rules_dest_folder),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -355,11 +273,13 @@ fun SmartRulesScreen(
                         showCreateDialog = false
                     },
                 ) {
-                    Text("Save Rule")
+                    Text(stringResource(R.string.smart_rules_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showCreateDialog = false }) {
+                    Text(stringResource(R.string.smart_rules_cancel))
+                }
             },
         )
     }

@@ -19,6 +19,7 @@ android {
 
         testInstrumentationRunner = "com.tgdrive.app.HiltTestRunner"
         vectorDrawables { useSupportLibrary = true }
+        resourceConfigurations += listOf("en")
     }
 
     // APK splits — produce only the arm64-v8a (ARMv8) split APK plus the
@@ -100,7 +101,7 @@ android {
             pickFirsts += "**/libtdjni.so"
         }
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
     }
 

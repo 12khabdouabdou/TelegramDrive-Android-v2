@@ -301,7 +301,7 @@ internal fun PlacesSlippyMapView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "${viewportPhotos.size} photos in view · z$zoom",
+                            text = stringResource(R.string.places_in_view_zoom, viewportPhotos.size, zoom),
                             style = TgTypography.Caption,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -309,7 +309,11 @@ internal fun PlacesSlippyMapView(
                             onClick = { showHeatmap = !showHeatmap },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                         ) {
-                            Text(if (showHeatmap) "Heatmap On" else "Heatmap Off")
+                            Text(
+                                stringResource(
+                                    if (showHeatmap) R.string.places_heatmap_on else R.string.places_heatmap_off,
+                                ),
+                            )
                         }
                     }
                 }
@@ -320,7 +324,10 @@ internal fun PlacesSlippyMapView(
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(onClick = onScanExif, enabled = !scanningExif) {
-                            Icon(Icons.Filled.MyLocation, contentDescription = "Scan EXIF GPS")
+                            Icon(
+                                Icons.Filled.MyLocation,
+                                contentDescription = stringResource(R.string.places_scan_exif_gps),
+                            )
                         }
                     }
                     Surface(
@@ -329,7 +336,10 @@ internal fun PlacesSlippyMapView(
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(onClick = onSwitchToList) {
-                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "List view")
+                            Icon(
+                                Icons.AutoMirrored.Filled.List,
+                                contentDescription = stringResource(R.string.places_list_view),
+                            )
                         }
                     }
                 }
@@ -344,12 +354,12 @@ internal fun PlacesSlippyMapView(
             ) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                     IconButton(onClick = { if (zoom < 16) zoom += 1 }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Zoom in")
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.places_zoom_in))
                     }
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                     IconButton(onClick = { if (zoom > 2) zoom -= 1 }) {
-                        Icon(Icons.Filled.Remove, contentDescription = "Zoom out")
+                        Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.places_zoom_out))
                     }
                 }
             }

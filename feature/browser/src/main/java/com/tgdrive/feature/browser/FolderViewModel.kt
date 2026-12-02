@@ -2384,7 +2384,7 @@ class FolderViewModel
         }
 
         private fun normalizeVirtualPath(raw: String): String =
-            raw.trim().trim('/').replace('\\', '/')
+            FolderSubfolderHelpers.normalizeVirtualPath(raw)
 
         fun createVirtualFolder(rawName: String) {
             if (state.value.isReadOnlyMember) return
@@ -2965,24 +2965,17 @@ class FolderViewModel
                     entity.thumbnailPath?.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true) == true
 
             internal fun sanitizeSubfolderSegment(rawName: String): String =
-                rawName.trim().replace('\\', '/').trim('/').replace('/', '_')
+                FolderSubfolderHelpers.sanitizeSubfolderSegment(rawName)
 
             internal fun matchesSubfolderPrefix(
                 itemPath: String,
                 prefix: String,
-            ): Boolean {
-                if (prefix.isEmpty()) return itemPath.isEmpty()
-                return itemPath == prefix || itemPath.startsWith("$prefix/")
-            }
+            ): Boolean = FolderSubfolderHelpers.matchesSubfolderPrefix(itemPath, prefix)
 
             internal fun rewriteSubfolderPrefix(
                 itemPath: String,
                 oldPrefix: String,
                 newPrefix: String,
-            ): String = when {
-                itemPath == oldPrefix -> newPrefix
-                itemPath.startsWith("$oldPrefix/") -> "$newPrefix/${itemPath.removePrefix("$oldPrefix/")}"
-                else -> itemPath
-            }
+            ): String = FolderSubfolderHelpers.rewriteSubfolderPrefix(itemPath, oldPrefix, newPrefix)
         }
     }

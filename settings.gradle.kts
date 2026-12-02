@@ -18,8 +18,6 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://jitpack.io")
-        // TDLight official Maven repository (no auth required)
-        maven("https://mvn.mchv.eu/repository/mchv/")
     }
 }
 
