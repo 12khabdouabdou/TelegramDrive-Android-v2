@@ -745,7 +745,7 @@ class BackupOrchestrator @Inject constructor(
                                 abortedMidLoop.set(true)
                                 break
                             }
-                            if (!isManual && !liveAtStart.backupOnCellular && isNetworkMetered()) {
+                            if (!isManual && liveAtStart.backupWifiOnly && isNetworkMetered()) {
                                 abortedMidLoop.set(true)
                                 break
                             }
