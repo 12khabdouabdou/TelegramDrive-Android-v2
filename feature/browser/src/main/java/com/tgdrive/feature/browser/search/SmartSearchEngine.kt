@@ -621,7 +621,7 @@ object SmartSearchEngine {
                     78
                 }
                 ct.contains(qt.norm) -> 75
-                qt.norm.length >= 4 -> {
+                qt.norm.length >= 4 && qt.norm.any { !it.isDigit() } -> {
                     val maxDist = if (qt.norm.length >= 7) 2 else 1
                     val d = levenshtein(qt.norm, ct)
                     if (d <= maxDist) 65 - (d * 15) else 0
