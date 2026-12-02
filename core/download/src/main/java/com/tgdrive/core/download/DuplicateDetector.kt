@@ -84,7 +84,7 @@ class DuplicateDetector @Inject constructor(
 
     class ChatDuplicateIndex internal constructor(
         val chatId: Long,
-        internal val allRows: List<FileCacheEntity>,
+        val allRows: List<FileCacheEntity>,
         internal val byFolderAndName: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         internal val byFolderAndStem: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         internal val byBlindedPathAndName: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
