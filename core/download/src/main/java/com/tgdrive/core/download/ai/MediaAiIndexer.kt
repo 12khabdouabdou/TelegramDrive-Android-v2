@@ -36,6 +36,7 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.SmartRulesEngine
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -72,6 +73,7 @@ class MediaAiIndexer @Inject constructor(
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val cloudSyncManager: CloudSyncManager,
     private val backupCrypto: BackupCrypto,
+    private val smartRulesEngine: SmartRulesEngine,
     private val dispatchers: DispatchersProvider,
 ) {
     private val semaphore = Semaphore(2)
@@ -309,6 +311,13 @@ class MediaAiIndexer @Inject constructor(
 
             val mergedTags = mergeAiTags(entity.aiTags, visualTags, placeTags)
             fileCacheDao.updateAiIndex(entity.chatId, entity.messageId, ocrClean, mergedTags)
+            runCatching {
+                smartRulesEngine.evaluateAndApply(
+                    file = entity.copy(ocrText = ocrClean, aiTags = mergedTags, exifLat = lat, exifLng = lng),
+                    localSourcePath = localFull?.absolutePath,
+                    triggerKind = SmartRulesEngine.TRIGGER_NEW_MEDIA,
+                )
+            }
             if (privateItem) {
                 if (backupCrypto.hasVaultPassphrase()) {
                     cloudSyncManager.noteVaultAiIndexChanged(

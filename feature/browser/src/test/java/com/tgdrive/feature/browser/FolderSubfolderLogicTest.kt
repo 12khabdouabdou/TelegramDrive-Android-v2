@@ -14,6 +14,7 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.BulkDeleteManager
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadQueueState
+import com.tgdrive.core.download.FileTransferOps
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.UploadManager
@@ -144,6 +145,7 @@ class FolderSubfolderLogicTest {
         every { telegramClient.getCompletedThumbnailPath(any(), any()) } returns null
         coEvery { accessLockManager.hasPassword() } returns false
         coEvery { telegramClient.myUserId() } returns 12345L
+        coEvery { telegramClient.getChatAccessRole(any()) } returns null
         coEvery { telegramClient.fetchMessages(any(), any(), any()) } returns emptyList()
         coEvery { telegramClient.fetchMessagesPage(any(), any(), any()) } returns
             MessagePage(emptyList(), 0L, true)
@@ -233,6 +235,7 @@ class FolderSubfolderLogicTest {
             cloudSyncManager = cloudSyncManager,
             mediaThumbnailCache = mediaThumbnailCache,
             bulkDeleteManager = bulkDeleteManager,
+            fileTransferOps = mockk<FileTransferOps>(relaxed = true),
             appContext = appContext,
         )
 

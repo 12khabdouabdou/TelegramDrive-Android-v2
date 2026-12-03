@@ -148,6 +148,12 @@ interface TelegramClient : TelegramAuthObserver {
     ): String? = null
 
     suspend fun listRecentTelegramChats(limit: Int = 50): List<TelegramFolder> = listFolders()
+
+    /**
+     * Resolves the current user's effective role (`"OWNER"`, `"ADMIN"`, or `"MEMBER"`) in [chatId],
+     * or `null` if unknown / offline.
+     */
+    suspend fun getChatAccessRole(chatId: Long): String? = null
 }
 
 private val EMPTY_THUMBNAIL_UPDATES: kotlinx.coroutines.flow.SharedFlow<ThumbnailUpdate> =

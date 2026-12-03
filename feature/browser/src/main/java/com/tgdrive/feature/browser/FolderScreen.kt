@@ -1626,6 +1626,7 @@ fun FolderScreen(
             folderName = title.ifBlank { "Folder $chatId" },
             accessRole = state.folderAccessRole,
             inviteLink = state.folderInviteLink,
+            computeDispatcher = vm.defaultDispatcher,
             onGenerateInviteLink = vm::generateFolderInviteLink,
             onDismiss = { showShareFolderSheet = false },
         )

@@ -179,6 +179,8 @@ class VideoPlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val persistScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher get() = dispatchers.io
+    val editorDispatchers: DispatchersProvider get() = dispatchers
 
     fun getLocalPath(messageId: Long, chatId: Long = 0L): String? =
         com.tgdrive.core.download.LocalFileResolver.resolve(
@@ -1012,6 +1014,7 @@ private fun VideoPlayerBody(
                         messageId = entry.messageId,
                         onOpenedFileId = { fid -> mainHandler.post { streamFileId = fid } },
                         chunkManifest = com.tgdrive.core.telegram.ChunkedFileManifest.fromJson(entry.chunkManifestJson),
+                        ioDispatcher = vm.ioDispatcher,
                     )
                 }
                 val videoSource = ProgressiveMediaSource.Factory(factory)

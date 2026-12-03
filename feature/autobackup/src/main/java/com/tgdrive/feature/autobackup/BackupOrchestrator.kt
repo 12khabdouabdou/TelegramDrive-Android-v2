@@ -25,6 +25,7 @@ import com.tgdrive.core.db.entity.SyncLogEntity
 import com.tgdrive.core.db.entity.SyncedFileEntity
 import com.tgdrive.core.download.DuplicateDetector
 import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.SmartRulesEngine
 import com.tgdrive.core.download.index.ZipIndexService
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
@@ -94,6 +95,7 @@ class BackupOrchestrator @Inject constructor(
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val backupCrypto: BackupCrypto,
     private val duplicateDetector: DuplicateDetector,
+    private val smartRulesEngine: SmartRulesEngine,
     private val dispatchers: DispatchersProvider,
 ) {
 
@@ -1013,6 +1015,18 @@ class BackupOrchestrator @Inject constructor(
                                         mediaHeight = mediaMeta?.height ?: 0,
                                     )
                                     fileCacheDao.upsertAll(listOf(cachedEntity))
+                                    runCatching {
+                                        val localSrc = if (!staged.wasEncrypted && File(file.absolutePath).isFile) {
+                                            file.absolutePath
+                                        } else {
+                                            null
+                                        }
+                                        smartRulesEngine.evaluateAndApply(
+                                            file = cachedEntity,
+                                            localSourcePath = localSrc,
+                                            triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+                                        )
+                                    }
                                     dupIndexByChat[fileTargetChatId]?.let { idx ->
                                         duplicateDetector.recordUploaded(
                                             index = idx,
@@ -1097,7 +1111,13 @@ class BackupOrchestrator @Inject constructor(
                                     val throttled = nowAfter - prevAfter >= 1_000L &&
                                         lastNotifMs.compareAndSet(prevAfter, nowAfter)
                                     if (doneCount == filesToUpload || throttled) {
-                                        runCatching { setForeground(jobId, doneCount, filesToUpload, sub) }
+                                        try {
+                                            setForeground(jobId, doneCount, filesToUpload, sub)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (t: Throwable) {
+                                            Log.w("BackupOrchestrator: setForeground failed", t)
+                                        }
                                         runCatching { notifier.showForeground(jobId, doneCount, filesToUpload, sub) }
                                     }
 

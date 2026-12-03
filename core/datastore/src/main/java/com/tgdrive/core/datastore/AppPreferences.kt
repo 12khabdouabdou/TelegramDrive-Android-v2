@@ -115,6 +115,7 @@ data class AppPreferencesData(
     val vaultAccessLockEnabled: Boolean = false,
     val accessLockBiometricEnabled: Boolean = true,
     val lockedFolderChatIds: Set<String> = emptySet(),
+    val allowExternalMapTiles: Boolean = false,
 ) {
     fun isFolderLocked(chatId: Long): Boolean = chatId.toString() in lockedFolderChatIds
 
@@ -270,6 +271,7 @@ class AppPreferences @Inject constructor(
         val VAULT_ACCESS_LOCK_ENABLED = booleanPreferencesKey("vault_access_lock_enabled")
         val ACCESS_LOCK_BIOMETRIC_ENABLED = booleanPreferencesKey("access_lock_biometric_enabled")
         val LOCKED_FOLDER_CHAT_IDS = stringSetPreferencesKey("locked_folder_chat_ids")
+        val ALLOW_EXTERNAL_MAP_TILES = booleanPreferencesKey("allow_external_map_tiles")
     }
 
     /**
@@ -377,6 +379,7 @@ class AppPreferences @Inject constructor(
             vaultAccessLockEnabled = get(Keys.VAULT_ACCESS_LOCK_ENABLED) ?: false,
             accessLockBiometricEnabled = get(Keys.ACCESS_LOCK_BIOMETRIC_ENABLED) ?: true,
             lockedFolderChatIds = get(Keys.LOCKED_FOLDER_CHAT_IDS) ?: emptySet(),
+            allowExternalMapTiles = get(Keys.ALLOW_EXTERNAL_MAP_TILES) ?: false,
         )
     }
 
@@ -444,5 +447,6 @@ class AppPreferences @Inject constructor(
         this[Keys.VAULT_ACCESS_LOCK_ENABLED] = d.vaultAccessLockEnabled
         this[Keys.ACCESS_LOCK_BIOMETRIC_ENABLED] = d.accessLockBiometricEnabled
         this[Keys.LOCKED_FOLDER_CHAT_IDS] = d.lockedFolderChatIds
+        this[Keys.ALLOW_EXTERNAL_MAP_TILES] = d.allowExternalMapTiles
     }
 }

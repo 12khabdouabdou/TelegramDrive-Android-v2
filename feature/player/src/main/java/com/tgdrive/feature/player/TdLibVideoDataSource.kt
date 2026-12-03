@@ -12,8 +12,8 @@ import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.StreamFileState
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -36,6 +36,7 @@ class TdLibVideoDataSource(
     private val messageId: Long = 0L,
     private val onOpenedFileId: (Int) -> Unit = {},
     private val chunkManifest: ChunkedFileManifest? = null,
+    private val ioDispatcher: CoroutineDispatcher,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     @Volatile
@@ -67,7 +68,7 @@ class TdLibVideoDataSource(
         lookaheadJob?.cancel()
         lookaheadJob = null
         lookaheadScope?.cancel()
-        lookaheadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        lookaheadScope = CoroutineScope(SupervisorJob() + ioDispatcher)
         transferInitializing(dataSpec)
         dataUri = dataSpec.uri
         val manifest = chunkManifest

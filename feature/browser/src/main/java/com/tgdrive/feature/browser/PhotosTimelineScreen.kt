@@ -143,6 +143,7 @@ fun PhotosTimelineScreen(
     vm: PhotosTimelineViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val allowExternalMapTiles by vm.allowExternalMapTiles.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -651,6 +652,8 @@ fun PhotosTimelineScreen(
                             places = state.places,
                             allGeotaggedMedia = state.geotaggedMedia,
                             scanningExif = state.scanningExif,
+                            allowExternalMapTiles = allowExternalMapTiles,
+                            onSetAllowExternalMapTiles = vm::setAllowExternalMapTiles,
                             onScanExif = vm::scanLocalExifLocations,
                             onSwitchToList = { placesMapMode = false },
                             onOpenMedia = { item -> vm.openMedia(item, openImageForCurrentView, onOpenVideo) },

@@ -507,8 +507,14 @@ class UploadManager @Inject constructor(
         waitingForWifiIds.remove(uploadId)
         pausedIds.remove(uploadId)
         interruptedOnRestartIds.remove(uploadId)
-        cancelledIds.add(uploadId)
-        activeJobs.remove(uploadId)?.cancel()
+        retrySpecs.remove(uploadId)
+        val running = activeJobs.remove(uploadId)
+        if (running != null) {
+            cancelledIds.add(uploadId)
+            running.cancel()
+        } else {
+            cancelledIds.remove(uploadId)
+        }
         activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
         uploadTracker.markCancelled(uploadId)
         runCatching {
@@ -516,6 +522,33 @@ class UploadManager @Inject constructor(
             if (taskDir.exists()) taskDir.deleteRecursively()
         }
         scope.launch { runCatching { pendingUploadDao.deleteById(uploadId) } }
+    }
+
+    fun dismissUpload(uploadId: String) {
+        evictTerminalState(uploadId, dropRetrySpec = true)
+        uploadTracker.dismiss(uploadId)
+    }
+
+    fun clearCompletedUploads() {
+        val terminalIds = uploads.value.items
+            .filter {
+                it.status == UploadStatus.DONE ||
+                    it.status == UploadStatus.FAILED ||
+                    it.status == UploadStatus.CANCELLED
+            }
+            .map { it.id }
+        terminalIds.forEach { evictTerminalState(it, dropRetrySpec = true) }
+        uploadTracker.clearCompleted()
+    }
+
+    private fun evictTerminalState(uploadId: String, dropRetrySpec: Boolean) {
+        pausedIds.remove(uploadId)
+        cancelledIds.remove(uploadId)
+        waitingForWifiIds.remove(uploadId)
+        interruptedOnRestartIds.remove(uploadId)
+        if (dropRetrySpec) {
+            retrySpecs.remove(uploadId)
+        }
     }
 
     private fun safeTaskDirName(uploadId: String): String =
@@ -765,7 +798,7 @@ class UploadManager @Inject constructor(
                 val key = logicalFolderKey(normVpath, targetName)
                 if (dupCheck.isDuplicate || !claimedNames.add(key)) {
                     uploadTracker.completeUpload(id, detail = "Skipped — already uploaded")
-                    waitingForWifiIds.remove(id)
+                    evictTerminalState(id, dropRetrySpec = true)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     activeJobs.remove(id)
                     return SingleTaskOutcome.SKIPPED
@@ -779,7 +812,7 @@ class UploadManager @Inject constructor(
                 )
                 if (inFlightReservation == null) {
                     uploadTracker.completeUpload(id, detail = "Skipped — already uploaded")
-                    waitingForWifiIds.remove(id)
+                    evictTerminalState(id, dropRetrySpec = true)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     activeJobs.remove(id)
                     return SingleTaskOutcome.SKIPPED
@@ -1353,7 +1386,7 @@ class UploadManager @Inject constructor(
                         )
                     }
 
-                    waitingForWifiIds.remove(id)
+                    evictTerminalState(id, dropRetrySpec = true)
                     uploadTracker.completeUpload(id)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     return SingleTaskOutcome.UPLOADED
@@ -1395,6 +1428,9 @@ class UploadManager @Inject constructor(
                 activeJobs.remove(id)
                 activeReservations.remove(id)?.let { duplicateDetector.releaseInFlight(it) }
                 duplicateDetector.releaseInFlight(inFlightReservation)
+                if (id in cancelledIds) {
+                    evictTerminalState(id, dropRetrySpec = true)
+                }
                 if (id !in pausedIds) {
                     runCatching { stagedFile?.delete() }
                     runCatching { encryptedFile?.delete() }
@@ -1934,7 +1970,7 @@ class UploadManager @Inject constructor(
                 } else {
                     uploadedParts.first().fileName
                 }
-                waitingForWifiIds.remove(id)
+                evictTerminalState(id, dropRetrySpec = true)
                 uploadTracker.updatePhase(id, UploadStatus.DONE, fileName = summaryLabel)
                 uploadTracker.completeUpload(
                     id = id,
@@ -1955,7 +1991,7 @@ class UploadManager @Inject constructor(
                         }
                     }
                 } else {
-                    waitingForWifiIds.remove(id)
+                    evictTerminalState(id, dropRetrySpec = true)
                     uploadTracker.markCancelled(id)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                 }
@@ -1969,6 +2005,9 @@ class UploadManager @Inject constructor(
                 }
             } finally {
                 activeJobs.remove(id)
+                if (id in cancelledIds) {
+                    evictTerminalState(id, dropRetrySpec = true)
+                }
                 runCatching { manifestFile?.delete() }
                 runCatching { zipWorkDir.deleteRecursively() }
             }

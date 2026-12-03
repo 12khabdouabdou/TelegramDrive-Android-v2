@@ -74,6 +74,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
@@ -92,7 +93,6 @@ import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.feature.upload.DecryptFileDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -104,6 +104,7 @@ class DownloadListViewModel @Inject constructor(
     val uploadTracker: UploadTracker,
     val uploadManager: UploadManager,
     private val backupCrypto: BackupCrypto,
+    private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
 
     val hasSavedBackupPassphrase: Boolean
@@ -112,9 +113,13 @@ class DownloadListViewModel @Inject constructor(
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
         if (clean.length < 8) return
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dispatchers.io) {
             backupCrypto.setVaultPassphrase(clean)
         }
+    }
+
+    suspend fun saveToPublicDownloads(item: DownloadItem): File? = withContext(dispatchers.io) {
+        downloadManager.saveCompletedToDownloads(item)
     }
 
     fun detectEncryptedFormat(file: File): EncryptedFileFormat =
@@ -432,7 +437,7 @@ fun DownloadListScreen(
                     TextButton(
                         onClick = {
                             vm.downloadManager.clearCompleted()
-                            vm.uploadTracker.clearCompleted()
+                            vm.uploadManager.clearCompletedUploads()
                         },
                     ) {
                         Text(
@@ -515,9 +520,7 @@ fun DownloadListScreen(
                                     onResume = { vm.downloadManager.resume(item.chatId, item.id) },
                                     onSaveToDownloads = {
                                         scope.launch {
-                                            val saved = withContext(Dispatchers.IO) {
-                                                vm.downloadManager.saveCompletedToDownloads(item)
-                                            }
+                                            val saved = vm.saveToPublicDownloads(item)
                                             snackbarHostState.showSnackbar(
                                                 if (saved != null) savedDownloadsMsg else openFailedMsg,
                                             )
@@ -539,7 +542,7 @@ fun DownloadListScreen(
                                     onResume = { vm.uploadManager.resume(item.id) },
                                     onCancel = { vm.uploadManager.cancel(item.id) },
                                     onRetry = { vm.uploadManager.retry(item.id) },
-                                    onDismiss = { vm.uploadTracker.dismiss(item.id) },
+                                    onDismiss = { vm.uploadManager.dismissUpload(item.id) },
                                 )
                             }
                         }

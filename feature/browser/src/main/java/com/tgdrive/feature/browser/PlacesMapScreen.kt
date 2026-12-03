@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Remove
@@ -104,6 +103,8 @@ internal fun PlacesSlippyMapView(
     places: List<PlaceCluster>,
     allGeotaggedMedia: List<FileCacheEntity>,
     scanningExif: Boolean,
+    allowExternalMapTiles: Boolean,
+    onSetAllowExternalMapTiles: (Boolean) -> Unit,
     onScanExif: () -> Unit,
     onSwitchToList: () -> Unit,
     onOpenMedia: (FileCacheEntity) -> Unit,
@@ -173,27 +174,46 @@ internal fun PlacesSlippyMapView(
                 },
         ) {
             val tileDp = with(density) { TILE_SIZE_PX.toFloat().toDp() }
-            for (ty in minTileY..maxTileY) {
-                for (rawTx in minTileX..maxTileX) {
-                    val tx = ((rawTx % tileCount) + tileCount) % tileCount
-                    val px = (rawTx * TILE_SIZE_PX - leftWorld).roundToInt()
-                    val py = (ty * TILE_SIZE_PX - topWorld).roundToInt()
-                    key(zoom, rawTx, ty) {
-                        val tileReq = remember(context, zoom, tx, ty) {
-                            ImageRequest.Builder(context)
-                                .data("https://tile.openstreetmap.org/$zoom/$tx/$ty.png")
-                                .setHeader("User-Agent", "TelegramDrive-Android/2.0")
-                                .crossfade(false)
-                                .build()
+            if (allowExternalMapTiles) {
+                for (ty in minTileY..maxTileY) {
+                    for (rawTx in minTileX..maxTileX) {
+                        val tx = ((rawTx % tileCount) + tileCount) % tileCount
+                        val px = (rawTx * TILE_SIZE_PX - leftWorld).roundToInt()
+                        val py = (ty * TILE_SIZE_PX - topWorld).roundToInt()
+                        key(zoom, rawTx, ty) {
+                            val tileReq = remember(context, zoom, tx, ty) {
+                                ImageRequest.Builder(context)
+                                    .data("https://tile.openstreetmap.org/$zoom/$tx/$ty.png")
+                                    .setHeader("User-Agent", "TelegramDrive-Android/2.0")
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = tileReq,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .offset { IntOffset(px, py) }
+                                    .size(tileDp),
+                            )
                         }
-                        AsyncImage(
-                            model = tileReq,
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier
-                                .offset { IntOffset(px, py) }
-                                .size(tileDp),
-                        )
+                    }
+                }
+            } else {
+                val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = TILE_SIZE_PX.toFloat().coerceAtLeast(64f)
+                    val offsetX = (-(leftWorld % step)).toFloat()
+                    val offsetY = (-(topWorld % step)).toFloat()
+                    var x = offsetX
+                    while (x < size.width) {
+                        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                        x += step
+                    }
+                    var y = offsetY
+                    while (y < size.height) {
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        y += step
                     }
                 }
             }
@@ -204,9 +224,17 @@ internal fun PlacesSlippyMapView(
                     for (cluster in places) {
                         val cx = (lonToWorldX(cluster.lng, zoom) - leftWorld).toFloat()
                         val cy = (latToWorldY(cluster.lat, zoom) - topWorld).toFloat()
-                        if (cx < -120f || cx > size.width + 120f || cy < -120f || cy > size.height + 120f) continue
+                        val marginPx = 48.dp.toPx()
+                        if (
+                            cx < -marginPx ||
+                            cx > size.width + marginPx ||
+                            cy < -marginPx ||
+                            cy > size.height + marginPx
+                        ) {
+                            continue
+                        }
                         val ratio = (cluster.items.size.toFloat() / maxItems).coerceIn(0.2f, 1f)
-                        val radius = 34f + ratio * 66f
+                        val radius = (18.dp + (34f * ratio).dp).toPx()
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -224,10 +252,15 @@ internal fun PlacesSlippyMapView(
                 }
             }
 
+            val pinHalfPx = with(density) { 19.dp.roundToPx() }
+            val pinMarginPx = with(density) { 40.dp.roundToPx() }
             for (cluster in places) {
                 val cx = (lonToWorldX(cluster.lng, zoom) - leftWorld).roundToInt()
                 val cy = (latToWorldY(cluster.lat, zoom) - topWorld).roundToInt()
-                if (cx in -80..(mapSize.width + 80) && cy in -80..(mapSize.height + 80)) {
+                if (
+                    cx in -pinMarginPx..(mapSize.width + pinMarginPx) &&
+                    cy in -pinMarginPx..(mapSize.height + pinMarginPx)
+                ) {
                     key(cluster.id) {
                         val leadThumbPath = cluster.items.firstOrNull()?.thumbnailPath
                         val leadThumb = remember(leadThumbPath) {
@@ -238,7 +271,7 @@ internal fun PlacesSlippyMapView(
                             color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 4.dp,
                             modifier = Modifier
-                                .offset { IntOffset(cx - 24, cy - 24) }
+                                .offset { IntOffset(cx - pinHalfPx, cy - pinHalfPx) }
                                 .clickable { onOpenPlace(cluster.id) },
                         ) {
                             Row(
@@ -340,6 +373,36 @@ internal fun PlacesSlippyMapView(
                                 Icons.AutoMirrored.Filled.List,
                                 contentDescription = stringResource(R.string.places_list_view),
                             )
+                        }
+                    }
+                }
+            }
+
+            if (!allowExternalMapTiles) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, bottom = 12.dp, end = 76.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.places_map_offline_notice),
+                            style = TgTypography.Caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { onSetAllowExternalMapTiles(true) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(stringResource(R.string.places_map_enable_tiles))
                         }
                     }
                 }

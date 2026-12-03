@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -25,12 +26,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -47,6 +52,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowInsetsControllerCompat
@@ -183,9 +190,23 @@ class MainActivity : FragmentActivity() {
     private fun BiometricGate(onUnlock: () -> Unit) {
         var error by remember { mutableStateOf<String?>(null) }
         var retryTrigger by remember { mutableIntStateOf(0) }
+        val hasAccessPassword = remember { accessLockManager.hasPassword() }
+        var showPasswordFallback by remember { mutableStateOf(false) }
+        var passwordInput by remember { mutableStateOf("") }
         val promptTitle = stringResource(R.string.biometric_prompt_title)
         val promptSubtitle = stringResource(R.string.biometric_prompt_subtitle)
         val unavailableMsg = stringResource(R.string.biometric_locked_subtitle)
+        val incorrectPasswordMsg = stringResource(R.string.biometric_password_incorrect)
+
+        fun tryPasswordUnlock() {
+            if (accessLockManager.verifyPassword(passwordInput)) {
+                passwordInput = ""
+                error = null
+                onUnlock()
+            } else {
+                error = incorrectPasswordMsg
+            }
+        }
 
         LaunchedEffect(retryTrigger) {
             try {
@@ -193,14 +214,18 @@ class MainActivity : FragmentActivity() {
                     BiometricHelper.Availability.NO_HARDWARE,
                     BiometricHelper.Availability.NOT_ENROLLED,
                     -> {
-                        if (!accessLockManager.hasPassword()) {
+                        if (!hasAccessPassword) {
                             onUnlock()
                         } else {
+                            showPasswordFallback = true
                             error = unavailableMsg
                         }
                         return@LaunchedEffect
                     }
                     BiometricHelper.Availability.UNAVAILABLE -> {
+                        if (hasAccessPassword) {
+                            showPasswordFallback = true
+                        }
                         error = unavailableMsg
                         return@LaunchedEffect
                     }
@@ -270,12 +295,42 @@ class MainActivity : FragmentActivity() {
                 error?.let {
                     Text(it, style = TgTypography.Display.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+                if (showPasswordFallback && hasAccessPassword) {
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = {
+                            passwordInput = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.biometric_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { tryPasswordUnlock() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { tryPasswordUnlock() },
+                        enabled = passwordInput.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.biometric_unlock_with_password))
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
                     error = null
                     retryTrigger++
                 }) {
                     Text(stringResource(R.string.retry))
+                }
+                if (hasAccessPassword && !showPasswordFallback) {
+                    TextButton(onClick = {
+                        error = null
+                        showPasswordFallback = true
+                    }) {
+                        Text(stringResource(R.string.biometric_use_password))
+                    }
                 }
             }
         }

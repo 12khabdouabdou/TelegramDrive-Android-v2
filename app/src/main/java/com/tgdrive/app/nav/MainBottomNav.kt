@@ -158,7 +158,11 @@ fun MainBottomNav(
         when {
             route == "vault" -> onOpenVault()
             route == "downloads" -> onOpenDownloads()
-            route == "search" || route.startsWith("search:") -> nav.navigate("search")
+            route == "search" -> nav.navigate("search")
+            route.startsWith("search:") -> {
+                val q = route.removePrefix("search:").trim()
+                if (q.isNotEmpty()) nav.navigate("search?q=${Uri.encode(q)}") else nav.navigate("search")
+            }
             route == "transfers" -> nav.navigate(Tab.TRANSFERS.route) { launchSingleTop = true }
             route == "folders" -> nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
             route == "backup" -> nav.navigate(Tab.BACKUP.route) { launchSingleTop = true }

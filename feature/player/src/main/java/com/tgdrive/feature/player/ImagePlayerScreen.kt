@@ -291,6 +291,7 @@ fun ImagePlayerScreen(
                                 messageId = ref.messageId,
                                 fallbackBytes = ref.entity?.fileSize ?: 0L,
                                 telegramClient = vm.telegramClient,
+                                ioDispatcher = vm.ioDispatcher,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -766,6 +767,7 @@ fun ImagePlayerScreen(
             VideoEditorSheet(
                 sourcePath = activePath,
                 originalName = targetEntity?.fileName ?: "video.mp4",
+                dispatchers = vm.editorDispatchers,
                 onExportDownloads = { file, name ->
                     val ok = vm.exportLocalFileToDownloads(file, name, "video/mp4")
                     Toast.makeText(
@@ -786,6 +788,7 @@ fun ImagePlayerScreen(
                 sourcePath = activePath,
                 originalName = targetEntity?.fileName ?: "photo.jpg",
                 baseRotationDeg = rotations[activeRef.chatId to activeRef.messageId] ?: 0f,
+                dispatchers = vm.editorDispatchers,
                 onExportDownloads = { file, name ->
                     val ok = vm.exportLocalFileToDownloads(file, name, "image/jpeg")
                     Toast.makeText(

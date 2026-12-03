@@ -2,7 +2,10 @@ package com.tgdrive.core.download.documents
 
 import com.google.common.truth.Truth.assertThat
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.FolderEntity
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 class SafVisibilityFilterTest {
 
@@ -69,5 +72,24 @@ class SafVisibilityFilterTest {
 
         assertThat(ids.parseVirtualDir("vdir_bad_nothex!")).isNull()
         assertThat(ids.parseDraft("draft_only_two")).isNull()
+    }
+
+    @Test
+    fun `SafAccessPolicy blocks writes for MEMBER vault locked folders and path traversal`(@TempDir tmp: File) {
+        val policy = TelegramDocumentsProvider.SafAccessPolicy
+        val ownerFolder = FolderEntity(channelId = 10L, title = "Work", createdAt = 1L, accessRole = "OWNER")
+        val memberFolder = FolderEntity(channelId = 20L, title = "Shared", createdAt = 1L, accessRole = "MEMBER")
+        val vaultFolder = FolderEntity(channelId = 30L, title = "Vault", createdAt = 1L, isVault = true)
+
+        assertThat(policy.canWriteToFolder(10L, ownerFolder, emptySet())).isTrue()
+        assertThat(policy.canWriteToFolder(20L, memberFolder, emptySet())).isFalse()
+        assertThat(policy.canWriteToFolder(30L, vaultFolder, emptySet())).isFalse()
+        assertThat(policy.canWriteToFolder(10L, ownerFolder, setOf(10L))).isFalse()
+
+        val draftsRoot = File(tmp, "saf_drafts").apply { mkdirs() }
+        val goodDraft = File(draftsRoot, "10_report.pdf")
+        val traversalDraft = File(draftsRoot, "../escape.pdf")
+        assertThat(policy.isDraftPathContained(draftsRoot, goodDraft)).isTrue()
+        assertThat(policy.isDraftPathContained(draftsRoot, traversalDraft)).isFalse()
     }
 }

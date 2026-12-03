@@ -859,6 +859,39 @@ class TdLibTelegramClient(
         folders
     }
 
+    override suspend fun getChatAccessRole(chatId: Long): String? = withContext(dispatchers.io) {
+        if (chatId == 0L) return@withContext "OWNER"
+        val me = runCatching { myUserId() }.getOrDefault(0L)
+        if (me != 0L && chatId == me) return@withContext "OWNER"
+        try {
+            val chat = send<TdApi.Chat>(TdApi.GetChat(chatId))
+            when (val type = chat.type) {
+                is TdApi.ChatTypeSupergroup -> {
+                    val sg = send<TdApi.Supergroup>(TdApi.GetSupergroup(type.supergroupId))
+                    when (sg.status) {
+                        is TdApi.ChatMemberStatusCreator -> "OWNER"
+                        is TdApi.ChatMemberStatusAdministrator -> "ADMIN"
+                        else -> "MEMBER"
+                    }
+                }
+                is TdApi.ChatTypeBasicGroup -> {
+                    val bg = send<TdApi.BasicGroup>(TdApi.GetBasicGroup(type.basicGroupId))
+                    when (bg.status) {
+                        is TdApi.ChatMemberStatusCreator -> "OWNER"
+                        is TdApi.ChatMemberStatusAdministrator -> "ADMIN"
+                        else -> "MEMBER"
+                    }
+                }
+                else -> "OWNER"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("getChatAccessRole failed for chat $chatId", t)
+            null
+        }
+    }
+
     override suspend fun findAllSystemChannelIds(): List<Long> = withContext(dispatchers.io) {
         var mainResp = fetchMainChats()
         if (mainResp.chatIds.isEmpty()) {

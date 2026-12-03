@@ -11,6 +11,7 @@ import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.TelegramClient
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -35,6 +36,7 @@ class TdLibVideoDataSourceTest {
             telegramClient = tg,
             remoteId = "rem_seek",
             fallbackTotalBytes = videoFile.length(),
+            ioDispatcher = Dispatchers.Unconfined,
         )
         val uri = mockk<Uri>(relaxed = true)
 
@@ -81,6 +83,7 @@ class TdLibVideoDataSourceTest {
             remoteId = "r0",
             fallbackTotalBytes = 26L,
             chunkManifest = manifest,
+            ioDispatcher = Dispatchers.Unconfined,
         )
         val uri = mockk<Uri>(relaxed = true)
 

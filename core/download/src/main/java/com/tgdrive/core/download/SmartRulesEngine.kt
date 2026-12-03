@@ -2,13 +2,13 @@ package com.tgdrive.core.download
 
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
+import com.tgdrive.core.common.SmartRuleAction
+import com.tgdrive.core.common.SmartRuleTrigger
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.SmartRuleDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
-import com.tgdrive.core.security.BackupCrypto
-import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,28 +25,32 @@ class SmartRulesEngine @Inject constructor(
     private val smartRuleDao: SmartRuleDao,
     private val fileCacheDao: FileCacheDao,
     private val offlinePinStore: OfflinePinStore,
-    private val mediaThumbnailCache: MediaThumbnailCache,
-    private val telegramClient: TelegramClient,
+    private val fileTransferOps: FileTransferOps,
     private val cloudSyncManager: CloudSyncManager,
     private val dispatchers: DispatchersProvider,
 ) {
-    suspend fun evaluateAndApply(file: FileCacheEntity, localSourcePath: String? = null): Int =
+    suspend fun evaluateAndApply(
+        file: FileCacheEntity,
+        localSourcePath: String? = null,
+        triggerKind: String = TRIGGER_UPLOAD_COMPLETE,
+    ): Int =
         withContext(dispatchers.io) {
             val enabled = runCatching { smartRuleDao.getEnabled() }.getOrDefault(emptyList())
             if (enabled.isEmpty()) return@withContext 0
             var applied = 0
             var currentFile = file
             for (rule in enabled) {
-                if (!matches(rule, currentFile)) continue
+                if (!matches(rule, currentFile, triggerKind)) continue
+                val action = SmartRuleAction.fromRaw(rule.actionKind) ?: continue
                 try {
-                    when (rule.actionKind.uppercase(Locale.US)) {
-                        ACTION_STAR -> {
+                    when (action) {
+                        SmartRuleAction.STAR -> {
                             fileCacheDao.setStarred(currentFile.chatId, currentFile.messageId, true)
                             cloudSyncManager.noteStarChanged(currentFile.chatId, currentFile.messageId, true)
                             currentFile = currentFile.copy(isStarred = true)
                             applied++
                         }
-                        ACTION_PIN_OFFLINE -> {
+                        SmartRuleAction.PIN_OFFLINE -> {
                             val validSrc = localSourcePath
                                 ?.takeIf { path -> File(path).let { it.isFile && it.length() > 0L } }
                             val pinnedPath = if (validSrc != null) {
@@ -65,7 +69,7 @@ class SmartRulesEngine @Inject constructor(
                             currentFile = currentFile.copy(isPinnedOffline = true)
                             applied++
                         }
-                        ACTION_TAG -> {
+                        SmartRuleAction.TAG -> {
                             val tag = rule.actionTarget.trim()
                             if (tag.isNotEmpty()) {
                                 val existingParts = currentFile.userNote
@@ -90,54 +94,20 @@ class SmartRulesEngine @Inject constructor(
                                 applied++
                             }
                         }
-                        ACTION_MOVE_TO_FOLDER -> {
+                        SmartRuleAction.MOVE_TO_FOLDER -> {
                             val targetChatId = rule.actionTarget.trim().toLongOrNull()
                             if (targetChatId != null && targetChatId != 0L && targetChatId != currentFile.chatId) {
-                                val newMsgId = telegramClient.moveFile(
-                                    fromChatId = currentFile.chatId,
-                                    messageId = currentFile.messageId,
-                                    toChatId = targetChatId,
-                                )
-                                if (newMsgId != 0L) {
-                                    if (currentFile.isPinnedOffline) {
-                                        val pinnedOld = offlinePinStore.getPinnedFilePathSync(
-                                            currentFile.chatId,
-                                            currentFile.messageId,
-                                        )
-                                        if (pinnedOld != null) {
-                                            offlinePinStore.pinFile(
-                                                chatId = targetChatId,
-                                                messageId = newMsgId,
-                                                sourcePath = pinnedOld,
-                                                fileName = currentFile.fileName,
-                                            )
-                                        }
-                                        offlinePinStore.unpinFile(currentFile.chatId, currentFile.messageId)
+                                when (val result = fileTransferOps.moveFile(currentFile, targetChatId)) {
+                                    is FileTransferOps.TransferResult.Success -> {
+                                        currentFile = result.resultEntity
+                                        applied++
                                     }
-                                    fileCacheDao.deleteById(currentFile.chatId, currentFile.messageId)
-                                    val movedThumb = if (
-                                        currentFile.isEncryptedVault ||
-                                        BackupCrypto.isEncryptedFileName(currentFile.fileName)
-                                    ) {
-                                        mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                                            oldChatId = currentFile.chatId,
-                                            oldMessageId = currentFile.messageId,
-                                            newChatId = targetChatId,
-                                            newMessageId = newMsgId,
-                                            deleteOld = true,
-                                        ) ?: currentFile.thumbnailPath
-                                    } else {
-                                        currentFile.thumbnailPath
+                                    is FileTransferOps.TransferResult.Rejected -> {
+                                        Log.w("SmartRulesEngine: rule ${rule.id} move rejected: ${result.reason}")
                                     }
-                                    val moved = currentFile.copy(
-                                        chatId = targetChatId,
-                                        messageId = newMsgId,
-                                        thumbnailPath = movedThumb,
-                                    )
-                                    fileCacheDao.upsertAll(listOf(moved))
-                                    cloudSyncManager.schedulePushMetadata()
-                                    currentFile = moved
-                                    applied++
+                                    is FileTransferOps.TransferResult.Failed -> {
+                                        Log.w("SmartRulesEngine: rule ${rule.id} move failed: ${result.message}")
+                                    }
                                 }
                             }
                         }
@@ -159,8 +129,17 @@ class SmartRulesEngine @Inject constructor(
         const val ACTION_MOVE_TO_FOLDER = "MOVE_TO_FOLDER"
         const val ACTION_TAG = "TAG"
 
-        fun matches(rule: SmartRuleEntity, file: FileCacheEntity): Boolean {
+        fun matches(
+            rule: SmartRuleEntity,
+            file: FileCacheEntity,
+            triggerKind: String? = null,
+        ): Boolean {
             if (!rule.enabled) return false
+            if (triggerKind != null) {
+                val expectedTrigger = SmartRuleTrigger.fromRaw(triggerKind) ?: SmartRuleTrigger.UPLOAD_COMPLETE
+                val ruleTrigger = SmartRuleTrigger.fromRaw(rule.triggerKind) ?: SmartRuleTrigger.UPLOAD_COMPLETE
+                if (ruleTrigger != expectedTrigger) return false
+            }
             val tokens = rule.conditionPattern
                 .split(',', ' ')
                 .map { it.trim() }

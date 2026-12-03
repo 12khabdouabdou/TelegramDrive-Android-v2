@@ -85,6 +85,7 @@ data class SettingsUiState(
     val accessLockBiometricEnabled: Boolean = true,
     val hasAccessPassword: Boolean = false,
     val lockedFolderCount: Int = 0,
+    val allowExternalMapTiles: Boolean = false,
 )
 
 @HiltViewModel
@@ -169,6 +170,7 @@ class SettingsViewModel @Inject constructor(
             accessLockBiometricEnabled = p.accessLockBiometricEnabled,
             hasAccessPassword = accessLockManager.hasPassword(),
             lockedFolderCount = p.lockedFolderChatIds.size,
+            allowExternalMapTiles = p.allowExternalMapTiles,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -310,6 +312,12 @@ class SettingsViewModel @Inject constructor(
     fun setBlockScreenshotsEverywhere(enabled: Boolean) {
         viewModelScope.launch(dispatchers.io) {
             preferences.update { it.copy(blockScreenshotsEverywhere = enabled) }
+        }
+    }
+
+    fun setAllowExternalMapTiles(enabled: Boolean) {
+        viewModelScope.launch(dispatchers.io) {
+            preferences.update { it.copy(allowExternalMapTiles = enabled) }
         }
     }
 

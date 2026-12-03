@@ -3,21 +3,21 @@ package com.tgdrive.feature.browser
 import android.content.Context
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
-import com.tgdrive.core.common.Log
+import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.FileTransferOps
 import com.tgdrive.core.download.LocalFileResolver
-import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.sync.CloudSyncManager
-import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
@@ -33,11 +33,12 @@ import javax.inject.Singleton
 class QuickFileActions @Inject constructor(
     private val telegramClient: TelegramClient,
     private val fileCacheDao: FileCacheDao,
+    private val folderDao: FolderDao,
     private val trashEntryDao: TrashEntryDao,
     private val cloudSyncManager: CloudSyncManager,
     private val downloadManager: DownloadManager,
     private val offlinePinStore: OfflinePinStore,
-    private val mediaThumbnailCache: MediaThumbnailCache,
+    private val fileTransferOps: FileTransferOps,
     private val audioPlayerController: AudioPlayerController,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val appContext: Context,
@@ -142,7 +143,14 @@ class QuickFileActions @Inject constructor(
         }
     }
 
+    private suspend fun isReadOnlyFolder(chatId: Long): Boolean {
+        if (chatId == 0L) return false
+        val folder = runCatching { folderDao.getByChannelId(chatId) }.getOrNull() ?: return false
+        return FolderAccessRole.fromRaw(folder.accessRole).isReadOnly
+    }
+
     suspend fun trashItem(item: FileCacheEntity): String = withContext(dispatchers.io) {
+        if (isReadOnlyFolder(item.chatId)) return@withContext "Read-only folder"
         val entry = TrashEntryEntity(
             messageId = item.messageId,
             chatId = item.chatId,
@@ -163,6 +171,7 @@ class QuickFileActions @Inject constructor(
     }
 
     suspend fun saveNote(item: FileCacheEntity, note: String): String = withContext(dispatchers.io) {
+        if (isReadOnlyFolder(item.chatId)) return@withContext "Read-only folder"
         val clean = note.trim()
         fileCacheDao.updateUserNote(item.chatId, item.messageId, clean.ifEmpty { null })
         cloudSyncManager.noteUserNoteChanged(item.chatId, item.messageId, clean)
@@ -176,6 +185,7 @@ class QuickFileActions @Inject constructor(
     }
 
     suspend fun renameFile(item: FileCacheEntity, newName: String): String = withContext(dispatchers.io) {
+        if (isReadOnlyFolder(item.chatId)) return@withContext "Read-only folder"
         val clean = newName.trim()
         if (clean.isEmpty()) return@withContext "Name cannot be empty"
         fileCacheDao.updateFileName(item.chatId, item.messageId, clean)
@@ -188,83 +198,22 @@ class QuickFileActions @Inject constructor(
         item: FileCacheEntity,
         targetChatId: Long,
         targetVirtualPath: String = "",
-    ): String = withContext(dispatchers.io) {
-        val normVpath = targetVirtualPath.trim('/')
-        if (item.chatId == targetChatId) {
-            if (item.virtualPath.trim('/') == normVpath) return@withContext "Already in that folder"
-            fileCacheDao.updateVirtualPath(item.chatId, item.messageId, normVpath)
-            cloudSyncManager.noteVirtualPathChanged(item.chatId, item.messageId, normVpath)
-            return@withContext "Moved 1 item"
+    ): String = when (val res = fileTransferOps.moveFile(item, targetChatId, targetVirtualPath)) {
+        is FileTransferOps.TransferResult.Success -> {
+            if (res.unchanged) "Already in that folder" else "Moved 1 item"
         }
-        runCatching {
-            val newMsgId = telegramClient.moveFile(item.chatId, item.messageId, targetChatId)
-            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
-            val newThumbPath = if (isEnc) {
-                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                    oldChatId = item.chatId,
-                    oldMessageId = item.messageId,
-                    newChatId = targetChatId,
-                    newMessageId = newMsgId,
-                    deleteOld = true,
-                ) ?: item.thumbnailPath
-            } else {
-                item.thumbnailPath
-            }
-            val updated = item.copy(
-                messageId = newMsgId,
-                chatId = targetChatId,
-                virtualPath = normVpath,
-                thumbnailPath = newThumbPath,
-                date = System.currentTimeMillis(),
-            )
-            fileCacheDao.upsertAll(listOf(updated))
-            fileCacheDao.deleteById(item.chatId, item.messageId)
-            if (normVpath.isNotBlank()) {
-                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
-            }
-            "Moved 1 item"
-        }.getOrElse { t ->
-            Log.w("QuickFileActions: move failed", t)
-            "Move failed: ${t.message ?: t.javaClass.simpleName}"
-        }
+        is FileTransferOps.TransferResult.Rejected -> res.reason
+        is FileTransferOps.TransferResult.Failed -> "Move failed: ${res.message}"
     }
 
     suspend fun copyItemToChat(
         item: FileCacheEntity,
         targetChatId: Long,
         targetVirtualPath: String = "",
-    ): String = withContext(dispatchers.io) {
-        val normVpath = targetVirtualPath.trim('/')
-        runCatching {
-            val newMsgId = telegramClient.copyFile(item.chatId, item.messageId, targetChatId)
-            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
-            val newThumbPath = if (isEnc) {
-                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                    oldChatId = item.chatId,
-                    oldMessageId = item.messageId,
-                    newChatId = targetChatId,
-                    newMessageId = newMsgId,
-                    deleteOld = false,
-                ) ?: item.thumbnailPath
-            } else {
-                item.thumbnailPath
-            }
-            val copied = item.copy(
-                messageId = newMsgId,
-                chatId = targetChatId,
-                virtualPath = normVpath,
-                thumbnailPath = newThumbPath,
-                date = System.currentTimeMillis(),
-            )
-            fileCacheDao.upsertAll(listOf(copied))
-            if (normVpath.isNotBlank()) {
-                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
-            }
-            "Copied 1 item"
-        }.getOrElse { t ->
-            Log.w("QuickFileActions: copy failed", t)
-            "Copy failed: ${t.message ?: t.javaClass.simpleName}"
-        }
+    ): String = when (val res = fileTransferOps.copyFile(item, targetChatId, targetVirtualPath)) {
+        is FileTransferOps.TransferResult.Success -> "Copied 1 item"
+        is FileTransferOps.TransferResult.Rejected -> res.reason
+        is FileTransferOps.TransferResult.Failed -> "Copy failed: ${res.message}"
     }
 
     suspend fun shareLink(item: FileCacheEntity): String = withContext(dispatchers.io) {

@@ -561,4 +561,6 @@
     <string name="smart_rules_dest_folder">Destination folder</string>
     <string name="smart_rules_save">Save Rule</string>
     <string name="smart_rules_cancel">Cancel</string>
+    <string name="places_map_offline_notice">Map tiles are off to keep all network traffic Telegram-only.</string>
+    <string name="places_map_enable_tiles">Enable OSM Tiles</string>
 </resources>

@@ -144,4 +144,6 @@
     <string name="settings_cache_thumbs_desc">Cached previews, video posters &amp; encrypted thumbnails</string>
     <string name="settings_cache_thumbs_clear">Clear thumbnail cache</string>
     <string name="settings_cache_thumbs_cleared">Thumbnail cache cleared</string>
+    <string name="settings_allow_external_map_tiles">External map tiles (OpenStreetMap)</string>
+    <string name="settings_allow_external_map_tiles_desc">Allow downloading OpenStreetMap map tiles in Places Map. Off by default to keep all traffic Telegram-only.</string>
 </resources>

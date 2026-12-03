@@ -94,4 +94,8 @@
     <string name="widget_action_vault">Vault</string>
     <string name="widget_action_folders">Folders</string>
     <string name="widget_action_backup">Backup</string>
+    <string name="biometric_use_password">Use Access Lock Password</string>
+    <string name="biometric_password_label">Access Lock Password</string>
+    <string name="biometric_unlock_with_password">Unlock</string>
+    <string name="biometric_password_incorrect">Incorrect password</string>
 </resources>

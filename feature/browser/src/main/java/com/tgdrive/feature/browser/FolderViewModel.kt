@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
+import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.common.classifyFile
@@ -26,6 +27,7 @@ import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.FileTransferOps
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.OfflinePinStore
@@ -206,8 +208,10 @@ class FolderViewModel
         private val cloudSyncManager: CloudSyncManager,
         private val mediaThumbnailCache: MediaThumbnailCache,
         private val bulkDeleteManager: BulkDeleteManager,
+        private val fileTransferOps: FileTransferOps,
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
+        val defaultDispatcher: kotlinx.coroutines.CoroutineDispatcher get() = dispatchers.default
         private data class PendingThumbRequest(
             val entity: FileCacheEntity,
             val force: Boolean,
@@ -856,7 +860,7 @@ class FolderViewModel
                 val allBulkDeletes = fastTail[4] as List<BulkDeleteProgress>
                 val folderPinnedOffline = fastTail[5] as Boolean
                 val folderMeta = fastTail[6] as FolderEntity?
-                val role = folderMeta?.accessRole?.uppercase() ?: "OWNER"
+                val role = FolderAccessRole.fromRaw(folderMeta?.accessRole).name
                 val boundId = derived.boundId
                 val chatUploads = uploadQueue.items.filter {
                     boundId == null || it.chatId == boundId || it.chatId == 0L
@@ -904,7 +908,7 @@ class FolderViewModel
                     accessLockBiometricEnabled = derived.accessLockBiometricEnabled,
                     lockError = chrome.lockError,
                     isFolderPinnedOffline = folderPinnedOffline,
-                    isReadOnlyMember = role == "MEMBER",
+                    isReadOnlyMember = role == FolderAccessRole.MEMBER.name,
                     folderAccessRole = role,
                     folderInviteLink = folderMeta?.inviteLink,
                 )
@@ -1133,10 +1137,28 @@ class FolderViewModel
                 _isFolderUnlocked.value = !lockRequired
                 _folderLockReady.value = true
                 _isFolderPinnedOffline.value = cloudSyncManager.isFolderPinnedOffline(chatId)
-                _folderMeta.value = runCatching { folderDao.getByChannelId(chatId) }.getOrNull()
+                val initialMeta = runCatching { folderDao.getByChannelId(chatId) }.getOrNull()
+                _folderMeta.value = initialMeta
                 if (!lockRequired && !hasRefreshedSinceBind) {
                     hasRefreshedSinceBind = true
                     refresh()
+                }
+                val liveRole = runCatching { telegramClient.getChatAccessRole(chatId) }.getOrNull()
+                if (
+                    liveRole != null &&
+                    initialMeta != null &&
+                    !initialMeta.accessRole.equals(liveRole, ignoreCase = true)
+                ) {
+                    val normalizedRole = FolderAccessRole.fromRaw(liveRole).name
+                    runCatching {
+                        folderDao.updateShareState(
+                            chatId,
+                            isShared = initialMeta.isShared,
+                            accessRole = normalizedRole,
+                            inviteLink = initialMeta.inviteLink,
+                        )
+                    }
+                    _folderMeta.value = runCatching { folderDao.getByChannelId(chatId) }.getOrNull()
                 }
             }
             bindJob =
@@ -1925,43 +1947,17 @@ class FolderViewModel
                 var lastError: String? = null
                 try {
                     for (id in toMove) {
-                        val existing = _items.value.find { it.messageId == id }
-                        try {
-                            val newMsgId = telegramClient.moveFile(chatId, id, targetChatId)
-                            if (existing != null) {
-                                val newThumb = if (isEncryptedEntity(existing)) {
-                                    mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                                        oldChatId = chatId,
-                                        oldMessageId = id,
-                                        newChatId = targetChatId,
-                                        newMessageId = newMsgId,
-                                        deleteOld = true,
-                                    ) ?: existing.thumbnailPath
-                                } else {
-                                    existing.thumbnailPath
-                                }
-                                fileCacheDao.upsertAll(
-                                    listOf(
-                                        existing.copy(
-                                            messageId = newMsgId,
-                                            chatId = targetChatId,
-                                            virtualPath = normPath,
-                                            thumbnailPath = newThumb,
-                                            date = System.currentTimeMillis(),
-                                        ),
-                                    ),
-                                )
-                                if (normPath.isNotBlank()) {
-                                    cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normPath)
-                                }
+                        val existing = _items.value.find { it.messageId == id } ?: continue
+                        when (val res = fileTransferOps.moveFile(existing, targetChatId, normPath)) {
+                            is FileTransferOps.TransferResult.Success -> moved++
+                            is FileTransferOps.TransferResult.Rejected -> {
+                                lastError = res.reason
+                                break
                             }
-                            fileCacheDao.deleteById(chatId, id)
-                            moved++
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            lastError = t.message
-                            break
+                            is FileTransferOps.TransferResult.Failed -> {
+                                lastError = res.message
+                                break
+                            }
                         }
                     }
                     _selected.value = emptySet()
@@ -1989,39 +1985,16 @@ class FolderViewModel
                 try {
                     for (id in toCopy) {
                         val existing = _items.value.find { it.messageId == id } ?: continue
-                        try {
-                            val newMsgId = telegramClient.copyFile(chatId, id, targetChatId)
-                            val newThumb = if (isEncryptedEntity(existing)) {
-                                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                                    oldChatId = chatId,
-                                    oldMessageId = id,
-                                    newChatId = targetChatId,
-                                    newMessageId = newMsgId,
-                                    deleteOld = false,
-                                ) ?: existing.thumbnailPath
-                            } else {
-                                existing.thumbnailPath
+                        when (val res = fileTransferOps.copyFile(existing, targetChatId, normPath)) {
+                            is FileTransferOps.TransferResult.Success -> copied++
+                            is FileTransferOps.TransferResult.Rejected -> {
+                                lastError = res.reason
+                                break
                             }
-                            fileCacheDao.upsertAll(
-                                listOf(
-                                    existing.copy(
-                                        messageId = newMsgId,
-                                        chatId = targetChatId,
-                                        virtualPath = normPath,
-                                        thumbnailPath = newThumb,
-                                        date = System.currentTimeMillis(),
-                                    ),
-                                ),
-                            )
-                            if (normPath.isNotBlank()) {
-                                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normPath)
+                            is FileTransferOps.TransferResult.Failed -> {
+                                lastError = res.message
+                                break
                             }
-                            copied++
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            lastError = t.message
-                            break
                         }
                     }
                     _selected.value = emptySet()
@@ -2256,7 +2229,7 @@ class FolderViewModel
         }
 
         fun clearFinishedUploads() {
-            uploadTracker.clearCompleted()
+            uploadManager.clearCompletedUploads()
         }
 
         // ---- Decryption Workflow (.tgenc) ----

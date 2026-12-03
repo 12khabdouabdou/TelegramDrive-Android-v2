@@ -42,6 +42,7 @@ fun InlineVideoPlayerView(
     fallbackBytes: Long = 0L,
     chunkManifestJson: String? = null,
     telegramClient: TelegramClient? = null,
+    ioDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
 ) {
     val context = LocalContext.current
     val player = remember(localPath, remoteId, chatId, messageId, chunkManifestJson) {
@@ -49,7 +50,7 @@ fun InlineVideoPlayerView(
             val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
             if (localFile != null) {
                 setMediaItem(MediaItem.fromUri(localFile.toUri()))
-            } else if (remoteId.isNotBlank() && telegramClient != null) {
+            } else if (remoteId.isNotBlank() && telegramClient != null && ioDispatcher != null) {
                 val parsedManifest = com.tgdrive.core.telegram.ChunkedFileManifest.fromJson(chunkManifestJson)
                 val factory = DataSource.Factory {
                     TdLibVideoDataSource(
@@ -59,6 +60,7 @@ fun InlineVideoPlayerView(
                         chatId = chatId,
                         messageId = messageId,
                         chunkManifest = parsedManifest,
+                        ioDispatcher = ioDispatcher,
                     )
                 }
                 val source = ProgressiveMediaSource.Factory(factory)

@@ -133,6 +133,7 @@ class BackupOrchestratorTest {
             mediaThumbnailCache = mediaThumbnailCache,
             backupCrypto = backupCrypto,
             duplicateDetector = duplicateDetector,
+            smartRulesEngine = mockk(relaxed = true),
             dispatchers = dispatchers,
         )
     }

@@ -15,6 +15,7 @@ import android.provider.DocumentsProvider
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.webkit.MimeTypeMap
+import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.datastore.AppPreferences
@@ -23,6 +24,7 @@ import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
@@ -33,6 +35,8 @@ import com.tgdrive.core.download.UploadFileItem
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
+import com.tgdrive.core.telegram.ChunkedFileManifest
+import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -44,6 +48,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.RandomAccessFile
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Writable, streaming, subfolder-aware, and searchable DocumentsProvider exposing
@@ -168,6 +173,40 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         }
     }
 
+    internal object SafAccessPolicy {
+        fun canWriteToFolder(
+            chatId: Long,
+            folder: FolderEntity?,
+            lockedChatIds: Set<Long> = emptySet(),
+        ): Boolean {
+            if (chatId in lockedChatIds) return false
+            if (folder?.isVault == true) return false
+            if (FolderAccessRole.fromRaw(folder?.accessRole).isReadOnly) return false
+            return true
+        }
+
+        fun isDraftPathContained(draftsRoot: File, draftFile: File): Boolean = runCatching {
+            val rootCanonical = draftsRoot.canonicalPath + File.separator
+            draftFile.canonicalPath.startsWith(rootCanonical)
+        }.getOrDefault(false)
+    }
+
+    private suspend fun assertFolderWritable(
+        ep: DocumentsProviderEntryPoint,
+        prefs: AppPreferencesData,
+        chatId: Long,
+    ) {
+        if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
+        val lockedChatIds = prefs.lockedFolderIdsAsLong()
+        val folder = ep.folderDao().getByChannelId(chatId)
+        if (folder?.isVault == true || chatId in lockedChatIds) {
+            throw FileNotFoundException("Cannot modify private or locked folder")
+        }
+        if (FolderAccessRole.fromRaw(folder?.accessRole).isReadOnly) {
+            throw FileNotFoundException("Folder is read-only for members")
+        }
+    }
+
     private fun entryPoint(): DocumentsProviderEntryPoint? = try {
         context?.applicationContext?.let { appCtx ->
             EntryPointAccessors.fromApplication(
@@ -251,24 +290,28 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val folder = ep.folderDao().getByChannelId(chatIdOnly)
                         if (folder?.isVault == true || chatIdOnly in lockedChatIds) return@runBlocking
                         val title = if (chatIdOnly == 0L) "Saved Messages" else folder?.title ?: "Folder $chatIdOnly"
-                        addFolderRow(cursor, documentId, title, 0L, supportsCreate = true)
+                        val canWrite = SafAccessPolicy.canWriteToFolder(chatIdOnly, folder, lockedChatIds)
+                        addFolderRow(cursor, documentId, title, 0L, supportsCreate = canWrite)
                     }
                     vdir != null -> {
                         val (cid, vp) = vdir
                         val folder = ep.folderDao().getByChannelId(cid)
                         if (folder?.isVault == true || cid in lockedChatIds) return@runBlocking
                         val leaf = vp.substringAfterLast('/', vp).ifEmpty { "Folder" }
-                        addFolderRow(cursor, documentId, leaf, 0L, supportsCreate = true)
+                        val canWrite = SafAccessPolicy.canWriteToFolder(cid, folder, lockedChatIds)
+                        addFolderRow(cursor, documentId, leaf, 0L, supportsCreate = canWrite)
                     }
                     fileKey != null -> {
                         val (cid, mid) = fileKey
                         val file = ep.fileCacheDao().getById(cid, mid)
+                        val folder = ep.folderDao().getByChannelId(cid)
                         val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
                         val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
                         val hidden = file == null ||
                             SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds, lockedChatIds)
                         if (!hidden && file != null) {
-                            addFileRow(cursor, documentId, file)
+                            val canWrite = SafAccessPolicy.canWriteToFolder(cid, folder, lockedChatIds)
+                            addFileRow(cursor, documentId, file, allowWrite = canWrite)
                         }
                     }
                     draft != null -> {
@@ -312,17 +355,22 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val vaultChatIds = folders.filter { it.isVault }.mapTo(HashSet()) { it.channelId }
                         for (cid in allChatIds) {
                             if (SafVisibilityFilter.isHiddenFolder(cid, vaultChatIds, lockedChatIds)) continue
-                            val title = if (cid == 0L) "Saved Messages" else foldersByChat[cid]?.title ?: "Folder $cid"
-                            addFolderRow(cursor, SafDocId.chat(cid), title, 0L, supportsCreate = true)
+                            val folder = foldersByChat[cid]
+                            val title = if (cid == 0L) "Saved Messages" else folder?.title ?: "Folder $cid"
+                            val canWrite = SafAccessPolicy.canWriteToFolder(cid, folder, lockedChatIds)
+                            addFolderRow(cursor, SafDocId.chat(cid), title, 0L, supportsCreate = canWrite)
                         }
                     }
                     chatId != null || vdir != null -> {
                         val targetChatId = chatId ?: vdir!!.first
                         val activeVpath = vdir?.second.orEmpty().trim('/')
-                        val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
+                        val folders = ep.folderDao().getAll()
+                        val targetFolder = folders.firstOrNull { it.channelId == targetChatId }
+                        val vaultChatIds = folders.filter { it.isVault }.mapTo(HashSet()) { it.channelId }
                         if (SafVisibilityFilter.isHiddenFolder(targetChatId, vaultChatIds, lockedChatIds)) {
                             return@runBlocking
                         }
+                        val canWrite = SafAccessPolicy.canWriteToFolder(targetChatId, targetFolder, lockedChatIds)
                         val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
                         val files = ep.fileCacheDao().forChat(targetChatId)
                         val customDirs = ep.cloudSyncManager().getCustomVirtualFolders(targetChatId)
@@ -341,12 +389,23 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         }
                         for (seg in directSubdirs.sorted()) {
                             val fullChild = if (activeVpath.isEmpty()) seg else "$activeVpath/$seg"
-                            addFolderRow(cursor, SafDocId.virtualDir(targetChatId, fullChild), seg, 0L, supportsCreate = true)
+                            addFolderRow(
+                                cursor,
+                                SafDocId.virtualDir(targetChatId, fullChild),
+                                seg,
+                                0L,
+                                supportsCreate = canWrite,
+                            )
                         }
                         for (file in files) {
                             if (file.virtualPath.trim('/') != activeVpath) continue
                             if (!SafVisibilityFilter.isHiddenFile(file, trashedIds, vaultChatIds, lockedChatIds)) {
-                                addFileRow(cursor, SafDocId.file(targetChatId, file.messageId), file)
+                                addFileRow(
+                                    cursor,
+                                    SafDocId.file(targetChatId, file.messageId),
+                                    file,
+                                    allowWrite = canWrite,
+                                )
                             }
                         }
                     }
@@ -373,7 +432,9 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 if (isSafLocked(ep, prefs)) return@runBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
-                val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
+                val folders = ep.folderDao().getAll()
+                val foldersByChat = folders.associateBy { it.channelId }
+                val vaultChatIds = folders.filter { it.isVault }.mapTo(HashSet()) { it.channelId }
                 val matches = ep.fileCacheDao().getAll().asSequence()
                     .filter { !SafVisibilityFilter.isHiddenFile(it, trashedIds, vaultChatIds, lockedChatIds) }
                     .filter {
@@ -382,7 +443,12 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                     }
                     .take(100)
                 for (file in matches) {
-                    addFileRow(cursor, SafDocId.file(file.chatId, file.messageId), file)
+                    val canWrite = SafAccessPolicy.canWriteToFolder(
+                        file.chatId,
+                        foldersByChat[file.chatId],
+                        lockedChatIds,
+                    )
+                    addFileRow(cursor, SafDocId.file(file.chatId, file.messageId), file, allowWrite = canWrite)
                 }
             } catch (t: Throwable) {
                 Log.w("DocumentsProvider: querySearchDocuments failed", t)
@@ -414,12 +480,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         }
         return runBlocking {
             val prefs = ep.appPreferences().data.first()
-            if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
-            val lockedChatIds = prefs.lockedFolderIdsAsLong()
-            val folder = ep.folderDao().getByChannelId(parentChatId)
-            if (folder?.isVault == true || parentChatId in lockedChatIds) {
-                throw FileNotFoundException("Cannot create inside private folder")
-            }
+            assertFolderWritable(ep, prefs, parentChatId)
             if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                 val fullVpath = if (parentVpath.isEmpty()) cleanName else "$parentVpath/$cleanName"
                 ep.cloudSyncManager().noteCustomVirtualFolderChanged(parentChatId, fullVpath, deleted = false)
@@ -437,8 +498,8 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             ?: throw FileNotFoundException("Rename unsupported for $documentId")
         runBlocking {
             val prefs = ep.appPreferences().data.first()
-            if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
             val (cid, mid) = fileKey
+            assertFolderWritable(ep, prefs, cid)
             val item = ep.fileCacheDao().getById(cid, mid) ?: throw FileNotFoundException("File not found")
             val lockedChatIds = prefs.lockedFolderIdsAsLong()
             val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
@@ -462,15 +523,14 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             val vaultChatIds = ep.folderDao().getAll().filter { it.isVault }.mapTo(HashSet()) { it.channelId }
             val vdir = SafDocId.parseVirtualDir(documentId)
             if (vdir != null) {
-                if (vdir.first in vaultChatIds || vdir.first in lockedChatIds) {
-                    throw FileNotFoundException("Cannot delete private folder")
-                }
+                assertFolderWritable(ep, prefs, vdir.first)
                 ep.cloudSyncManager().noteCustomVirtualFolderChanged(vdir.first, vdir.second, deleted = true)
                 return@runBlocking
             }
             val fileKey = SafDocId.parseFileKey(documentId)
                 ?: throw FileNotFoundException("Cannot delete $documentId")
             val (cid, mid) = fileKey
+            assertFolderWritable(ep, prefs, cid)
             val item = ep.fileCacheDao().getById(cid, mid) ?: throw FileNotFoundException("File not found")
             val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
             if (SafVisibilityFilter.isHiddenFile(item, trashedIds, vaultChatIds, lockedChatIds)) {
@@ -511,13 +571,17 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             if (!mode.contains("w")) {
                 throw FileNotFoundException("Draft document requires write mode: $documentId")
             }
-            val (cid, vpath, name) = draft
+            val (cid, vpath, rawDraftName) = draft
             runBlocking {
                 val prefs = ep.appPreferences().data.first()
-                if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
+                assertFolderWritable(ep, prefs, cid)
             }
+            val safeDraftName = PublicDownloadsExporter.sanitizeFileName(rawDraftName, fallback = "upload")
             val draftsDir = File(ctx.cacheDir, "saf_drafts").apply { mkdirs() }
-            val draftFile = File(draftsDir, "${cid}_${System.currentTimeMillis()}_$name")
+            val draftFile = File(draftsDir, "${cid}_${System.currentTimeMillis()}_$safeDraftName")
+            if (!SafAccessPolicy.isDraftPathContained(draftsDir, draftFile)) {
+                throw FileNotFoundException("Unsafe draft target rejected")
+            }
             val handler = Handler(proxyThread.looper)
             return ParcelFileDescriptor.open(
                 draftFile,
@@ -525,13 +589,13 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 handler,
             ) { closeErr ->
                 if (closeErr == null && draftFile.isFile && draftFile.length() > 0L) {
-                    val mime = guessMimeType(name)
+                    val mime = guessMimeType(safeDraftName)
                     ep.uploadManager().enqueueFiles(
                         chatId = cid,
                         files = listOf(
                             UploadFileItem(
                                 uri = Uri.fromFile(draftFile),
-                                displayName = name,
+                                displayName = safeDraftName,
                                 mimeType = mime,
                                 sizeBytes = draftFile.length(),
                             ),
@@ -605,11 +669,73 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             }
         }
 
+        // Stream multi-part (>2 GB) files seamlessly across ordered chunk manifests when uncached
+        val manifest = ChunkedFileManifest.fromJson(file.chunkManifestJson)
+        val storageMgr = ctx.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        if (manifest != null && manifest.parts.size > 1 && storageMgr != null) {
+            val partStreams = ConcurrentHashMap<Int, StreamFileInfo>()
+            val totalBytes = manifest.totalSize.coerceAtLeast(file.fileSize)
+            val callback = object : ProxyFileDescriptorCallback() {
+                override fun onGetSize(): Long = totalBytes
+
+                override fun onRead(offset: Long, size: Int, data: ByteArray): Int {
+                    if (signal?.isCanceled == true) {
+                        throw ErrnoException("onRead", OsConstants.ECANCELED)
+                    }
+                    if (offset >= totalBytes) return 0
+                    val maxLen = minOf(size.toLong(), totalBytes - offset).toInt().coerceAtLeast(0)
+                    if (maxLen == 0) return 0
+                    var totalRead = 0
+                    while (totalRead < maxLen) {
+                        val globalPos = offset + totalRead
+                        val located = ChunkedFileManifest.locateOffset(manifest, globalPos) ?: break
+                        val (part, localOffset) = located
+                        val partRemaining = (part.size - localOffset).coerceAtLeast(0L)
+                        val step = minOf((maxLen - totalRead).toLong(), partRemaining).toInt()
+                        if (step <= 0) break
+                        val info = partStreams[part.index] ?: runBlocking {
+                            ep.telegramClient().openStreamFile(part.remoteId)
+                        }?.also { opened -> partStreams.putIfAbsent(part.index, opened) }
+                            ?: throw ErrnoException("onRead", OsConstants.EIO)
+                        val state = runBlocking {
+                            ep.telegramClient().ensureFileRangeDownloaded(info.fileId, localOffset, step.toLong())
+                        } ?: throw ErrnoException("onRead", OsConstants.EIO)
+                        val f = File(state.localPath)
+                        if (!f.isFile) throw ErrnoException("onRead", OsConstants.ENOENT)
+                        val readFromPart = RandomAccessFile(f, "r").use { raf ->
+                            raf.seek(localOffset)
+                            var got = 0
+                            while (got < step) {
+                                val r = raf.read(data, totalRead + got, step - got)
+                                if (r < 0) break
+                                got += r
+                            }
+                            got
+                        }
+                        if (readFromPart <= 0) break
+                        totalRead += readFromPart
+                    }
+                    return totalRead
+                }
+
+                override fun onRelease() {
+                    partStreams.values.forEach { info ->
+                        runBlocking { ep.telegramClient().cancelFileStream(info.fileId) }
+                    }
+                    partStreams.clear()
+                }
+            }
+            return storageMgr.openProxyFileDescriptor(
+                ParcelFileDescriptor.MODE_READ_ONLY,
+                callback,
+                Handler(proxyThread.looper),
+            )
+        }
+
         // Stream directly over Telegram chunks when file isn't cached locally
-        if (file.remoteId.isNotBlank()) {
+        if (file.remoteId.isNotBlank() && storageMgr != null) {
             val streamInfo = runBlocking { ep.telegramClient().openStreamFile(file.remoteId) }
-            val storageMgr = ctx.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-            if (streamInfo != null && storageMgr != null) {
+            if (streamInfo != null) {
                 val callback = object : ProxyFileDescriptorCallback() {
                     override fun onGetSize(): Long = streamInfo.size.coerceAtLeast(file.fileSize)
 
@@ -695,7 +821,12 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Document.COLUMN_FLAGS, flags)
     }
 
-    private fun addFileRow(cursor: MatrixCursor, docId: String, file: FileCacheEntity) {
+    private fun addFileRow(
+        cursor: MatrixCursor,
+        docId: String,
+        file: FileCacheEntity,
+        allowWrite: Boolean = true,
+    ) {
         val row = cursor.newRow()
         row.add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, docId)
         row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, file.fileName)
@@ -704,7 +835,11 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, file.date)
         row.add(
             DocumentsContract.Document.COLUMN_FLAGS,
-            DocumentsContract.Document.FLAG_SUPPORTS_DELETE or DocumentsContract.Document.FLAG_SUPPORTS_RENAME,
+            if (allowWrite) {
+                DocumentsContract.Document.FLAG_SUPPORTS_DELETE or DocumentsContract.Document.FLAG_SUPPORTS_RENAME
+            } else {
+                0
+            },
         )
     }
 

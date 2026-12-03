@@ -1106,6 +1106,36 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .toggleable(
+                        value = state.allowExternalMapTiles,
+                        role = Role.Switch,
+                        onValueChange = vm::setAllowExternalMapTiles,
+                    )
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_allow_external_map_tiles),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_allow_external_map_tiles_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.allowExternalMapTiles,
+                    onCheckedChange = null,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(
                         value = state.vaultAccessLockEnabled,
                         role = Role.Switch,
                         onValueChange = { enabled ->

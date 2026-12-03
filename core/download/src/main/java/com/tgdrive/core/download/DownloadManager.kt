@@ -6,7 +6,9 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.NetworkMonitor
 import com.tgdrive.core.common.PublicDownloadsExporter
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.telegram.AuthorizationState
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.DownloadUpdate
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,6 +44,7 @@ class DownloadManager @Inject constructor(
     private val appPreferences: AppPreferences,
     private val networkMonitor: NetworkMonitor,
     private val queueStore: DownloadQueueStore,
+    private val fileCacheDao: FileCacheDao,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val dispatchLock = Any()
@@ -535,6 +538,12 @@ class DownloadManager @Inject constructor(
         try {
             downloadsDir.mkdirs()
             Log.i("DownloadManager: starting download for '${item.fileName}' (chat=${item.chatId}, id=${item.id})")
+            val cached = runCatching { fileCacheDao.getById(item.chatId, item.id) }.getOrNull()
+            val manifest = ChunkedFileManifest.fromJson(cached?.chunkManifestJson)
+            if (manifest != null && manifest.parts.size > 1) {
+                runChunkedDownload(item, manifest)
+                return
+            }
             var activeRemoteId = item.remoteId
             var retriedWithRefresh = false
             while (true) {
@@ -678,6 +687,161 @@ class DownloadManager @Inject constructor(
             persistQueue()
             updateNotification(force = true)
             dispatchQueue()
+        }
+    }
+
+    private suspend fun runChunkedDownload(
+        item: DownloadItem,
+        manifest: ChunkedFileManifest,
+    ) {
+        val key = keyFor(item.chatId, item.id)
+        val safeName = PublicDownloadsExporter.sanitizeFileName(item.fileName, fallback = "download_${item.id}")
+        val partTarget = File(downloadsDir, "${item.chatId}_${item.id}_$safeName.part")
+        val finalFile = File(downloadsDir, "${item.chatId}_${item.id}_$safeName")
+        val orderedParts = manifest.parts.sortedBy { it.index }
+        val effectiveTotal = manifest.totalSize.coerceAtLeast(
+            orderedParts.sumOf { it.size }.coerceAtLeast(item.totalBytes),
+        )
+        var completedBytes = 0L
+        var abortedByCancellation = false
+        try {
+            java.io.FileOutputStream(partTarget, false).use { out ->
+                val buf = ByteArray(64 * 1024)
+                for (part in orderedParts) {
+                    var activeRemoteId = part.remoteId
+                    var retriedWithRefresh = false
+                    var partLocalPath: String? = null
+                    while (true) {
+                        var needsRefreshRetry = false
+                        telegramClient.downloadFile(activeRemoteId, "").collect { upd ->
+                            when (upd) {
+                                is DownloadUpdate.Progress -> {
+                                    val cumulative = completedBytes + upd.downloaded
+                                    val now = System.currentTimeMillis()
+                                    val sample = speedSamples[key]
+                                    var speedBps = sample?.smoothedBps ?: 0L
+                                    if (sample != null) {
+                                        val dt = now - sample.lastMs
+                                        val db = cumulative - sample.lastBytes
+                                        if (dt >= 400L && db >= 0L) {
+                                            val instant = (db * 1000L) / dt.coerceAtLeast(1L)
+                                            speedBps = if (speedBps == 0L) {
+                                                instant
+                                            } else {
+                                                (speedBps * 7L + instant * 3L) / 10L
+                                            }
+                                            sample.lastMs = now
+                                            sample.lastBytes = cumulative
+                                            sample.smoothedBps = speedBps
+                                        }
+                                    }
+                                    updateItem(item.chatId, item.id) { cur ->
+                                        val raw = if (effectiveTotal <= 0L) {
+                                            0f
+                                        } else {
+                                            cumulative.toFloat() / effectiveTotal.toFloat()
+                                        }
+                                        val safeProgress = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+                                        val remaining = (effectiveTotal - cumulative).coerceAtLeast(0L)
+                                        val eta = if (speedBps > 0L && remaining > 0L) remaining / speedBps else null
+                                        cur.copy(
+                                            progress = safeProgress,
+                                            downloadedBytes = cumulative,
+                                            totalBytes = effectiveTotal,
+                                            speedBytesPerSec = speedBps,
+                                            etaSeconds = eta,
+                                        )
+                                    }
+                                    updateNotification(force = false)
+                                }
+                                is DownloadUpdate.Done -> {
+                                    partLocalPath = upd.localPath
+                                }
+                                is DownloadUpdate.Failed -> {
+                                    if (!retriedWithRefresh && item.chatId != 0L && part.messageId != 0L) {
+                                        needsRefreshRetry = true
+                                    } else {
+                                        val msg = upd.message.ifBlank { "Part ${part.index} download failed" }
+                                        throw IllegalStateException(msg)
+                                    }
+                                }
+                            }
+                        }
+                        if (needsRefreshRetry && !retriedWithRefresh) {
+                            retriedWithRefresh = true
+                            val refreshed = telegramClient.refreshMessageRemoteId(item.chatId, part.messageId)
+                            if (!refreshed.isNullOrBlank()) {
+                                activeRemoteId = refreshed
+                                continue
+                            }
+                            throw IllegalStateException("Part ${part.index} download failed")
+                        }
+                        break
+                    }
+                    val srcPath = partLocalPath
+                        ?: throw IllegalStateException("Part ${part.index} missing output file")
+                    val srcFile = File(srcPath)
+                    if (!srcFile.isFile) {
+                        throw IllegalStateException("Part ${part.index} file missing on disk")
+                    }
+                    srcFile.inputStream().use { input ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                        }
+                    }
+                    completedBytes += if (part.size > 0L) part.size else srcFile.length()
+                    if (srcFile.canonicalPath.startsWith(downloadsDir.canonicalPath + File.separator)) {
+                        runCatching { srcFile.delete() }
+                    }
+                }
+            }
+            if (!partTarget.renameTo(finalFile)) {
+                partTarget.copyTo(finalFile, overwrite = true)
+                runCatching { partTarget.delete() }
+            }
+            val latestItem = findItem(item.chatId, item.id) ?: item
+            val finalPath = if (latestItem.pinOfflineWhenDone) {
+                offlinePinStore.pinFile(item.chatId, item.id, finalFile.absolutePath, item.fileName)
+                    ?: finalFile.absolutePath
+            } else {
+                finalFile.absolutePath
+            }
+            Log.i("DownloadManager: chunked done (${orderedParts.size} parts) -> $finalPath")
+            updateItem(item.chatId, item.id) {
+                it.copy(
+                    status = DownloadStatus.DONE,
+                    progress = 1f,
+                    downloadedBytes = effectiveTotal,
+                    totalBytes = effectiveTotal,
+                    localPath = finalPath,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = null,
+                    autoPausedForWifi = false,
+                    errorMessage = null,
+                )
+            }
+            if (autoSavePublic &&
+                !item.fileName.endsWith(".tgenc", ignoreCase = true) &&
+                !item.fileName.endsWith(".tgethumb", ignoreCase = true)
+            ) {
+                runCatching {
+                    saveCompletedToDownloads(latestItem.copy(localPath = finalPath, status = DownloadStatus.DONE))
+                }
+            }
+            persistQueue()
+            updateNotification(force = true)
+        } catch (e: CancellationException) {
+            abortedByCancellation = true
+            if (key !in manuallyPausedKeys) {
+                runCatching { partTarget.delete() }
+            }
+            throw e
+        } finally {
+            if (!abortedByCancellation && finalFile.isFile && partTarget.exists()) {
+                runCatching { partTarget.delete() }
+            }
         }
     }
 

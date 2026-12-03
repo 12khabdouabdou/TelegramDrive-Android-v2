@@ -337,6 +337,17 @@ class PhotosTimelineViewModel @Inject constructor(
         NextGenControls(zoomLevel, faceRows, openedClusterId, localMedia, showLocalMedia)
     }
 
+    val allowExternalMapTiles: StateFlow<Boolean> = preferences.data
+        .map { it.allowExternalMapTiles }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setAllowExternalMapTiles(enabled: Boolean) {
+        viewModelScope.launch(dispatchers.io) {
+            preferences.update { it.copy(allowExternalMapTiles = enabled) }
+        }
+    }
+
     val state: StateFlow<PhotosTimelineUiState> = combine(
         mediaAndAlbumsFlow,
         modeControlsFlow,
@@ -705,7 +716,7 @@ class PhotosTimelineViewModel @Inject constructor(
 
     fun refreshLocalMedia() {
         viewModelScope.launch(dispatchers.io) {
-            val scanned = LocalMediaScanner.scanDeviceMedia(appContext, latestActiveMedia)
+            val scanned = LocalMediaScanner.scanDeviceMedia(appContext, latestActiveMedia, dispatchers.io)
             _localMedia.value = scanned
         }
     }

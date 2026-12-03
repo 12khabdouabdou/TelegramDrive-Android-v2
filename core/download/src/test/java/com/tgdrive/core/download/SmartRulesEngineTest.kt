@@ -3,6 +3,7 @@ package com.tgdrive.core.download
 import com.google.common.truth.Truth.assertThat
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.SmartRuleDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
@@ -131,8 +132,12 @@ class SmartRulesEngineTest {
         val thumbCache = mockk<MediaThumbnailCache>(relaxed = true)
         val tg = mockk<TelegramClient>(relaxed = true)
         val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val folderDao = mockk<FolderDao>(relaxed = true) {
+            coEvery { getByChannelId(any()) } returns null
+        }
+        val fileTransferOps = FileTransferOps(tg, fileDao, folderDao, pinStore, thumbCache, cloudSync, dispatchers)
 
-        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, thumbCache, tg, cloudSync, dispatchers)
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, fileTransferOps, cloudSync, dispatchers)
         val file = sampleFile("receipt.pdf").copy(userNote = "Finance")
         val count = engine.evaluateAndApply(file, localSourcePath = localSrc.absolutePath)
 
@@ -141,5 +146,55 @@ class SmartRulesEngineTest {
         verify { cloudSync.noteStarChanged(1L, 10L, true) }
         coVerify(exactly = 0) { fileDao.updateUserNote(any(), any(), any()) }
         coVerify { pinStore.pinFile(1L, 10L, localSrc.absolutePath, "receipt.pdf") }
+    }
+
+    @Test
+    fun `matches and evaluateAndApply filter by triggerKind`() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = d
+            override val main: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val mediaRule = SmartRuleEntity(
+            id = "media_star",
+            name = "Star AI Photos",
+            triggerKind = SmartRulesEngine.TRIGGER_NEW_MEDIA,
+            conditionPattern = "ext:jpg",
+            actionKind = SmartRulesEngine.ACTION_STAR,
+            actionTarget = "",
+            enabled = true,
+            createdAtMs = 1L,
+        )
+        assertThat(
+            SmartRulesEngine.matches(mediaRule, sampleFile("pic.jpg"), SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE),
+        ).isFalse()
+        assertThat(
+            SmartRulesEngine.matches(mediaRule, sampleFile("pic.jpg"), SmartRulesEngine.TRIGGER_NEW_MEDIA),
+        ).isTrue()
+
+        val ruleDao = mockk<SmartRuleDao> { coEvery { getEnabled() } returns listOf(mediaRule) }
+        val fileDao = mockk<FileCacheDao>(relaxed = true)
+        val pinStore = mockk<OfflinePinStore>(relaxed = true)
+        val thumbCache = mockk<MediaThumbnailCache>(relaxed = true)
+        val tg = mockk<TelegramClient>(relaxed = true)
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val folderDao = mockk<FolderDao>(relaxed = true) { coEvery { getByChannelId(any()) } returns null }
+        val ops = FileTransferOps(tg, fileDao, folderDao, pinStore, thumbCache, cloudSync, dispatchers)
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, ops, cloudSync, dispatchers)
+
+        val skipped = engine.evaluateAndApply(
+            file = sampleFile("pic.jpg"),
+            triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+        )
+        assertThat(skipped).isEqualTo(0)
+
+        val applied = engine.evaluateAndApply(
+            file = sampleFile("pic.jpg"),
+            triggerKind = SmartRulesEngine.TRIGGER_NEW_MEDIA,
+        )
+        assertThat(applied).isEqualTo(1)
+        coVerify { fileDao.setStarred(1L, 10L, true) }
     }
 }

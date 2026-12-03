@@ -2,6 +2,7 @@ package com.tgdrive.core.download
 
 import android.content.Context
 import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
@@ -146,7 +147,9 @@ class SavedMessagesInboxService @Inject constructor(
             folders: List<FolderEntity>,
         ): FolderEntity? {
             if (hashtags.isEmpty() || folders.isEmpty()) return null
-            val candidates = folders.filter { !it.isVault }
+            val candidates = folders.filter {
+                !it.isVault && !FolderAccessRole.fromRaw(it.accessRole).isReadOnly
+            }
             val bySlug = candidates.associateBy { normalizeSlug(it.title) }
             for (tag in hashtags) {
                 val cleanTag = normalizeSlug(tag)

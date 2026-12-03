@@ -10,7 +10,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.tgdrive.core.db.entity.FileCacheEntity
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
 enum class MediaSyncOrigin {
@@ -63,8 +63,9 @@ object LocalMediaScanner {
     suspend fun scanDeviceMedia(
         context: Context,
         cloudMedia: List<FileCacheEntity>,
+        ioDispatcher: CoroutineDispatcher,
         limit: Int = 250,
-    ): List<LocalDeviceMedia> = withContext(Dispatchers.IO) {
+    ): List<LocalDeviceMedia> = withContext(ioDispatcher) {
         if (!hasMediaReadPermission(context)) return@withContext emptyList()
         val cloudBySig = HashMap<Pair<String, Long>, Pair<Long, Long>>(cloudMedia.size)
         for (c in cloudMedia) {

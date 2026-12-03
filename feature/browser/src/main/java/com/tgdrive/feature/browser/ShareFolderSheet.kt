@@ -3,7 +3,6 @@ package com.tgdrive.feature.browser
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -22,7 +20,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.Dispatchers
+import com.tgdrive.core.common.FolderAccessRole
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -60,16 +58,13 @@ fun ShareFolderSheet(
     folderName: String,
     accessRole: String,
     inviteLink: String?,
+    computeDispatcher: CoroutineDispatcher,
     onGenerateInviteLink: (inviteRole: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val roles = remember {
-        listOf("MEMBER" to "Read-Only Member", "ADMIN" to "Editor / Admin", "OWNER" to "Co-Owner")
-    }
-    var selectedInviteRole by remember { mutableStateOf("MEMBER") }
     var generating by remember { mutableStateOf(false) }
     var copiedNotice by remember { mutableStateOf(false) }
     var qrBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -81,7 +76,7 @@ fun ShareFolderSheet(
         qrBitmap = if (link == null) {
             null
         } else {
-            withContext(Dispatchers.Default) {
+            withContext(computeDispatcher) {
                 runCatching { renderQrImageBitmap(link, 480) }.getOrNull()
             }
         }
@@ -109,7 +104,7 @@ fun ShareFolderSheet(
                 )
             }
             Text(
-                text = "Folder: $folderName (Your role: ${accessRole.uppercase()})",
+                text = "Folder: $folderName (Your role: ${FolderAccessRole.fromRaw(accessRole).name})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -117,23 +112,11 @@ fun ShareFolderSheet(
             )
 
             Text(
-                text = "Invite Role Policy",
-                style = MaterialTheme.typography.labelLarge,
+                text = "Telegram invite links join recipients as read-only channel members. " +
+                    "To grant edit/admin rights, promote them in Telegram's Channel Administrators settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                roles.forEach { (roleKey, label) ->
-                    FilterChip(
-                        selected = selectedInviteRole.equals(roleKey, ignoreCase = true),
-                        onClick = { selectedInviteRole = roleKey },
-                        label = { Text(label) },
-                    )
-                }
-            }
 
             if (qrBitmap != null) {
                 val qr = qrBitmap ?: return@Column
@@ -195,7 +178,7 @@ fun ShareFolderSheet(
             Button(
                 onClick = {
                     generating = true
-                    onGenerateInviteLink(selectedInviteRole)
+                    onGenerateInviteLink(FolderAccessRole.MEMBER.name)
                 },
                 enabled = !generating,
                 modifier = Modifier.fillMaxWidth(),

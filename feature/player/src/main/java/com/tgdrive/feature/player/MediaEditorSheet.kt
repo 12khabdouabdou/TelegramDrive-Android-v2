@@ -86,9 +86,9 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.designsystem.theme.TgTypography
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -161,6 +161,7 @@ fun PhotoEditorSheet(
     sourcePath: String,
     originalName: String,
     baseRotationDeg: Float,
+    dispatchers: DispatchersProvider,
     onExportDownloads: suspend (File, String) -> Boolean,
     onSaveCopyToDrive: suspend (File, String) -> Unit,
     onDismiss: () -> Unit,
@@ -180,7 +181,7 @@ fun PhotoEditorSheet(
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
     LaunchedEffect(sourcePath, baseRotationDeg) {
-        previewBitmap = withContext(Dispatchers.IO) {
+        previewBitmap = withContext(dispatchers.io) {
             decodePreviewBitmap(sourcePath, baseRotationDeg, maxSide = 1280)
         }
     }
@@ -409,6 +410,7 @@ fun PhotoEditorSheet(
                                 cropMargin = cropMargin,
                                 preset = selectedFilter,
                                 strokes = strokes.toList(),
+                                dispatchers = dispatchers,
                             )
                             if (rendered != null) {
                                 val outName = "${originalName.substringBeforeLast('.')}_edited.jpg"
@@ -439,6 +441,7 @@ fun PhotoEditorSheet(
                                 cropMargin = cropMargin,
                                 preset = selectedFilter,
                                 strokes = strokes.toList(),
+                                dispatchers = dispatchers,
                             )
                             if (rendered != null) {
                                 val outName = "${originalName.substringBeforeLast('.')}_edited.jpg"
@@ -467,6 +470,7 @@ fun PhotoEditorSheet(
 fun VideoEditorSheet(
     sourcePath: String,
     originalName: String,
+    dispatchers: DispatchersProvider,
     onExportDownloads: suspend (File, String) -> Boolean,
     onSaveCopyToDrive: suspend (File, String) -> Unit,
     onDismiss: () -> Unit,
@@ -479,7 +483,7 @@ fun VideoEditorSheet(
     var exporting by remember { mutableStateOf(false) }
 
     LaunchedEffect(sourcePath) {
-        durationMs = withContext(Dispatchers.IO) {
+        durationMs = withContext(dispatchers.io) {
             val mmr = MediaMetadataRetriever()
             try {
                 mmr.setDataSource(sourcePath)
@@ -566,7 +570,7 @@ fun VideoEditorSheet(
                     onClick = {
                         exporting = true
                         scope.launch {
-                            val out = transcodeTrimmedVideo(context, sourcePath, startMs, endMs, muteAudio)
+                            val out = transcodeTrimmedVideo(context, sourcePath, startMs, endMs, muteAudio, dispatchers)
                             if (out != null) {
                                 val outName = "${originalName.substringBeforeLast('.')}_trimmed.mp4"
                                 onExportDownloads(out, outName)
@@ -585,7 +589,7 @@ fun VideoEditorSheet(
                     onClick = {
                         exporting = true
                         scope.launch {
-                            val out = transcodeTrimmedVideo(context, sourcePath, startMs, endMs, muteAudio)
+                            val out = transcodeTrimmedVideo(context, sourcePath, startMs, endMs, muteAudio, dispatchers)
                             if (out != null) {
                                 val outName = "${originalName.substringBeforeLast('.')}_trimmed.mp4"
                                 onSaveCopyToDrive(out, outName)
@@ -634,7 +638,8 @@ private suspend fun renderEditedPhotoFile(
     cropMargin: Float,
     preset: PhotoFilterPreset,
     strokes: List<EditorStroke>,
-): File? = withContext(Dispatchers.IO) {
+    dispatchers: DispatchersProvider,
+): File? = withContext(dispatchers.io) {
     val base = decodePreviewBitmap(sourcePath, baseRotationDeg + straightenDeg, maxSide = 2560)
         ?: return@withContext null
     var cropped: Bitmap? = null
@@ -697,11 +702,12 @@ private suspend fun transcodeTrimmedVideo(
     startMs: Long,
     endMs: Long,
     muteAudio: Boolean,
+    dispatchers: DispatchersProvider,
 ): File? {
     val srcFile = File(sourcePath)
-    val srcExists = withContext(Dispatchers.IO) { srcFile.isFile }
+    val srcExists = withContext(dispatchers.io) { srcFile.isFile }
     if (!srcExists) return null
-    val outFile = withContext(Dispatchers.IO) {
+    val outFile = withContext(dispatchers.io) {
         File(ctx.cacheDir, "trimmed_${System.currentTimeMillis()}.mp4")
     }
     val mediaItem = MediaItem.Builder()
@@ -717,7 +723,7 @@ private suspend fun transcodeTrimmedVideo(
         .setRemoveAudio(muteAudio)
         .build()
 
-    val ok = withContext(Dispatchers.Main) {
+    val ok = withContext(dispatchers.main) {
         suspendCancellableCoroutine<Boolean> { cont ->
             val mainHandler = Handler(Looper.getMainLooper())
             val transformer = Transformer.Builder(ctx)
@@ -750,7 +756,7 @@ private suspend fun transcodeTrimmedVideo(
             }
         }
     }
-    return withContext(Dispatchers.IO) {
+    return withContext(dispatchers.io) {
         if (ok && outFile.isFile && outFile.length() > 0L) {
             outFile
         } else {
