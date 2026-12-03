@@ -188,7 +188,7 @@ class CloudSyncSafetyTest {
             coEvery { getOrCreateSystemChannel() } returns 999L
             coEvery { searchMessages(999L, "42_77.tgethumb", 10) } returns listOf(remoteMsg)
             every { downloadFile("sys_thumb_77", "") } returns
-                flowOf(DownloadUpdate.Done(1, downloadedThumb.absolutePath))
+                flowOf(DownloadUpdate.Done(downloadedThumb.absolutePath))
         }
         val prefs = mockk<AppPreferences>(relaxed = true) {
             every { data } returns MutableStateFlow(AppPreferencesData())
