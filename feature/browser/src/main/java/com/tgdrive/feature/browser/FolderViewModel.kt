@@ -352,10 +352,11 @@ class FolderViewModel
                                         mediaThumbnailCache.restoreEncryptedThumbFromCloud(
                                             next.entity.chatId,
                                             next.entity.messageId,
-                                        ) ?: mediaThumbnailCache.ensureEncryptedThumbnail(
-                                            next.entity,
-                                            force = next.force,
-                                        )
+                                        )?.takeIf { it.isNotBlank() }
+                                            ?: mediaThumbnailCache.ensureEncryptedThumbnail(
+                                                next.entity,
+                                                force = next.force,
+                                            )?.takeIf { it.isNotBlank() }
                                     } else {
                                         null
                                     }
@@ -368,7 +369,7 @@ class FolderViewModel
                         } finally {
                             synchronized(thumbQueueLock) {
                                 inFlightThumbKeys.remove(key)
-                                if (isActive && resolved != null) {
+                                if (isActive && !resolved.isNullOrBlank()) {
                                     completedThumbKeys.add(key)
                                 }
                             }

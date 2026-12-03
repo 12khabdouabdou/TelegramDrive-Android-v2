@@ -194,6 +194,7 @@ class FolderSubfolderLogicTest {
         coEvery { fileCacheDao.updateThumbnailPaths(any()) } just Runs
         every { mediaThumbnailCache.needsThumbnailUpgrade(any()) } returns false
         every { mediaThumbnailCache.getEncryptedThumbnailPath(any(), any()) } returns null
+        coEvery { mediaThumbnailCache.ensureEncryptedThumbnail(any(), any()) } returns null
 
         bulkDeleteManager =
             BulkDeleteManager(
