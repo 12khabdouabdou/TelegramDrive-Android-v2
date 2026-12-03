@@ -153,4 +153,63 @@ class CloudSyncSafetyTest {
         coVerify { syncedDao.deleteByMessageIds(listOf(101L)) }
         coVerify { tg.deleteMessages(999L, listOf(8801L)) }
     }
+
+    @Test
+    fun `restoreEncryptedThumbBytes searches system channel when LWW remoteId is missing`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = testDispatcher
+            override val default: CoroutineDispatcher = testDispatcher
+            override val main: CoroutineDispatcher = testDispatcher
+            override val unconfined: CoroutineDispatcher = testDispatcher
+        }
+        val cacheRoot = File(tmp, "cache").apply { mkdirs() }
+        val ctx = mockk<Context>(relaxed = true) {
+            every { cacheDir } returns cacheRoot
+        }
+        val downloadedThumb = File(tmp, "42_77.tgethumb").apply { writeBytes(byteArrayOf(5, 6, 7, 8)) }
+        val remoteMsg = TelegramMessage(
+            id = 9901L,
+            chatId = 999L,
+            fileName = "42_77.tgethumb",
+            fileSize = 4L,
+            mimeType = "application/octet-stream",
+            date = 1_700_000_000L,
+            thumbnailPath = null,
+            fileRemoteId = "sys_thumb_77",
+            isImage = false,
+            isVideo = false,
+            isAudio = false,
+            isDocument = true,
+        )
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { getOrCreateSystemChannel() } returns 999L
+            coEvery { searchMessages(999L, "42_77.tgethumb", 10) } returns listOf(remoteMsg)
+            every { downloadFile("sys_thumb_77", "") } returns
+                flowOf(DownloadUpdate.Done(1, downloadedThumb.absolutePath))
+        }
+        val prefs = mockk<AppPreferences>(relaxed = true) {
+            every { data } returns MutableStateFlow(AppPreferencesData())
+        }
+        val mgr = CloudSyncManager(
+            ctx = ctx,
+            telegramClient = tg,
+            folderDao = mockk<FolderDao>(relaxed = true),
+            fileCacheDao = mockk<FileCacheDao>(relaxed = true),
+            zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
+            trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
+            syncedFileDao = mockk<SyncedFileDao>(relaxed = true),
+            albumDao = mockk<AlbumDao>(relaxed = true),
+            preferences = prefs,
+            backupCrypto = mockk<BackupCrypto>(relaxed = true),
+            dispatchers = dispatchers,
+        )
+
+        val bytes = mgr.restoreEncryptedThumbBytes(chatId = 42L, messageId = 77L)
+        assertThat(bytes).isEqualTo(byteArrayOf(5, 6, 7, 8))
+        assertThat(mgr.getCloudEncryptedThumbRemoteId(42L, 77L)).isEqualTo("sys_thumb_77")
+        coVerify(exactly = 1) { tg.searchMessages(999L, "42_77.tgethumb", 10) }
+    }
 }

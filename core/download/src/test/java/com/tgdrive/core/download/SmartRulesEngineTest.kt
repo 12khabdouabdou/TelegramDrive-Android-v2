@@ -128,10 +128,11 @@ class SmartRulesEngineTest {
         val pinStore = mockk<OfflinePinStore>(relaxed = true) {
             coEvery { pinFile(any(), any(), any(), any()) } returns "/pinned/receipt.pdf"
         }
+        val thumbCache = mockk<MediaThumbnailCache>(relaxed = true)
         val tg = mockk<TelegramClient>(relaxed = true)
         val cloudSync = mockk<CloudSyncManager>(relaxed = true)
 
-        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, tg, cloudSync, dispatchers)
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, thumbCache, tg, cloudSync, dispatchers)
         val file = sampleFile("receipt.pdf").copy(userNote = "Finance")
         val count = engine.evaluateAndApply(file, localSourcePath = localSrc.absolutePath)
 

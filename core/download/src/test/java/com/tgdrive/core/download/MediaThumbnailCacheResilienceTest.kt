@@ -167,4 +167,60 @@ class MediaThumbnailCacheResilienceTest {
             assertThat(readyDeferred.await()).isEqualTo(10L to 300L)
             coVerify(exactly = 2) { telegramClient.requestMessageThumbnail(10L, 300L) }
         }
+
+    @Test
+    fun `migrateOrCloneEncryptedThumb preserves source on copy and deletes on move`() =
+        runTest {
+            val cache = newCache(testScheduler)
+            val srcEnc = cache.saveEncryptedThumbnailBytes(10L, 401L, byteArrayOf(7, 8, 9))
+            assertThat(srcEnc).isNotNull()
+
+            val cloned = cache.migrateOrCloneEncryptedThumb(
+                oldChatId = 10L,
+                oldMessageId = 401L,
+                newChatId = 20L,
+                newMessageId = 501L,
+                deleteOld = false,
+            )
+            assertThat(cloned).isNotNull()
+            assertThat(File(srcEnc!!).exists()).isTrue()
+            assertThat(File(cloned!!).readBytes()).isEqualTo(byteArrayOf(7, 8, 9))
+
+            val moved = cache.migrateOrCloneEncryptedThumb(
+                oldChatId = 10L,
+                oldMessageId = 401L,
+                newChatId = 30L,
+                newMessageId = 601L,
+                deleteOld = true,
+            )
+            assertThat(moved).isNotNull()
+            assertThat(File(srcEnc).exists()).isFalse()
+            assertThat(File(moved!!).readBytes()).isEqualTo(byteArrayOf(7, 8, 9))
+        }
+
+    @Test
+    fun `ensureEncryptedThumbnail restores from cloud without downloading whole file`() =
+        runTest {
+            val cache = newCache(testScheduler)
+            val entity =
+                FileCacheEntity(
+                    messageId = 450L,
+                    chatId = 15L,
+                    fileName = "secret.jpg.tgenc",
+                    fileSize = 2048L,
+                    mimeType = "application/octet-stream",
+                    thumbnailPath = null,
+                    remoteId = "rem_enc_450",
+                    date = 1_000L,
+                    isEncryptedVault = true,
+                )
+            every { backupCrypto.hasVaultPassphrase() } returns true
+            coEvery { cloudSyncManager.restoreEncryptedThumbBytes(15L, 450L) } returns byteArrayOf(11, 22, 33)
+
+            val resolved = cache.ensureEncryptedThumbnail(entity)
+            assertThat(resolved).isNotNull()
+            assertThat(resolved!!.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT)).isTrue()
+            assertThat(File(resolved).readBytes()).isEqualTo(byteArrayOf(11, 22, 33))
+            coVerify(exactly = 0) { telegramClient.downloadFile("rem_enc_450", any()) }
+        }
 }

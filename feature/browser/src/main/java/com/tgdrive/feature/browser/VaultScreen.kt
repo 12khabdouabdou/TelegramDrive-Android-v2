@@ -97,6 +97,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size
 import com.tgdrive.core.common.FileBucket
@@ -128,6 +129,7 @@ fun VaultScreen(
     vm: VaultViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbar.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val externalOpenEvent by vm.externalOpenEvent.collectAsStateWithLifecycle()
@@ -418,12 +420,18 @@ fun VaultScreen(
                         )
                     }
                     OutlinedTextField(
-                        value = state.searchQuery,
+                        value = searchQuery,
                         onValueChange = vm::setSearchQuery,
-                        placeholder = { Text(stringResource(R.string.vault_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.vault_search_hint),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = {
-                            if (state.searchQuery.isNotEmpty()) {
+                            if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { vm.setSearchQuery("") }) {
                                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_clear))
                                 }
@@ -475,7 +483,7 @@ fun VaultScreen(
                             EditorialEmptyState(
                                 icon = Icons.Filled.Search,
                                 title = stringResource(R.string.browser_empty_filtered),
-                                description = stringResource(R.string.browser_search_empty, state.searchQuery),
+                                description = stringResource(R.string.browser_search_empty, searchQuery),
                             )
                         }
                     } else {
@@ -495,8 +503,11 @@ fun VaultScreen(
                                 VaultGridCard(
                                     item = item,
                                     passphraseFingerprint = state.passphraseFingerprint,
+                                    thumbRefreshNonce = state.thumbRefreshNonce,
+                                    thumbVersion = state.thumbReadyVersions[item.chatId to item.messageId] ?: 0,
                                     matchHint = matchHint,
                                     isSelected = (item.chatId to item.messageId) in state.selectedIds,
+                                    onRequestThumbnail = { force -> vm.requestThumbnail(item, force) },
                                     onClick = {
                                         if (selectionMode) {
                                             vm.toggleSelection(item.chatId, item.messageId)
@@ -826,8 +837,11 @@ fun VaultScreen(
 private fun VaultGridCard(
     item: FileCacheEntity,
     passphraseFingerprint: String?,
+    thumbRefreshNonce: Int,
+    thumbVersion: Int,
     matchHint: String?,
     isSelected: Boolean,
+    onRequestThumbnail: (Boolean) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -869,25 +883,69 @@ private fun VaultGridCard(
                 contentAlignment = Alignment.Center,
             ) {
                 val context = LocalContext.current
-                var loadFailed by remember(item.chatId, item.messageId, item.thumbnailPath) { mutableStateOf(false) }
                 val isEncryptedItem = remember(item) {
                     item.isEncryptedVault ||
                         BackupCrypto.isEncryptedFileName(item.fileName) ||
                         item.thumbnailPath?.endsWith(".tgethumb", ignoreCase = true) == true
                 }
-                val encThumbRequest = remember(item.chatId, item.messageId, item.thumbnailPath, isEncryptedItem, passphraseFingerprint) {
+                val needsInitialThumb = remember(item.thumbnailPath, isEncryptedItem, passphraseFingerprint) {
+                    val p = item.thumbnailPath
+                    isEncryptedItem &&
+                        passphraseFingerprint != null &&
+                        (p.isNullOrBlank() || !p.endsWith(".tgethumb", ignoreCase = true))
+                }
+                LaunchedEffect(
+                    item.chatId,
+                    item.messageId,
+                    item.thumbnailPath,
+                    passphraseFingerprint,
+                    thumbRefreshNonce,
+                    needsInitialThumb,
+                ) {
+                    if (needsInitialThumb) {
+                        onRequestThumbnail(thumbRefreshNonce > 0)
+                    }
+                }
+                var loadFailed by remember(
+                    item.chatId,
+                    item.messageId,
+                    item.thumbnailPath,
+                    passphraseFingerprint,
+                    thumbRefreshNonce,
+                    thumbVersion,
+                ) { mutableStateOf(false) }
+                val encThumbRequest = remember(
+                    item.chatId,
+                    item.messageId,
+                    item.thumbnailPath,
+                    isEncryptedItem,
+                    passphraseFingerprint,
+                    thumbRefreshNonce,
+                    thumbVersion,
+                    context,
+                ) {
                     if (isEncryptedItem && passphraseFingerprint != null) {
-                        EncryptedThumbRequest(
+                        val req = EncryptedThumbRequest(
                             chatId = item.chatId,
                             messageId = item.messageId,
                             localPath = item.thumbnailPath,
                             passphraseFingerprint = passphraseFingerprint,
+                            retryVersion = thumbRefreshNonce + thumbVersion,
+                            remoteId = item.remoteId,
+                            fileName = item.fileName,
+                            fileSize = item.fileSize,
                         )
+                        ImageRequest.Builder(context)
+                            .data(req)
+                            .size(Size(360, 360))
+                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .crossfade(false)
+                            .build()
                     } else {
                         null
                     }
                 }
-                val plainThumbRequest = remember(item.thumbnailPath, isEncryptedItem, context) {
+                val plainThumbRequest = remember(item.thumbnailPath, isEncryptedItem, thumbVersion, context) {
                     if (isEncryptedItem) {
                         null
                     } else {
@@ -897,6 +955,7 @@ private fun VaultGridCard(
                                 ImageRequest.Builder(context)
                                     .data(File(path))
                                     .size(Size(360, 360))
+                                    .diskCachePolicy(CachePolicy.DISABLED)
                                     .crossfade(false)
                                     .build()
                             }
@@ -908,7 +967,12 @@ private fun VaultGridCard(
                         model = thumbModel,
                         contentDescription = innerName,
                         contentScale = ContentScale.Crop,
-                        onError = { loadFailed = true },
+                        onError = {
+                            loadFailed = true
+                            if (isEncryptedItem && passphraseFingerprint != null) {
+                                onRequestThumbnail(true)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

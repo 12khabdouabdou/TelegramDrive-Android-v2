@@ -220,6 +220,9 @@ internal fun FileGridCell(
                     localPath = item.thumbnailPath,
                     passphraseFingerprint = encryptedPreviewFingerprint,
                     retryVersion = thumbRefreshNonce + thumbVersion,
+                    remoteId = item.remoteId,
+                    fileName = item.fileName,
+                    fileSize = item.fileSize,
                 )
                 ImageRequest.Builder(context)
                     .data(data)
@@ -574,6 +577,9 @@ internal fun FileListRow(
                     localPath = item.thumbnailPath,
                     passphraseFingerprint = encryptedPreviewFingerprint,
                     retryVersion = thumbRefreshNonce + thumbVersion,
+                    remoteId = item.remoteId,
+                    fileName = item.fileName,
+                    fileSize = item.fileSize,
                 )
                 ImageRequest.Builder(context)
                     .data(data)

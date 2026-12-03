@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import androidx.annotation.RequiresApi
 import com.tgdrive.core.common.BitmapUtils
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
@@ -50,6 +52,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -87,16 +90,8 @@ class MediaThumbnailCache @Inject constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
     }
 
-    private data class PendingEncryptedThumbUpload(
-        val chatId: Long,
-        val messageId: Long,
-        val bytes: ByteArray,
-    )
-
-    private val encryptedThumbUploadQueue = Channel<PendingEncryptedThumbUpload>(
-        capacity = 128,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val pendingEncryptedThumbUploads = ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
+    private val encryptedThumbUploadQueue = Channel<Pair<Long, Long>>(Channel.UNLIMITED)
 
     private val dbThumbBatchLock = Any()
     private val pendingDbThumbUpdates = LinkedHashMap<Pair<Long, Long>, String>()
@@ -111,12 +106,32 @@ class MediaThumbnailCache @Inject constructor(
             }
         }
         scope.launch {
-            for (item in encryptedThumbUploadQueue) {
-                runCatching {
-                    cloudSyncManager.uploadEncryptedThumbBytes(item.chatId, item.messageId, item.bytes)
-                }.onFailure { t ->
-                    if (t is CancellationException) throw t
-                    Log.w("MediaThumbnailCache: async encrypted thumb upload failed", t)
+            for ((chatId, messageId) in encryptedThumbUploadQueue) {
+                pendingEncryptedThumbUploads.remove(chatId to messageId)
+                val localPath = getEncryptedThumbnailPath(chatId, messageId) ?: continue
+                val bytes = runCatching { File(localPath).readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    ?: continue
+                var uploaded = false
+                for (attempt in 0..2) {
+                    try {
+                        val remoteId = cloudSyncManager.uploadEncryptedThumbBytes(chatId, messageId, bytes)
+                        if (!remoteId.isNullOrBlank()) {
+                            uploaded = true
+                            break
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Log.w(
+                            "MediaThumbnailCache: encrypted thumb upload attempt ${attempt + 1} failed",
+                            t,
+                        )
+                    }
+                    if (attempt < 2) {
+                        delay(if (attempt == 0) 1_000L else 3_000L)
+                    }
+                }
+                if (!uploaded) {
+                    Log.w("MediaThumbnailCache: gave up uploading ${chatId}_$messageId.tgethumb after retries")
                 }
                 delay(150L)
             }
@@ -150,6 +165,8 @@ class MediaThumbnailCache @Inject constructor(
     private val failedAtMs = ConcurrentHashMap<Pair<Long, Long>, Long>()
     private val encInFlight = ConcurrentHashMap<Pair<Long, Long>, Deferred<String?>>()
     private val encFailedAtMs = ConcurrentHashMap<Pair<Long, Long>, Long>()
+    private val encBackfillInFlight = ConcurrentHashMap<Pair<Long, Long>, Deferred<String?>>()
+    private val encBackfillFailedAtMs = ConcurrentHashMap<Pair<Long, Long>, Long>()
 
     private val _thumbnailReady = MutableSharedFlow<Pair<Long, Long>>(
         extraBufferCapacity = 256,
@@ -161,6 +178,14 @@ class MediaThumbnailCache @Inject constructor(
         val key = chatId to messageId
         failedAtMs.remove(key)
         encFailedAtMs.remove(key)
+        encBackfillFailedAtMs.remove(key)
+    }
+
+    private fun enqueueEncryptedThumbUpload(chatId: Long, messageId: Long) {
+        val key = chatId to messageId
+        if (pendingEncryptedThumbUploads.add(key)) {
+            encryptedThumbUploadQueue.trySend(key)
+        }
     }
 
     private fun enqueueDbThumbUpdate(chatId: Long, messageId: Long, path: String) {
@@ -375,9 +400,163 @@ class MediaThumbnailCache @Inject constructor(
         encryptedBytes: ByteArray,
     ): String? = withContext(dispatchers.io) {
         val path = saveEncryptedThumbnailBytes(chatId, messageId, encryptedBytes) ?: return@withContext null
+        encFailedAtMs.remove(chatId to messageId)
+        encBackfillFailedAtMs.remove(chatId to messageId)
         runCatching { fileCacheDao.updateThumbnailPath(chatId, messageId, path) }
-        encryptedThumbUploadQueue.trySend(PendingEncryptedThumbUpload(chatId, messageId, encryptedBytes))
+        enqueueEncryptedThumbUpload(chatId, messageId)
+        _thumbnailReady.tryEmit(chatId to messageId)
         path
+    }
+
+    suspend fun migrateOrCloneEncryptedThumb(
+        oldChatId: Long,
+        oldMessageId: Long,
+        newChatId: Long,
+        newMessageId: Long,
+        deleteOld: Boolean,
+    ): String? = withContext(dispatchers.io) {
+        val localBytes = getEncryptedThumbnailPath(oldChatId, oldMessageId)
+            ?.let { path -> runCatching { File(path).readBytes() }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() }
+        val bytes = localBytes
+            ?: cloudSyncManager.restoreEncryptedThumbBytes(oldChatId, oldMessageId)
+                ?.takeIf { it.isNotEmpty() }
+        val newPath = if (bytes != null) {
+            saveAndSyncEncryptedThumbBytes(newChatId, newMessageId, bytes)
+        } else {
+            null
+        }
+        if (deleteOld) {
+            deleteThumbnail(oldChatId, oldMessageId)
+        }
+        newPath
+    }
+
+    suspend fun ensureEncryptedThumbnail(entity: FileCacheEntity, force: Boolean = false): String? {
+        getEncryptedThumbnailPath(entity.chatId, entity.messageId)?.let { cached ->
+            if (entity.thumbnailPath != cached) {
+                enqueueDbThumbUpdate(entity.chatId, entity.messageId, cached)
+            }
+            return cached
+        }
+        val key = entity.chatId to entity.messageId
+        if (force) {
+            clearThumbnailFailure(entity.chatId, entity.messageId)
+        }
+        restoreEncryptedThumbFromCloud(entity.chatId, entity.messageId)?.let { restored ->
+            return restored
+        }
+        if (!backupCrypto.hasVaultPassphrase()) return null
+        val innerName = BackupCrypto.stripEncryptedExtension(entity.fileName)
+        val bucket = classifyFile(null, innerName)
+        if (bucket !in setOf(FileBucket.IMAGES, FileBucket.VIDEOS, FileBucket.PDF, FileBucket.ARCHIVES)) {
+            return null
+        }
+        val prevFail = encBackfillFailedAtMs[key]
+        if (!force && prevFail != null && System.currentTimeMillis() - prevFail < FAIL_COOLDOWN_MS) {
+            return null
+        }
+        encBackfillInFlight[key]?.let { existing ->
+            return existing.await()
+        }
+        val deferred = CompletableDeferred<String?>()
+        val race = encBackfillInFlight.putIfAbsent(key, deferred)
+        if (race != null) {
+            return race.await()
+        }
+        return try {
+            val resolved = withContext(dispatchers.io) {
+                backfillEncryptedThumbFromContent(entity, innerName, bucket)
+            }
+            if (resolved == null) {
+                encBackfillFailedAtMs[key] = System.currentTimeMillis()
+            } else {
+                encBackfillFailedAtMs.remove(key)
+            }
+            deferred.complete(resolved)
+            resolved
+        } catch (e: CancellationException) {
+            deferred.cancel(e)
+            throw e
+        } catch (t: Throwable) {
+            encBackfillFailedAtMs[key] = System.currentTimeMillis()
+            deferred.complete(null)
+            null
+        } finally {
+            encBackfillInFlight.remove(key, deferred)
+        }
+    }
+
+    private suspend fun backfillEncryptedThumbFromContent(
+        entity: FileCacheEntity,
+        innerName: String,
+        bucket: FileBucket,
+    ): String? {
+        val pinned = offlinePinStore.getPinnedFilePathSync(entity.chatId, entity.messageId)
+        val dlLocal = downloadManager.findItem(entity.chatId, entity.messageId)
+            ?.takeIf { it.status == DownloadStatus.DONE }
+            ?.localPath
+            ?.takeIf { File(it).isFile }
+        val localEnc = pinned ?: dlLocal ?: run {
+            if ((bucket != FileBucket.IMAGES && bucket != FileBucket.PDF) ||
+                entity.fileSize !in 1L..MAX_REMOTE_ENC_THUMB_BYTES ||
+                entity.remoteId.isBlank()
+            ) {
+                return null
+            }
+            heavyFallbackSemaphore.withPermit {
+                var activeRemoteId = entity.remoteId
+                var terminal = withTimeoutOrNull(20_000L) {
+                    telegramClient.downloadFile(activeRemoteId, "")
+                        .filter { it is DownloadUpdate.Done || it is DownloadUpdate.Failed }
+                        .first()
+                }
+                if (terminal !is DownloadUpdate.Done && entity.chatId != 0L && entity.messageId != 0L) {
+                    val refreshed = telegramClient.refreshMessageRemoteId(entity.chatId, entity.messageId)
+                    if (!refreshed.isNullOrBlank() && refreshed != activeRemoteId) {
+                        activeRemoteId = refreshed
+                        terminal = withTimeoutOrNull(20_000L) {
+                            telegramClient.downloadFile(activeRemoteId, "")
+                                .filter { it is DownloadUpdate.Done || it is DownloadUpdate.Failed }
+                                .first()
+                        }
+                    }
+                }
+                (terminal as? DownloadUpdate.Done)?.localPath?.takeIf { File(it).isFile }
+            }
+        } ?: return null
+
+        val tmpDir = File(ctx.cacheDir, "enc_thumb_tmp").apply { mkdirs() }
+        val safeExt = innerName.substringAfterLast('.', "")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]"), "")
+            .takeIf { it.isNotEmpty() }
+            ?.let { ".$it" }
+            ?: ""
+        val tmpPlain = File(tmpDir, "dec_${entity.chatId}_${entity.messageId}_${System.nanoTime()}$safeExt")
+        return try {
+            backupCrypto.decryptFile(
+                inputFile = File(localEnc),
+                outputFile = tmpPlain,
+            )
+            generateAndSyncEncryptedThumb(
+                chatId = entity.chatId,
+                messageId = entity.messageId,
+                localPath = tmpPlain.absolutePath,
+                mimeType = null,
+                originalFileName = innerName,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w(
+                "MediaThumbnailCache: encrypted backfill failed for ${entity.chatId}/${entity.messageId}",
+                t,
+            )
+            null
+        } finally {
+            runCatching { tmpPlain.delete() }
+        }
     }
 
     suspend fun generateAndSyncEncryptedThumb(
@@ -794,33 +973,49 @@ class MediaThumbnailCache @Inject constructor(
     private fun decodeSampledImageFile(path: String): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
-        val bmp = BitmapFactory.decodeFile(
-            path,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            },
-        ) ?: return null
-        return BitmapUtils.applyExifOrientationFromFile(path, bmp)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
+            val bmp = BitmapFactory.decodeFile(
+                path,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            )
+            if (bmp != null) {
+                return BitmapUtils.applyExifOrientationFromFile(path, bmp)
+            }
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoderP { ImageDecoder.createSource(File(path)) }
+        } else {
+            null
+        }
     }
 
     private fun decodeSampledImageBytes(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
-        val bmp = BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            },
-        ) ?: return null
-        return BitmapUtils.applyExifOrientationFromBytes(bytes, bmp)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
+            val bmp = BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            )
+            if (bmp != null) {
+                return BitmapUtils.applyExifOrientationFromBytes(bytes, bmp)
+            }
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoderP { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }
+        } else {
+            null
+        }
     }
 
     private fun decodeVideoFrame(path: String): Bitmap? {
@@ -872,19 +1067,41 @@ class MediaThumbnailCache @Inject constructor(
     private fun decodeSampledImageUri(uri: Uri): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
-        val bmp = ctx.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(
-                stream,
-                null,
-                BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                },
-            )
-        } ?: return null
-        bmp
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_MAX_PX)
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(
+                    stream,
+                    null,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    },
+                )
+            }
+            if (bmp != null) return@runCatching bmp
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeWithImageDecoderP { ImageDecoder.createSource(ctx.contentResolver, uri) }
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeWithImageDecoderP(createSource: () -> ImageDecoder.Source): Bitmap? = runCatching {
+        ImageDecoder.decodeBitmap(createSource()) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            if (w > TARGET_MAX_PX || h > TARGET_MAX_PX) {
+                val scale = minOf(TARGET_MAX_PX.toFloat() / w, TARGET_MAX_PX.toFloat() / h)
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                )
+            }
+        }
     }.getOrNull()
 
     private fun decodeVideoFrameUri(uri: Uri): Bitmap? {
@@ -999,6 +1216,7 @@ class MediaThumbnailCache @Inject constructor(
         const val ENCRYPTED_THUMB_EXT = ".tgethumb"
         private const val TARGET_MAX_PX = 360
         private const val MAX_REMOTE_IMAGE_BYTES = 20L * 1024 * 1024
+        private const val MAX_REMOTE_ENC_THUMB_BYTES = 15L * 1024 * 1024
         private const val MAX_REMOTE_PDF_BYTES = 25L * 1024 * 1024
         private const val VIDEO_PEEK_BYTES = 2L * 1024 * 1024
         private const val FAIL_COOLDOWN_MS = 45_000L

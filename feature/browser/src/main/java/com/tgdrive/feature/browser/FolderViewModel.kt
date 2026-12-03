@@ -352,6 +352,9 @@ class FolderViewModel
                                         mediaThumbnailCache.restoreEncryptedThumbFromCloud(
                                             next.entity.chatId,
                                             next.entity.messageId,
+                                        ) ?: mediaThumbnailCache.ensureEncryptedThumbnail(
+                                            next.entity,
+                                            force = next.force,
                                         )
                                     } else {
                                         null
@@ -1925,12 +1928,24 @@ class FolderViewModel
                         try {
                             val newMsgId = telegramClient.moveFile(chatId, id, targetChatId)
                             if (existing != null) {
+                                val newThumb = if (isEncryptedEntity(existing)) {
+                                    mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                                        oldChatId = chatId,
+                                        oldMessageId = id,
+                                        newChatId = targetChatId,
+                                        newMessageId = newMsgId,
+                                        deleteOld = true,
+                                    ) ?: existing.thumbnailPath
+                                } else {
+                                    existing.thumbnailPath
+                                }
                                 fileCacheDao.upsertAll(
                                     listOf(
                                         existing.copy(
                                             messageId = newMsgId,
                                             chatId = targetChatId,
                                             virtualPath = normPath,
+                                            thumbnailPath = newThumb,
                                             date = System.currentTimeMillis(),
                                         ),
                                     ),
@@ -1975,12 +1990,24 @@ class FolderViewModel
                         val existing = _items.value.find { it.messageId == id } ?: continue
                         try {
                             val newMsgId = telegramClient.copyFile(chatId, id, targetChatId)
+                            val newThumb = if (isEncryptedEntity(existing)) {
+                                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                                    oldChatId = chatId,
+                                    oldMessageId = id,
+                                    newChatId = targetChatId,
+                                    newMessageId = newMsgId,
+                                    deleteOld = false,
+                                ) ?: existing.thumbnailPath
+                            } else {
+                                existing.thumbnailPath
+                            }
                             fileCacheDao.upsertAll(
                                 listOf(
                                     existing.copy(
                                         messageId = newMsgId,
                                         chatId = targetChatId,
                                         virtualPath = normPath,
+                                        thumbnailPath = newThumb,
                                         date = System.currentTimeMillis(),
                                     ),
                                 ),

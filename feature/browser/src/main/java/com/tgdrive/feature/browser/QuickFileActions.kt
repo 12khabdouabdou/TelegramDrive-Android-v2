@@ -13,9 +13,11 @@ import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.LocalFileResolver
+import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
@@ -35,6 +37,7 @@ class QuickFileActions @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val downloadManager: DownloadManager,
     private val offlinePinStore: OfflinePinStore,
+    private val mediaThumbnailCache: MediaThumbnailCache,
     private val audioPlayerController: AudioPlayerController,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val appContext: Context,
@@ -195,10 +198,23 @@ class QuickFileActions @Inject constructor(
         }
         runCatching {
             val newMsgId = telegramClient.moveFile(item.chatId, item.messageId, targetChatId)
+            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
+            val newThumbPath = if (isEnc) {
+                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                    oldChatId = item.chatId,
+                    oldMessageId = item.messageId,
+                    newChatId = targetChatId,
+                    newMessageId = newMsgId,
+                    deleteOld = true,
+                ) ?: item.thumbnailPath
+            } else {
+                item.thumbnailPath
+            }
             val updated = item.copy(
                 messageId = newMsgId,
                 chatId = targetChatId,
                 virtualPath = normVpath,
+                thumbnailPath = newThumbPath,
                 date = System.currentTimeMillis(),
             )
             fileCacheDao.upsertAll(listOf(updated))
@@ -221,10 +237,23 @@ class QuickFileActions @Inject constructor(
         val normVpath = targetVirtualPath.trim('/')
         runCatching {
             val newMsgId = telegramClient.copyFile(item.chatId, item.messageId, targetChatId)
+            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
+            val newThumbPath = if (isEnc) {
+                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                    oldChatId = item.chatId,
+                    oldMessageId = item.messageId,
+                    newChatId = targetChatId,
+                    newMessageId = newMsgId,
+                    deleteOld = false,
+                ) ?: item.thumbnailPath
+            } else {
+                item.thumbnailPath
+            }
             val copied = item.copy(
                 messageId = newMsgId,
                 chatId = targetChatId,
                 virtualPath = normVpath,
+                thumbnailPath = newThumbPath,
                 date = System.currentTimeMillis(),
             )
             fileCacheDao.upsertAll(listOf(copied))

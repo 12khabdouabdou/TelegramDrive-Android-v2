@@ -7,6 +7,7 @@ import com.tgdrive.core.db.dao.SmartRuleDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
+import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -24,6 +25,7 @@ class SmartRulesEngine @Inject constructor(
     private val smartRuleDao: SmartRuleDao,
     private val fileCacheDao: FileCacheDao,
     private val offlinePinStore: OfflinePinStore,
+    private val mediaThumbnailCache: MediaThumbnailCache,
     private val telegramClient: TelegramClient,
     private val cloudSyncManager: CloudSyncManager,
     private val dispatchers: DispatchersProvider,
@@ -113,7 +115,25 @@ class SmartRulesEngine @Inject constructor(
                                         offlinePinStore.unpinFile(currentFile.chatId, currentFile.messageId)
                                     }
                                     fileCacheDao.deleteById(currentFile.chatId, currentFile.messageId)
-                                    val moved = currentFile.copy(chatId = targetChatId, messageId = newMsgId)
+                                    val movedThumb = if (
+                                        currentFile.isEncryptedVault ||
+                                        BackupCrypto.isEncryptedFileName(currentFile.fileName)
+                                    ) {
+                                        mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                                            oldChatId = currentFile.chatId,
+                                            oldMessageId = currentFile.messageId,
+                                            newChatId = targetChatId,
+                                            newMessageId = newMsgId,
+                                            deleteOld = true,
+                                        ) ?: currentFile.thumbnailPath
+                                    } else {
+                                        currentFile.thumbnailPath
+                                    }
+                                    val moved = currentFile.copy(
+                                        chatId = targetChatId,
+                                        messageId = newMsgId,
+                                        thumbnailPath = movedThumb,
+                                    )
                                     fileCacheDao.upsertAll(listOf(moved))
                                     cloudSyncManager.schedulePushMetadata()
                                     currentFile = moved

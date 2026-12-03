@@ -994,9 +994,25 @@ class UploadManager @Inject constructor(
                             uploadTracker.markFailed(id, "File exceeds $limitGb GB limit", canRetry = false)
                             return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                         }
+                        val splitEncThumbBytes = if (
+                            options.encryption.enabled &&
+                            options.encryption.useSavedPassphrase &&
+                            backupCrypto.hasVaultPassphrase()
+                        ) {
+                            runCatching {
+                                mediaThumbnailCache.buildEncryptedThumbnailBytes(
+                                    localPath = tempRaw.absolutePath,
+                                    mimeType = item.mimeType.ifBlank { guessMimeType(rawName) },
+                                    originalFileName = rawName,
+                                )
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
                         return@withPermit PreparedStage(
                             captureDateMs = captureDateMs,
                             oversizedSplitSource = tempRaw,
+                            encryptedThumbBytes = splitEncThumbBytes,
                             plaintextSha256 = stageSha,
                             rawPlaintextSize = rawSize,
                         )
@@ -1088,6 +1104,7 @@ class UploadManager @Inject constructor(
                             plaintextSha256 = finalSha,
                             originalSize = prepared.rawPlaintextSize,
                             dupIndex = dupIndex,
+                            encryptedThumbBytes = prepared.encryptedThumbBytes,
                         )
                     } else {
                         heavyJobSemaphore.withPermit {
@@ -1105,6 +1122,7 @@ class UploadManager @Inject constructor(
                                 plaintextSha256 = finalSha,
                                 originalSize = prepared.rawPlaintextSize,
                                 dupIndex = dupIndex,
+                                encryptedThumbBytes = prepared.encryptedThumbBytes,
                             )
                         }
                     }
@@ -1408,6 +1426,7 @@ class UploadManager @Inject constructor(
         plaintextSha256: String? = null,
         originalSize: Long = sourceFile.length(),
         dupIndex: DuplicateDetector.ChatDuplicateIndex? = null,
+        encryptedThumbBytes: ByteArray? = null,
     ): Boolean {
         val password = resolveEncryptionPassphrase(options.encryption)
         val isEncrypted = password != null
@@ -1596,13 +1615,24 @@ class UploadManager @Inject constructor(
                 uploadedMsgIds += res.messageId
                 val partSha = if (isFirstPart) plaintextSha256 else null
                 val partOrigSize = if (isFirstPart) originalSize else 0L
+                val partThumb = if (isFirstPart && isEncrypted && encryptedThumbBytes != null) {
+                    runCatching {
+                        mediaThumbnailCache.saveAndSyncEncryptedThumbBytes(
+                            chatId = chatId,
+                            messageId = res.messageId,
+                            encryptedBytes = encryptedThumbBytes,
+                        )
+                    }.getOrNull()
+                } else {
+                    null
+                }
                 val entity = FileCacheEntity(
                     messageId = res.messageId,
                     chatId = chatId,
                     fileName = partName,
                     fileSize = partSize,
                     mimeType = "application/zip",
-                    thumbnailPath = null,
+                    thumbnailPath = partThumb,
                     remoteId = res.remoteId,
                     date = captureDateMs,
                     lastAccessed = System.currentTimeMillis(),

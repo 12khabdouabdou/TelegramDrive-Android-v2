@@ -39,12 +39,15 @@ import com.tgdrive.feature.browser.search.SmartSearchHit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -86,6 +89,8 @@ data class VaultUiState(
     val accessLockBiometricEnabled: Boolean = true,
     val biometricAvailable: Boolean = false,
     val error: String? = null,
+    val thumbRefreshNonce: Int = 0,
+    val thumbReadyVersions: Map<Pair<Long, Long>, Int> = emptyMap(),
 )
 
 enum class VaultPassphraseSaveStatus {
@@ -126,9 +131,12 @@ class VaultViewModel @Inject constructor(
     private val _unindexedAiCount = MutableStateFlow(0)
     private val _aiIndexingProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     private val _lockConfigVersion = MutableStateFlow(0)
+    private val _thumbRefreshNonce = MutableStateFlow(0)
+    private val _thumbReadyVersions = MutableStateFlow<Map<Pair<Long, Long>, Int>>(emptyMap())
     private val _error = MutableStateFlow<String?>(null)
     private val _snackbar = MutableStateFlow<String?>(null)
     val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val decryptFlow = DecryptFlowCoordinator(
         scope = viewModelScope,
@@ -161,6 +169,8 @@ class VaultViewModel @Inject constructor(
         val unindexedAiCount: Int,
         val aiIndexingProgress: Pair<Int, Int>?,
         val passphraseFingerprint: String?,
+        val thumbRefreshNonce: Int,
+        val thumbReadyVersions: Map<Pair<Long, Long>, Int>,
         val folderNames: Map<Long, String>,
     )
 
@@ -184,6 +194,7 @@ class VaultViewModel @Inject constructor(
         )
     }
 
+    @OptIn(FlowPreview::class)
     val state: StateFlow<VaultUiState> = combine(
         combine(
             fileCacheDao.observeEncryptedVaultFiles(),
@@ -206,14 +217,26 @@ class VaultViewModel @Inject constructor(
             listOf(dialog, batch, err, passTuple, lockMeta)
         },
         combine(
-            _searchQuery,
+            _searchQuery
+                .debounce { if (it.isBlank()) 0L else 120L }
+                .distinctUntilChanged(),
             _unindexedAiCount,
             _aiIndexingProgress,
-            _passphraseFingerprint,
+            combine(_passphraseFingerprint, _thumbRefreshNonce, _thumbReadyVersions) { fp, nonce, versions ->
+                Triple(fp, nonce, versions)
+            },
             folderDao.observeAll(),
-        ) { sq, unindexed, aiProg, fp, folders ->
+        ) { sq, unindexed, aiProg, thumbTuple, folders ->
             val folderNames = folders.associate { it.channelId to it.title }
-            VaultAiSearchState(sq, unindexed, aiProg, fp, folderNames)
+            VaultAiSearchState(
+                searchQuery = sq,
+                unindexedAiCount = unindexed,
+                aiIndexingProgress = aiProg,
+                passphraseFingerprint = thumbTuple.first,
+                thumbRefreshNonce = thumbTuple.second,
+                thumbReadyVersions = thumbTuple.third,
+                folderNames = folderNames,
+            )
         },
     ) { core, aux, aiSearch ->
         @Suppress("UNCHECKED_CAST")
@@ -280,11 +303,25 @@ class VaultViewModel @Inject constructor(
             accessLockBiometricEnabled = lockMeta.accessLockBiometricEnabled,
             biometricAvailable = lockMeta.biometricAvailable,
             error = err,
+            thumbRefreshNonce = aiSearch.thumbRefreshNonce,
+            thumbReadyVersions = aiSearch.thumbReadyVersions,
         )
     }.flowOn(dispatchers.default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VaultUiState())
 
     init {
+        viewModelScope.launch(dispatchers.io) {
+            mediaThumbnailCache.thumbnailReady.collect { key ->
+                _thumbReadyVersions.update { cur ->
+                    cur + (key to ((cur[key] ?: 0) + 1))
+                }
+            }
+        }
+        viewModelScope.launch(dispatchers.io) {
+            cloudSyncManager.cloudMetaVersion.drop(1).collect {
+                _thumbRefreshNonce.value += 1
+            }
+        }
         viewModelScope.launch(dispatchers.io) {
             _hasCloudVerifier.value = runCatching { passVaultCloudVerifier.hasCloudVerifier() }.getOrDefault(false)
             refreshUnindexedAiCount()
@@ -396,6 +433,17 @@ class VaultViewModel @Inject constructor(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun requestThumbnail(item: FileCacheEntity, force: Boolean = false) {
+        if (!_isUnlocked.value || !backupCrypto.hasVaultPassphrase()) return
+        val isEncrypted = item.isEncryptedVault ||
+            BackupCrypto.isEncryptedFileName(item.fileName) ||
+            item.thumbnailPath?.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true) == true
+        if (!isEncrypted) return
+        viewModelScope.launch(dispatchers.io) {
+            mediaThumbnailCache.ensureEncryptedThumbnail(item, force = force)
+        }
     }
 
     fun indexVaultAi() {
@@ -562,6 +610,7 @@ class VaultViewModel @Inject constructor(
             runCatching { appContext.imageLoader.memoryCache?.clear() }
             _hasVaultPassphrase.value = true
             _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+            _thumbRefreshNonce.value += 1
             MediaAiIndexWorker.enqueueSoon(appContext)
             refreshUnindexedAiCount()
         }
@@ -590,6 +639,7 @@ class VaultViewModel @Inject constructor(
             runCatching { appContext.imageLoader.memoryCache?.clear() }
             _hasVaultPassphrase.value = true
             _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+            _thumbRefreshNonce.value += 1
             if (verify == PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER || forceReplace) {
                 runCatching { passVaultCloudVerifier.publishVerifier(clean) }
                     .onSuccess { _hasCloudVerifier.value = true }

@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size
 import com.tgdrive.core.common.FileBucket
@@ -977,20 +978,41 @@ private fun CloudFileResultRow(
         if (isEncrypted) null else msg.mimeType,
         SmartSearchEngine.effectiveFileName(msg.fileName),
     )
-    val encThumbRequest = remember(msg.chatId, msg.messageId, msg.thumbnailPath, isEncrypted, passphraseFingerprint) {
+    val context = LocalContext.current
+    val encThumbRequest = remember(
+        msg.chatId,
+        msg.messageId,
+        msg.thumbnailPath,
+        isEncrypted,
+        passphraseFingerprint,
+        context,
+    ) {
         if (isEncrypted && passphraseFingerprint != null) {
-            EncryptedThumbRequest(
+            val req = EncryptedThumbRequest(
                 chatId = msg.chatId,
                 messageId = msg.messageId,
                 localPath = msg.thumbnailPath,
                 passphraseFingerprint = passphraseFingerprint,
+                remoteId = msg.remoteId,
+                fileName = msg.fileName,
+                fileSize = msg.fileSize,
             )
+            ImageRequest.Builder(context)
+                .data(req)
+                .size(Size(160, 160))
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .crossfade(false)
+                .build()
         } else {
             null
         }
     }
-    val context = LocalContext.current
-    var loadFailed by remember(msg.thumbnailPath) { mutableStateOf(false) }
+    var loadFailed by remember(
+        msg.chatId,
+        msg.messageId,
+        msg.thumbnailPath,
+        passphraseFingerprint,
+    ) { mutableStateOf(false) }
     val plainThumbRequest = remember(msg.thumbnailPath, context) {
         msg.thumbnailPath
             ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }

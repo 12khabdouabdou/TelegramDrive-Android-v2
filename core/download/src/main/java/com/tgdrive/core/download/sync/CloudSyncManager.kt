@@ -621,20 +621,42 @@ class CloudSyncManager private constructor(
     }
 
     /**
-     * Downloads an encrypted `.tgethumb` blob from `"TelegramDrive System"` if registered in metadata.
+     * Downloads an encrypted `.tgethumb` blob from `"TelegramDrive System"`, falling back to
+     * searching `"${chatId}_${messageId}.tgethumb"` in the System channel if the LWW remoteId is
+     * missing or stale.
      */
     suspend fun restoreEncryptedThumbBytes(chatId: Long, messageId: Long): ByteArray? = withContext(dispatchers.io) {
-        val remoteId = getCloudEncryptedThumbRemoteId(chatId, messageId)?.takeIf { it.isNotBlank() }
-            ?: return@withContext null
-        try {
+        suspend fun downloadRemoteThumbBytes(remoteId: String): ByteArray? {
+            if (remoteId.isBlank()) return null
             val terminal = withTimeoutOrNull(15_000L) {
                 telegramClient.downloadFile(remoteId, "")
                     .filter { it is DownloadUpdate.Done || it is DownloadUpdate.Failed }
                     .first()
-            } ?: return@withContext null
-            if (terminal !is DownloadUpdate.Done) return@withContext null
+            } ?: return null
+            if (terminal !is DownloadUpdate.Done) return null
             val f = File(terminal.localPath)
-            if (f.isFile && f.length() > 0L) f.readBytes() else null
+            return if (f.isFile && f.length() > 0L) f.readBytes() else null
+        }
+
+        try {
+            val knownRemoteId = getCloudEncryptedThumbRemoteId(chatId, messageId)
+            if (!knownRemoteId.isNullOrBlank()) {
+                downloadRemoteThumbBytes(knownRemoteId)?.let { return@withContext it }
+            }
+            val systemChatId = resolveSystemChatId() ?: return@withContext null
+            val fileName = "${chatId}_${messageId}.tgethumb"
+            val match = runCatching {
+                telegramClient.searchMessages(systemChatId, fileName, 10)
+                    .firstOrNull { it.fileName == fileName && it.fileRemoteId.isNotBlank() }
+            }.getOrNull() ?: return@withContext null
+            val bytes = downloadRemoteThumbBytes(match.fileRemoteId) ?: return@withContext null
+            localEncryptedThumbTimestamps[chatId to messageId] = CloudSyncCodec.CloudEncryptedThumbRecord(
+                chatId = chatId,
+                messageId = messageId,
+                thumbRemoteId = match.fileRemoteId,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            bytes
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

@@ -8,6 +8,7 @@ import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.key.Keyer
 import coil.request.Options
+import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.download.MediaThumbnailCache
 import okio.Buffer
@@ -30,13 +31,27 @@ class EncryptedThumbFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val local = data.localPath
+        var local = data.localPath
             ?.takeIf { it.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true) && File(it).isFile }
             ?: mediaThumbnailCache.getEncryptedThumbnailPath(data.chatId, data.messageId)
             ?: mediaThumbnailCache.restoreEncryptedThumbFromCloud(data.chatId, data.messageId)
-            ?: return null
+        if (local == null && data.fileName.isNotBlank()) {
+            val entity = FileCacheEntity(
+                messageId = data.messageId,
+                chatId = data.chatId,
+                fileName = data.fileName,
+                fileSize = data.fileSize,
+                mimeType = null,
+                thumbnailPath = data.localPath,
+                remoteId = data.remoteId,
+                date = 0L,
+                isEncryptedVault = true,
+            )
+            local = mediaThumbnailCache.ensureEncryptedThumbnail(entity)
+        }
+        val resolvedPath = local ?: return null
 
-        val plainBytes = mediaThumbnailCache.decryptThumbnailToBytes(local) ?: return null
+        val plainBytes = mediaThumbnailCache.decryptThumbnailToBytes(resolvedPath) ?: return null
         if (plainBytes.isEmpty()) return null
 
         return SourceResult(
