@@ -130,4 +130,22 @@
     <string name="player_action_unhide">Unhide</string>
     <string name="player_vault_hidden_toast">Moved to Private Vault</string>
     <string name="player_vault_unhidden_toast">Unhidden from Private Vault</string>
+    <string name="editor_photo_title">Photo Editor</string>
+    <string name="editor_undo_stroke">Undo stroke</string>
+    <string name="editor_aspect_free">Free</string>
+    <string name="editor_brush_draw">Draw</string>
+    <string name="editor_brush_redact">Redact</string>
+    <string name="editor_straighten_crop">Straighten: %1$+.1f° · Crop margin: %2$d%%</string>
+    <string name="editor_save_copy">Save Copy</string>
+    <string name="editor_upload_copy">Upload Copy</string>
+    <string name="editor_video_title">Video Editor</string>
+    <string name="editor_video_trim_range">Trim: %1$.1fs – %2$.1fs (total %3$.1fs)</string>
+    <string name="editor_video_mute_audio">Remove audio track (Mute)</string>
+    <string name="editor_video_exporting">Exporting with Media3 Transformer…</string>
+    <string name="editor_filter_original">Original</string>
+    <string name="editor_filter_vivid">Vivid</string>
+    <string name="editor_filter_warm">Warm</string>
+    <string name="editor_filter_cool">Cool</string>
+    <string name="editor_filter_bw">B&amp;W</string>
+    <string name="editor_filter_fade">Fade</string>
 </resources>

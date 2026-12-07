@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,13 +99,17 @@ fun ShareFolderSheet(
             ) {
                 Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "Shared Family & Team Drive",
+                    text = stringResource(R.string.share_folder_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Text(
-                text = "Folder: $folderName (Your role: ${FolderAccessRole.fromRaw(accessRole).name})",
+                text = stringResource(
+                    R.string.share_folder_role_format,
+                    folderName,
+                    FolderAccessRole.fromRaw(accessRole).name,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -112,8 +117,7 @@ fun ShareFolderSheet(
             )
 
             Text(
-                text = "Telegram invite links join recipients as read-only channel members. " +
-                    "To grant edit/admin rights, promote them in Telegram's Channel Administrators settings.",
+                text = stringResource(R.string.share_folder_invite_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -126,7 +130,7 @@ fun ShareFolderSheet(
                 ) {
                     Image(
                         bitmap = qr,
-                        contentDescription = "Telegram channel invite QR code",
+                        contentDescription = stringResource(R.string.share_folder_qr_desc),
                         modifier = Modifier
                             .size(180.dp)
                             .clip(RoundedCornerShape(12.dp))
@@ -146,7 +150,7 @@ fun ShareFolderSheet(
                     ) {
                         Icon(Icons.Filled.Link, contentDescription = null)
                         Text(
-                            text = if (copiedNotice) "Copied to clipboard" else inviteLink,
+                            text = if (copiedNotice) stringResource(R.string.share_folder_copied) else inviteLink,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (copiedNotice) {
                                 MaterialTheme.colorScheme.primary
@@ -169,7 +173,10 @@ fun ShareFolderSheet(
                                 }
                             },
                         ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy invite link")
+                            Icon(
+                                Icons.Filled.ContentCopy,
+                                contentDescription = stringResource(R.string.share_folder_copy_desc),
+                            )
                         }
                     }
                 }
@@ -186,7 +193,15 @@ fun ShareFolderSheet(
                 if (generating) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(if (inviteLink.isNullOrBlank()) "Create Telegram Invite Link" else "Regenerate Invite Link")
+                    Text(
+                        stringResource(
+                            if (inviteLink.isNullOrBlank()) {
+                                R.string.share_folder_create_link
+                            } else {
+                                R.string.share_folder_regenerate_link
+                            },
+                        ),
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))

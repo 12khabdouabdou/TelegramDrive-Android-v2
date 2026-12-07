@@ -439,7 +439,7 @@ internal fun PlacesSlippyMapView(
                     text = if (viewportPhotos.isEmpty()) {
                         stringResource(R.string.photos_places_empty_title)
                     } else {
-                        "In this area (${viewportPhotos.size})"
+                        stringResource(R.string.places_in_this_area, viewportPhotos.size)
                     },
                     style = TgTypography.Display.labelLarge,
                     fontWeight = FontWeight.SemiBold,

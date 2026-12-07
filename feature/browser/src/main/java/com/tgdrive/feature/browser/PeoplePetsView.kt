@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,20 +90,20 @@ internal fun PeoplePetsGridView(
         ) {
             Text(
                 text = if (mergeSourceId == null) {
-                    "People & Pets (${clusters.size})"
+                    stringResource(R.string.people_header_count, clusters.size)
                 } else {
-                    "Tap another person/pet to merge into"
+                    stringResource(R.string.people_merge_hint)
                 },
                 style = TgTypography.Display.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (mergeSourceId != null) {
                 TextButton(onClick = { mergeSourceId = null }) {
-                    Text("Cancel merge")
+                    Text(stringResource(R.string.people_cancel_merge))
                 }
             } else {
                 TextButton(onClick = onScanFacesNow) {
-                    Text("Scan faces")
+                    Text(stringResource(R.string.people_scan_faces))
                 }
             }
         }
@@ -114,8 +115,8 @@ internal fun PeoplePetsGridView(
             ) {
                 EditorialEmptyState(
                     icon = Icons.Filled.Face,
-                    title = "No faces or pets clustered yet",
-                    description = "Run AI photo indexing to group people and pets on-device.",
+                    title = stringResource(R.string.people_empty_title),
+                    description = stringResource(R.string.people_empty_desc),
                 )
             }
         } else {
@@ -210,7 +211,7 @@ internal fun PeoplePetsGridView(
                             ) {
                                 Icon(
                                     Icons.Filled.Edit,
-                                    contentDescription = "Rename",
+                                    contentDescription = stringResource(R.string.people_action_rename),
                                     modifier = Modifier.size(14.dp),
                                 )
                             }
@@ -220,13 +221,13 @@ internal fun PeoplePetsGridView(
                             ) {
                                 Icon(
                                     Icons.Filled.Merge,
-                                    contentDescription = "Merge",
+                                    contentDescription = stringResource(R.string.people_action_merge),
                                     modifier = Modifier.size(14.dp),
                                 )
                             }
                         }
                         Text(
-                            text = "${cluster.photoCount} photos",
+                            text = stringResource(R.string.people_photo_count, cluster.photoCount),
                             style = TgTypography.Caption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -240,12 +241,12 @@ internal fun PeoplePetsGridView(
         var draft by remember(target.clusterId) { mutableStateOf(target.displayName) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Name person or pet") },
+            title = { Text(stringResource(R.string.people_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = { Text("e.g. Alex, Bella") },
+                    placeholder = { Text(stringResource(R.string.people_rename_placeholder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -258,12 +259,12 @@ internal fun PeoplePetsGridView(
                         renameTarget = null
                     },
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.people_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.people_cancel))
                 }
             },
         )

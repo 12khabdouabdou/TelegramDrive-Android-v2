@@ -223,7 +223,7 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "blurry") {
                     HygieneCategorySection(
-                        title = "Blurry & Dark Shots (${summary.blurryOrDark.size})",
+                        title = stringResource(R.string.hygiene_blurry_section, summary.blurryOrDark.size),
                         icon = Icons.Filled.ImageNotSupported,
                         items = summary.blurryOrDark,
                         selectedKeys = selectedKeys,
@@ -239,7 +239,7 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "burst") {
                     HygieneCategorySection(
-                        title = "Burst Shots (${summary.burstExtras.size})",
+                        title = stringResource(R.string.hygiene_burst_section, summary.burstExtras.size),
                         icon = Icons.Filled.BurstMode,
                         items = summary.burstExtras,
                         selectedKeys = selectedKeys,
@@ -255,7 +255,7 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "duplicates") {
                     HygieneCategorySection(
-                        title = "Duplicates (${summary.duplicates.size})",
+                        title = stringResource(R.string.hygiene_duplicates_section, summary.duplicates.size),
                         icon = Icons.Filled.ContentCopy,
                         items = summary.duplicates,
                         selectedKeys = selectedKeys,
@@ -271,7 +271,7 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "screenshots") {
                     HygieneCategorySection(
-                        title = "Screenshots (${summary.screenshots.size})",
+                        title = stringResource(R.string.hygiene_screenshots_section, summary.screenshots.size),
                         icon = Icons.Filled.PhotoSizeSelectSmall,
                         items = summary.screenshots,
                         selectedKeys = selectedKeys,
@@ -287,7 +287,7 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "large_videos") {
                     HygieneCategorySection(
-                        title = "Large Videos (${summary.largeVideos.size})",
+                        title = stringResource(R.string.hygiene_large_videos_section, summary.largeVideos.size),
                         icon = Icons.Filled.VideoFile,
                         items = summary.largeVideos,
                         selectedKeys = selectedKeys,

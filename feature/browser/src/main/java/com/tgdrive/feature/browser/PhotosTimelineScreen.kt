@@ -668,7 +668,7 @@ fun PhotosTimelineScreen(
                                 TextButton(onClick = { placesMapMode = true }) {
                                     Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Interactive Map")
+                                    Text(stringResource(R.string.places_interactive_map))
                                 }
                             }
                             PlacesGridView(

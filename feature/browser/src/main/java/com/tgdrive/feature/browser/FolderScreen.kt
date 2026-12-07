@@ -748,7 +748,7 @@ fun FolderScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "View-only Team Drive (Member) — uploads & edits disabled",
+                        text = stringResource(R.string.folder_read_only_member_banner),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

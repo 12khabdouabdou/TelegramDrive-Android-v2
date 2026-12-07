@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,7 @@ fun ForwardToDriveSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var activeTargetChatId by remember(targetChatId) { mutableLongStateOf(targetChatId) }
     val activeTargetTitle = remember(activeTargetChatId, destinationFolders, targetFolderTitle) {
         destinationFolders.firstOrNull { it.channelId == activeTargetChatId }?.title ?: targetFolderTitle
@@ -121,7 +124,7 @@ fun ForwardToDriveSheet(
             ) {
                 Icon(Icons.Filled.ForwardToInbox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "Forward to $activeTargetTitle (0-Byte Copy)",
+                    text = stringResource(R.string.forward_sheet_title, activeTargetTitle),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -131,7 +134,7 @@ fun ForwardToDriveSheet(
 
             if (destinationFolders.size > 1) {
                 Text(
-                    text = "Destination folder",
+                    text = stringResource(R.string.forward_dest_folder),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,7 +154,7 @@ fun ForwardToDriveSheet(
                     scope.launch {
                         loading = true
                         val routed = onRunSavedMessagesInbox()
-                        statusText = "Saved Messages #hashtag inbox routed $routed file(s)"
+                        statusText = context.getString(R.string.forward_inbox_status, routed)
                         loading = false
                     }
                 },
@@ -159,7 +162,7 @@ fun ForwardToDriveSheet(
             ) {
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null)
                 Spacer(Modifier.padding(horizontal = 4.dp))
-                Text("Scan Saved Messages #hashtags")
+                Text(stringResource(R.string.forward_scan_inbox))
             }
 
             if (!statusText.isNullOrBlank()) {
@@ -269,7 +272,7 @@ fun ForwardToDriveSheet(
                 enabled = selectedMessageIds.isNotEmpty() && selectedChat != null && !loading,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Copy ${selectedMessageIds.size} File(s) to Drive")
+                Text(stringResource(R.string.forward_copy_count, selectedMessageIds.size))
             }
             Spacer(Modifier.height(10.dp))
         }

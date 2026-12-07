@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -97,13 +98,13 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToLong
 
-enum class PhotoFilterPreset(val label: String) {
-    ORIGINAL("Original"),
-    VIVID("Vivid"),
-    WARM("Warm"),
-    COOL("Cool"),
-    BW("B&W"),
-    FADE("Fade"),
+enum class PhotoFilterPreset(val labelResId: Int) {
+    ORIGINAL(R.string.editor_filter_original),
+    VIVID(R.string.editor_filter_vivid),
+    WARM(R.string.editor_filter_warm),
+    COOL(R.string.editor_filter_cool),
+    BW(R.string.editor_filter_bw),
+    FADE(R.string.editor_filter_fade),
 }
 
 private data class EditorStroke(
@@ -202,11 +203,18 @@ fun PhotoEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Photo Editor", style = TgTypography.Display.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.editor_photo_title),
+                    style = TgTypography.Display.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
                 Row {
                     if (strokes.isNotEmpty()) {
                         IconButton(onClick = { strokes.removeAt(strokes.lastIndex) }) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo stroke")
+                            Icon(
+                                Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = stringResource(R.string.editor_undo_stroke),
+                            )
                         }
                     }
                     IconButton(onClick = onDismiss, enabled = !saving) {
@@ -323,7 +331,7 @@ fun PhotoEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    null to "Free",
+                    null to stringResource(R.string.editor_aspect_free),
                     1f to "1:1",
                     4f / 3f to "4:3",
                     16f / 9f to "16:9",
@@ -345,7 +353,7 @@ fun PhotoEditorSheet(
                         brushRedaction = false
                     },
                     leadingIcon = { Icon(Icons.Filled.Brush, contentDescription = null) },
-                    label = { Text("Draw") },
+                    label = { Text(stringResource(R.string.editor_brush_draw)) },
                 )
                 FilterChip(
                     selected = brushEnabled && brushRedaction,
@@ -353,7 +361,7 @@ fun PhotoEditorSheet(
                         brushEnabled = !(brushEnabled && brushRedaction)
                         brushRedaction = true
                     },
-                    label = { Text("Redact") },
+                    label = { Text(stringResource(R.string.editor_brush_redact)) },
                 )
             }
 
@@ -368,14 +376,18 @@ fun PhotoEditorSheet(
                     FilterChip(
                         selected = selectedFilter == preset,
                         onClick = { selectedFilter = preset },
-                        label = { Text(preset.label) },
+                        label = { Text(stringResource(preset.labelResId)) },
                     )
                 }
             }
 
             Column {
                 Text(
-                    "Straighten: ${String.format(Locale.US, "%+.1f", straightenDeg)}° · Crop margin: ${(cropMargin * 45).toInt()}%",
+                    stringResource(
+                        R.string.editor_straighten_crop,
+                        straightenDeg,
+                        (cropMargin * 45).toInt(),
+                    ),
                     style = TgTypography.Caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -424,7 +436,7 @@ fun PhotoEditorSheet(
                 ) {
                     Icon(Icons.Filled.SaveAlt, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Save Copy")
+                    Text(stringResource(R.string.editor_save_copy))
                 }
                 Button(
                     enabled = !saving && previewBitmap != null,
@@ -454,7 +466,7 @@ fun PhotoEditorSheet(
                 ) {
                     Icon(Icons.Filled.CloudUpload, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Upload Copy")
+                    Text(stringResource(R.string.editor_upload_copy))
                 }
             }
         }
@@ -512,7 +524,11 @@ fun VideoEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Video Editor", style = TgTypography.Display.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.editor_video_title),
+                    style = TgTypography.Display.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
                 IconButton(onClick = onDismiss, enabled = !exporting) {
                     Icon(Icons.Filled.Close, contentDescription = null)
                 }
@@ -522,9 +538,8 @@ fun VideoEditorSheet(
             val startMs = (range.start * durationMs).roundToLong()
             val endMs = (range.endInclusive * durationMs).roundToLong()
             Text(
-                text = String.format(
-                    Locale.US,
-                    "Trim: %.1fs – %.1fs (total %.1fs)",
+                text = stringResource(
+                    R.string.editor_video_trim_range,
                     startMs / 1000.0,
                     endMs / 1000.0,
                     totalSec,
@@ -544,7 +559,7 @@ fun VideoEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Remove audio track (Mute)", style = TgTypography.Display.bodyMedium)
+                Text(stringResource(R.string.editor_video_mute_audio), style = TgTypography.Display.bodyMedium)
                 Switch(checked = muteAudio, onCheckedChange = { muteAudio = it }, enabled = !exporting)
             }
 
@@ -556,7 +571,7 @@ fun VideoEditorSheet(
                 ) {
                     CircularProgressIndicator()
                     Spacer(Modifier.width(12.dp))
-                    Text("Exporting with Media3 Transformer…")
+                    Text(stringResource(R.string.editor_video_exporting))
                 }
             }
 
@@ -581,7 +596,7 @@ fun VideoEditorSheet(
                         }
                     },
                 ) {
-                    Text("Save Copy")
+                    Text(stringResource(R.string.editor_save_copy))
                 }
                 Button(
                     enabled = !exporting && durationMs > 0L,
@@ -599,7 +614,7 @@ fun VideoEditorSheet(
                         }
                     },
                 ) {
-                    Text("Upload Copy")
+                    Text(stringResource(R.string.editor_upload_copy))
                 }
             }
         }

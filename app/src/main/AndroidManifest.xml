@@ -60,6 +60,10 @@
         android:usesCleartextTraffic="false"
         tools:targetApi="34">
 
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr,face,ica" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -102,6 +102,7 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf("**/x86/*.so", "**/x86_64/*.so")
         }
     }
 

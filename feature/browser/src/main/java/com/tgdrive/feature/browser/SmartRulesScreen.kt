@@ -146,12 +146,12 @@ fun SmartRulesScreen(
 
             items(rules, key = { it.id }) { rule ->
                 val actionSummary = when (rule.actionKind) {
-                    SmartRulesEngine.ACTION_TAG -> "Tag: ${rule.actionTarget}"
+                    SmartRulesEngine.ACTION_TAG -> stringResource(R.string.smart_rules_tag_summary, rule.actionTarget)
                     SmartRulesEngine.ACTION_MOVE_TO_FOLDER -> {
                         val destTitle = folders.firstOrNull {
                             it.channelId.toString() == rule.actionTarget
                         }?.title ?: rule.actionTarget
-                        "Move → $destTitle"
+                        stringResource(R.string.smart_rules_move_summary, destTitle)
                     }
                     else -> rule.actionKind
                 }
@@ -211,10 +211,10 @@ fun SmartRulesScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf(
-                            SmartRulesEngine.ACTION_STAR to "Star",
-                            SmartRulesEngine.ACTION_PIN_OFFLINE to "Offline",
-                            SmartRulesEngine.ACTION_TAG to "Tag",
-                            SmartRulesEngine.ACTION_MOVE_TO_FOLDER to "Move",
+                            SmartRulesEngine.ACTION_STAR to stringResource(R.string.smart_rules_action_star),
+                            SmartRulesEngine.ACTION_PIN_OFFLINE to stringResource(R.string.smart_rules_action_offline),
+                            SmartRulesEngine.ACTION_TAG to stringResource(R.string.smart_rules_action_tag),
+                            SmartRulesEngine.ACTION_MOVE_TO_FOLDER to stringResource(R.string.smart_rules_action_move),
                         ).forEach { (k, label) ->
                             FilterChip(
                                 selected = action == k,
@@ -266,10 +266,11 @@ fun SmartRulesScreen(
                 }
             },
             confirmButton = {
+                val defaultRuleName = stringResource(R.string.smart_rules_default_name, pattern)
                 Button(
                     enabled = canSave,
                     onClick = {
-                        vm.addRule(name.ifBlank { "Rule ($pattern)" }, pattern, action, target)
+                        vm.addRule(name.ifBlank { defaultRuleName }, pattern, action, target)
                         showCreateDialog = false
                     },
                 ) {
