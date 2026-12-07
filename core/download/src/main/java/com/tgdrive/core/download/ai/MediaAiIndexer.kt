@@ -314,7 +314,7 @@ class MediaAiIndexer @Inject constructor(
             runCatching {
                 smartRulesEngine.evaluateAndApply(
                     file = entity.copy(ocrText = ocrClean, aiTags = mergedTags, exifLat = lat, exifLng = lng),
-                    localSourcePath = localFull?.absolutePath,
+                    localSourcePath = localFull,
                     triggerKind = SmartRulesEngine.TRIGGER_NEW_MEDIA,
                 )
             }
