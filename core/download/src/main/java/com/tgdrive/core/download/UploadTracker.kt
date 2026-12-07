@@ -23,6 +23,7 @@ class UploadTracker @Inject constructor(
 
     private data class SpeedSample(var lastMs: Long, var lastBytes: Long, var smoothedBps: Long)
     private val samples = ConcurrentHashMap<String, SpeedSample>()
+    private val lastEmitMs = ConcurrentHashMap<String, Long>()
 
     fun beginUpload(id: String, chatId: Long, fileName: String, totalBytes: Long) {
         start(
@@ -130,6 +131,14 @@ class UploadTracker @Inject constructor(
         }
         val remaining = (safeTotal - safeSent).coerceAtLeast(0L)
         val isFinalizing = safeTotal > 1L && safeSent == safeTotal - 1L
+        val prevEmit = lastEmitMs[id] ?: 0L
+        if (now - prevEmit < PROGRESS_EMIT_INTERVAL_MS &&
+            !isFinalizing &&
+            safeSent in 1L until safeTotal
+        ) {
+            return
+        }
+        lastEmitMs[id] = now
         val etaSeconds = if (!isFinalizing && speedBps > 0L && safeTotal > 0L && remaining > 0L) remaining / speedBps else null
         val progress = when {
             safeTotal <= 0L -> 0f
@@ -173,6 +182,7 @@ class UploadTracker @Inject constructor(
 
     fun completeUpload(id: String, detail: String? = null) {
         samples.remove(id)
+        lastEmitMs.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -202,6 +212,7 @@ class UploadTracker @Inject constructor(
 
     fun markFailed(id: String, message: String?, canRetry: Boolean = true) {
         samples.remove(id)
+        lastEmitMs.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -225,6 +236,7 @@ class UploadTracker @Inject constructor(
 
     fun markPaused(id: String, detail: String = "Paused") {
         samples.remove(id)
+        lastEmitMs.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -248,6 +260,7 @@ class UploadTracker @Inject constructor(
 
     fun markCancelled(id: String) {
         samples.remove(id)
+        lastEmitMs.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -271,13 +284,19 @@ class UploadTracker @Inject constructor(
 
     fun dismiss(id: String) {
         samples.remove(id)
+        lastEmitMs.remove(id)
         _state.update { cur -> cur.copy(items = cur.items.filterNot { it.id == id }) }
     }
 
     fun clearCompleted() {
+        lastEmitMs.clear()
         _state.update { cur ->
             cur.copy(items = cur.items.filter { it.status.isInQueue })
         }
+    }
+
+    private companion object {
+        const val PROGRESS_EMIT_INTERVAL_MS = 150L
     }
 }
 

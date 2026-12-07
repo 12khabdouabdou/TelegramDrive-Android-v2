@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,8 @@ class DownloadManager @Inject constructor(
 
     private data class SpeedSample(var lastMs: Long, var lastBytes: Long, var smoothedBps: Long)
     private val speedSamples = ConcurrentHashMap<String, SpeedSample>()
+    private val lastProgressEmitMs = ConcurrentHashMap<String, Long>()
+    private val persistSignal = Channel<Unit>(Channel.CONFLATED)
 
     private val _state = MutableStateFlow(DownloadQueueState())
     val state: StateFlow<DownloadQueueState> = _state.asStateFlow()
@@ -68,6 +71,11 @@ class DownloadManager @Inject constructor(
     }
 
     init {
+        scope.launch(dispatchers.io) {
+            for (ignored in persistSignal) {
+                queueStore.save(_state.value.items)
+            }
+        }
         scope.launch(dispatchers.io) {
             val restored = runCatching { queueStore.load() }.getOrDefault(emptyList())
             if (restored.isNotEmpty()) {
@@ -567,21 +575,36 @@ class DownloadManager @Inject constructor(
                                         sample.smoothedBps = speedBps
                                     }
                                 }
-                                updateItem(item.chatId, item.id) { cur ->
-                                    val effectiveTotal = if (upd.total > 0L) upd.total else cur.totalBytes
-                                    val raw = if (effectiveTotal <= 0L) 0f else upd.downloaded.toFloat() / effectiveTotal.toFloat()
-                                    val safeProgress = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
-                                    val remaining = (effectiveTotal - upd.downloaded).coerceAtLeast(0L)
-                                    val eta = if (speedBps > 0L && effectiveTotal > 0L && remaining > 0L) remaining / speedBps else null
-                                    cur.copy(
-                                        progress = safeProgress,
-                                        downloadedBytes = upd.downloaded,
-                                        totalBytes = effectiveTotal,
-                                        speedBytesPerSec = speedBps,
-                                        etaSeconds = eta,
-                                    )
+                                val prevEmit = lastProgressEmitMs[key] ?: 0L
+                                val shouldEmit = upd.downloaded <= 0L ||
+                                    (upd.total > 0L && upd.downloaded >= upd.total) ||
+                                    now - prevEmit >= PROGRESS_EMIT_INTERVAL_MS
+                                if (shouldEmit) {
+                                    lastProgressEmitMs[key] = now
+                                    updateItem(item.chatId, item.id) { cur ->
+                                        val effectiveTotal = if (upd.total > 0L) upd.total else cur.totalBytes
+                                        val raw = if (effectiveTotal <= 0L) {
+                                            0f
+                                        } else {
+                                            upd.downloaded.toFloat() / effectiveTotal.toFloat()
+                                        }
+                                        val safeProgress = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+                                        val remaining = (effectiveTotal - upd.downloaded).coerceAtLeast(0L)
+                                        val eta = if (speedBps > 0L && effectiveTotal > 0L && remaining > 0L) {
+                                            remaining / speedBps
+                                        } else {
+                                            null
+                                        }
+                                        cur.copy(
+                                            progress = safeProgress,
+                                            downloadedBytes = upd.downloaded,
+                                            totalBytes = effectiveTotal,
+                                            speedBytesPerSec = speedBps,
+                                            etaSeconds = eta,
+                                        )
+                                    }
+                                    updateNotification(force = false)
                                 }
-                                updateNotification(force = false)
                             }
                             is DownloadUpdate.Done -> {
                                 terminalReached = true
@@ -684,6 +707,7 @@ class DownloadManager @Inject constructor(
         } finally {
             jobs.remove(key)
             speedSamples.remove(key)
+            lastProgressEmitMs.remove(key)
             persistQueue()
             updateNotification(force = true)
             dispatchQueue()
@@ -735,24 +759,35 @@ class DownloadManager @Inject constructor(
                                             sample.smoothedBps = speedBps
                                         }
                                     }
-                                    updateItem(item.chatId, item.id) { cur ->
-                                        val raw = if (effectiveTotal <= 0L) {
-                                            0f
-                                        } else {
-                                            cumulative.toFloat() / effectiveTotal.toFloat()
+                                    val prevEmit = lastProgressEmitMs[key] ?: 0L
+                                    val shouldEmit = cumulative <= 0L ||
+                                        cumulative >= effectiveTotal ||
+                                        now - prevEmit >= PROGRESS_EMIT_INTERVAL_MS
+                                    if (shouldEmit) {
+                                        lastProgressEmitMs[key] = now
+                                        updateItem(item.chatId, item.id) { cur ->
+                                            val raw = if (effectiveTotal <= 0L) {
+                                                0f
+                                            } else {
+                                                cumulative.toFloat() / effectiveTotal.toFloat()
+                                            }
+                                            val safeProgress = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+                                            val remaining = (effectiveTotal - cumulative).coerceAtLeast(0L)
+                                            val eta = if (speedBps > 0L && remaining > 0L) {
+                                                remaining / speedBps
+                                            } else {
+                                                null
+                                            }
+                                            cur.copy(
+                                                progress = safeProgress,
+                                                downloadedBytes = cumulative,
+                                                totalBytes = effectiveTotal,
+                                                speedBytesPerSec = speedBps,
+                                                etaSeconds = eta,
+                                            )
                                         }
-                                        val safeProgress = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
-                                        val remaining = (effectiveTotal - cumulative).coerceAtLeast(0L)
-                                        val eta = if (speedBps > 0L && remaining > 0L) remaining / speedBps else null
-                                        cur.copy(
-                                            progress = safeProgress,
-                                            downloadedBytes = cumulative,
-                                            totalBytes = effectiveTotal,
-                                            speedBytesPerSec = speedBps,
-                                            etaSeconds = eta,
-                                        )
+                                        updateNotification(force = false)
                                     }
-                                    updateNotification(force = false)
                                 }
                                 is DownloadUpdate.Done -> {
                                     partLocalPath = upd.localPath
@@ -858,7 +893,7 @@ class DownloadManager @Inject constructor(
     }
 
     private fun persistQueue() {
-        queueStore.save(_state.value.items)
+        persistSignal.trySend(Unit)
     }
 
     /**
@@ -928,6 +963,7 @@ class DownloadManager @Inject constructor(
     }
 
     companion object {
+        private const val PROGRESS_EMIT_INTERVAL_MS = 150L
         private const val DOWNLOAD_NOTIF_ID = 50001
         private const val WIFI_WAIT_MESSAGE = "Waiting for Wi-Fi…"
 

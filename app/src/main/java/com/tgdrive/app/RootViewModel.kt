@@ -29,6 +29,7 @@ import com.tgdrive.core.zip.ZipCompressionMode
 import com.tgdrive.core.zip.ZipUploader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -178,6 +178,7 @@ class RootViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             val mutex = Mutex()
             val pending = LinkedHashMap<Pair<Long, Long>, String>()
+            val flushSignal = Channel<Unit>(Channel.CONFLATED)
 
             suspend fun flushPending() {
                 val batch = mutex.withLock {
@@ -200,7 +201,7 @@ class RootViewModel @Inject constructor(
             }
 
             launch {
-                while (isActive) {
+                for (ignored in flushSignal) {
                     delay(250L)
                     flushPending()
                 }
@@ -213,6 +214,8 @@ class RootViewModel @Inject constructor(
                 }
                 if (flushNow) {
                     flushPending()
+                } else {
+                    flushSignal.trySend(Unit)
                 }
             }
         }

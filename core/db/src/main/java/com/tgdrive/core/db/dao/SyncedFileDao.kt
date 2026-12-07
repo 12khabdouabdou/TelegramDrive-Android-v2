@@ -15,11 +15,14 @@ interface SyncedFileDao {
      * Find synced files for a target folder.
      * Pass -1L for Saved Messages (folder_id IS NULL in the DB).
      */
-    @Query("""
-        SELECT * FROM synced_files
-        WHERE CASE WHEN :folderId = -1 THEN folder_id IS NULL ELSE folder_id = :folderId END
-    """)
-    suspend fun forFolder(folderId: Long): List<SyncedFileEntity>
+    @Query("SELECT * FROM synced_files WHERE folder_id IS NULL")
+    suspend fun forSavedMessages(): List<SyncedFileEntity>
+
+    @Query("SELECT * FROM synced_files WHERE folder_id = :folderId")
+    suspend fun forSpecificFolder(folderId: Long): List<SyncedFileEntity>
+
+    suspend fun forFolder(folderId: Long): List<SyncedFileEntity> =
+        if (folderId == -1L) forSavedMessages() else forSpecificFolder(folderId)
 
     @Query("""
         SELECT * FROM synced_files
@@ -54,6 +57,13 @@ interface SyncedFileDao {
             file
         }
         return insertRaw(target)
+    }
+
+    @Transaction
+    suspend fun upsertAll(files: List<SyncedFileEntity>) {
+        for (file in files) {
+            upsert(file)
+        }
     }
 
     @Query("DELETE FROM synced_files WHERE id = :id")

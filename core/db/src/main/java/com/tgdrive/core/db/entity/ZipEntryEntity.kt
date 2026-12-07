@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
     indices = [
         Index("entry_name"),
         Index(value = ["chat_id", "zip_message_id", "entry_path"], unique = true),
+        Index("zip_message_id"),
     ],
 )
 data class ZipEntryEntity(

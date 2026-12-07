@@ -893,40 +893,54 @@ class CloudSyncManager private constructor(
             _syncing.value = true
             try {
                 val systemChatId = resolveSystemChatId() ?: return@withLock false
+                val prefsSnap = runCatching { preferences.data.first() }.getOrNull()
 
-                val metaPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
+                val metaPull = downloadSnapshotIfChanged(
+                    systemChatId = systemChatId,
+                    fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
+                    lastSeenMessageId = prefsSnap?.lastSyncedMetaMessageId ?: 0L,
+                ) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
                 if (metaPull is SnapshotPull.Error) {
                     Log.w("CloudSyncManager: syncNow aborted — meta pull failed", metaPull.cause)
                     return@withLock false
                 }
-                val remoteMeta = (metaPull as? SnapshotPull.Loaded)?.value
-                val mergedMeta = CloudSyncCodec.mergeMeta(
-                    buildLocalMetaSnapshot(),
-                    remoteMeta ?: CloudSyncCodec.CloudMetaSnapshot(),
-                )
-                applyMergedMeta(mergedMeta)
-                purgeExpiredTrashLocked()
+                val mergedMeta = when (metaPull) {
+                    is SnapshotPull.Loaded -> {
+                        CloudSyncCodec.mergeMeta(buildLocalMetaSnapshot(), metaPull.value).also {
+                            applyMergedMeta(it)
+                        }
+                    }
+                    else -> buildLocalMetaSnapshot()
+                }
+                val purgedTrash = purgeExpiredTrashLocked()
+                val snapshotToUpload = if (purgedTrash) buildLocalMetaSnapshot() else mergedMeta
                 val uploadedMetaId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
-                    bytes = CloudSyncCodec.encodeMetaGzip(buildLocalMetaSnapshot()),
+                    bytes = CloudSyncCodec.encodeMetaGzip(snapshotToUpload),
                 )
 
-                val searchPull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
+                val searchPull = downloadSnapshotIfChanged(
+                    systemChatId = systemChatId,
+                    fileName = CloudSyncCodec.SEARCH_INDEX_FILE,
+                    lastSeenMessageId = prefsSnap?.lastSyncedSearchMessageId ?: 0L,
+                ) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
                 if (searchPull is SnapshotPull.Error) {
                     Log.w("CloudSyncManager: syncNow aborted — search pull failed", searchPull.cause)
                     return@withLock false
                 }
-                val remoteSearch = (searchPull as? SnapshotPull.Loaded)?.value
-                val mergedSearch = CloudSyncCodec.mergeSearchIndex(
-                    buildLocalSearchSnapshot(),
-                    remoteSearch ?: CloudSyncCodec.CloudSearchIndexSnapshot(),
-                )
-                applyMergedSearchIndex(mergedSearch)
+                val mergedSearch = when (searchPull) {
+                    is SnapshotPull.Loaded -> {
+                        CloudSyncCodec.mergeSearchIndex(buildLocalSearchSnapshot(), searchPull.value).also {
+                            applyMergedSearchIndex(it)
+                        }
+                    }
+                    else -> buildLocalSearchSnapshot()
+                }
                 val uploadedSearchId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.SEARCH_INDEX_FILE,
@@ -938,7 +952,7 @@ class CloudSyncManager private constructor(
                     val vaultPull = downloadSnapshotIfChanged(
                         systemChatId = systemChatId,
                         fileName = CloudSyncCodec.VAULT_INDEX_FILE,
-                        lastSeenMessageId = 0L,
+                        lastSeenMessageId = prefsSnap?.lastSyncedVaultIndexMessageId ?: 0L,
                     ) { enc ->
                         backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                     }
@@ -946,12 +960,14 @@ class CloudSyncManager private constructor(
                         Log.w("CloudSyncManager: syncNow aborted — vault pull failed", vaultPull.cause)
                         return@withLock false
                     }
-                    val remoteVault = (vaultPull as? SnapshotPull.Loaded)?.value
-                    val mergedVault = CloudSyncCodec.mergeVaultIndex(
-                        buildLocalVaultIndexSnapshot(),
-                        remoteVault ?: CloudSyncCodec.CloudVaultIndexSnapshot(),
-                    )
-                    applyMergedVaultIndex(mergedVault)
+                    val mergedVault = when (vaultPull) {
+                        is SnapshotPull.Loaded -> {
+                            CloudSyncCodec.mergeVaultIndex(buildLocalVaultIndexSnapshot(), vaultPull.value).also {
+                                applyMergedVaultIndex(it)
+                            }
+                        }
+                        else -> buildLocalVaultIndexSnapshot()
+                    }
                     val encBytes = backupCrypto.encryptVaultBlob(CloudSyncCodec.encodeVaultIndexGzip(mergedVault))
                     if (encBytes != null && encBytes.isNotEmpty()) {
                         uploadedVaultId = uploadSnapshot(
@@ -993,7 +1009,12 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, "No system channel")
                     return@withLock false
                 }
-                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.META_SNAPSHOT_FILE, 0L) {
+                val prefsSnap = runCatching { preferences.data.first() }.getOrNull()
+                val pull = downloadSnapshotIfChanged(
+                    systemChatId = systemChatId,
+                    fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
+                    lastSeenMessageId = prefsSnap?.lastSyncedMetaMessageId ?: 0L,
+                ) {
                     CloudSyncCodec.decodeMetaGzip(it)
                 }
                 if (pull is SnapshotPull.Error) {
@@ -1001,17 +1022,20 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_META, OUTBOX_KIND_META, pull.cause?.message)
                     return@withLock false
                 }
-                val remote = (pull as? SnapshotPull.Loaded)?.value
-                val merged = CloudSyncCodec.mergeMeta(
-                    buildLocalMetaSnapshot(),
-                    remote ?: CloudSyncCodec.CloudMetaSnapshot(),
-                )
-                applyMergedMeta(merged)
-                purgeExpiredTrashLocked()
+                val merged = when (pull) {
+                    is SnapshotPull.Loaded -> {
+                        CloudSyncCodec.mergeMeta(buildLocalMetaSnapshot(), pull.value).also {
+                            applyMergedMeta(it)
+                        }
+                    }
+                    else -> buildLocalMetaSnapshot()
+                }
+                val purgedTrash = purgeExpiredTrashLocked()
+                val snapshotToUpload = if (purgedTrash) buildLocalMetaSnapshot() else merged
                 val uploadedMetaId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
-                    bytes = CloudSyncCodec.encodeMetaGzip(buildLocalMetaSnapshot()),
+                    bytes = CloudSyncCodec.encodeMetaGzip(snapshotToUpload),
                 )
                 if (uploadedMetaId != null) {
                     lastUploadedSnapshotMsgId = uploadedMetaId
@@ -1045,7 +1069,12 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, "No system channel")
                     return@withLock false
                 }
-                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.SEARCH_INDEX_FILE, 0L) {
+                val prefsSnap = runCatching { preferences.data.first() }.getOrNull()
+                val pull = downloadSnapshotIfChanged(
+                    systemChatId = systemChatId,
+                    fileName = CloudSyncCodec.SEARCH_INDEX_FILE,
+                    lastSeenMessageId = prefsSnap?.lastSyncedSearchMessageId ?: 0L,
+                ) {
                     CloudSyncCodec.decodeSearchIndexGzip(it)
                 }
                 if (pull is SnapshotPull.Error) {
@@ -1053,12 +1082,14 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_SEARCH, OUTBOX_KIND_SEARCH, pull.cause?.message)
                     return@withLock false
                 }
-                val remote = (pull as? SnapshotPull.Loaded)?.value
-                val merged = CloudSyncCodec.mergeSearchIndex(
-                    buildLocalSearchSnapshot(),
-                    remote ?: CloudSyncCodec.CloudSearchIndexSnapshot(),
-                )
-                applyMergedSearchIndex(merged)
+                val merged = when (pull) {
+                    is SnapshotPull.Loaded -> {
+                        CloudSyncCodec.mergeSearchIndex(buildLocalSearchSnapshot(), pull.value).also {
+                            applyMergedSearchIndex(it)
+                        }
+                    }
+                    else -> buildLocalSearchSnapshot()
+                }
                 val uploadedSearchId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.SEARCH_INDEX_FILE,
@@ -1096,7 +1127,12 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, "No system channel")
                     return@withLock false
                 }
-                val pull = downloadSnapshotIfChanged(systemChatId, CloudSyncCodec.VAULT_INDEX_FILE, 0L) { enc ->
+                val prefsSnap = runCatching { preferences.data.first() }.getOrNull()
+                val pull = downloadSnapshotIfChanged(
+                    systemChatId = systemChatId,
+                    fileName = CloudSyncCodec.VAULT_INDEX_FILE,
+                    lastSeenMessageId = prefsSnap?.lastSyncedVaultIndexMessageId ?: 0L,
+                ) { enc ->
                     backupCrypto.decryptVaultBlob(enc)?.let { CloudSyncCodec.decodeVaultIndexGzip(it) }
                 }
                 if (pull is SnapshotPull.Error) {
@@ -1104,12 +1140,14 @@ class CloudSyncManager private constructor(
                     recordOutboxFailure(OUTBOX_ID_VAULT, OUTBOX_KIND_VAULT, pull.cause?.message)
                     return@withLock false
                 }
-                val remote = (pull as? SnapshotPull.Loaded)?.value
-                val merged = CloudSyncCodec.mergeVaultIndex(
-                    buildLocalVaultIndexSnapshot(),
-                    remote ?: CloudSyncCodec.CloudVaultIndexSnapshot(),
-                )
-                applyMergedVaultIndex(merged)
+                val merged = when (pull) {
+                    is SnapshotPull.Loaded -> {
+                        CloudSyncCodec.mergeVaultIndex(buildLocalVaultIndexSnapshot(), pull.value).also {
+                            applyMergedVaultIndex(it)
+                        }
+                    }
+                    else -> buildLocalVaultIndexSnapshot()
+                }
                 val encBytes = backupCrypto.encryptVaultBlob(CloudSyncCodec.encodeVaultIndexGzip(merged))
                     ?: return@withLock false
                 val uploadedVaultId = uploadSnapshot(
@@ -1447,23 +1485,29 @@ class CloudSyncManager private constructor(
         }
 
         val allTrashedMsgIds = trashedIdsByChat.values.flatten().toHashSet()
+        val existingSyncedKeys = runCatching {
+            syncedFileDao.getAll().mapTo(HashSet()) { it.localPath to it.size }
+        }.getOrDefault(emptySet())
+        val syncedToInsert = ArrayList<SyncedFileEntity>()
         merged.syncedFiles.forEach { sf ->
             if (sf.telegramMessageId in allTrashedMsgIds) return@forEach
-            val folderDbId = sf.channelId?.let { foldersByChannel[it]?.id }
-            runCatching {
-                val existing = syncedFileDao.findByPathAndSize(sf.localPath, sf.size)
-                if (existing == null) {
-                    syncedFileDao.upsert(
-                        SyncedFileEntity(
-                            localPath = sf.localPath,
-                            telegramMessageId = sf.telegramMessageId,
-                            sha256 = sf.sha256,
-                            size = sf.size,
-                            syncedAt = sf.syncedAt,
-                            folderId = folderDbId,
-                        ),
-                    )
-                }
+            if ((sf.localPath to sf.size) !in existingSyncedKeys) {
+                val folderDbId = sf.channelId?.let { foldersByChannel[it]?.id }
+                syncedToInsert.add(
+                    SyncedFileEntity(
+                        localPath = sf.localPath,
+                        telegramMessageId = sf.telegramMessageId,
+                        sha256 = sf.sha256,
+                        size = sf.size,
+                        syncedAt = sf.syncedAt,
+                        folderId = folderDbId,
+                    ),
+                )
+            }
+        }
+        if (syncedToInsert.isNotEmpty()) {
+            for (chunk in syncedToInsert.chunked(250)) {
+                runCatching { syncedFileDao.upsertAll(chunk) }
             }
         }
 
@@ -1615,6 +1659,7 @@ class CloudSyncManager private constructor(
                 localCustomVirtualFolders[cv.chatId to clean] = cv.copy(virtualPath = clean)
             }
         }
+        pruneLwwCaches()
         _cloudMetaVersion.value += 1
     }
 
@@ -1653,11 +1698,13 @@ class CloudSyncManager private constructor(
                 }
             }
         }
+        pruneLwwCaches()
     }
 
-    private suspend fun purgeExpiredTrashLocked() {
+    private suspend fun purgeExpiredTrashLocked(): Boolean {
         val cutoff = System.currentTimeMillis() - TRASH_RETENTION_MS
         val expired = runCatching { trashEntryDao.getOlderThan(cutoff) }.getOrDefault(emptyList())
+        var anyPurged = false
         for (item in expired) {
             var deletedRemotely = false
             try {
@@ -1677,11 +1724,13 @@ class CloudSyncManager private constructor(
                 }
             }
             if (deletedRemotely) {
+                anyPurged = true
                 runCatching { trashEntryDao.deleteById(item.chatId, item.messageId) }
                 localTrashTombstones[item.chatId to item.messageId] = System.currentTimeMillis()
                 runCatching { onFilesDeleted(item.chatId, listOf(item.messageId), permanent = true) }
             }
         }
+        return anyPurged
     }
 
     private suspend fun findSystemMessages(
@@ -1791,6 +1840,42 @@ class CloudSyncManager private constructor(
         }
         if (hashUpdates.isNotEmpty()) {
             runCatching { fileCacheDao.updateContentHashes(hashUpdates) }
+        }
+        pruneLwwCaches()
+    }
+
+    private fun pruneLwwCaches() {
+        listOf(
+            localStarTimestamps,
+            localRenameTimestamps,
+            localColorTimestamps,
+            localPinnedFolderTimestamps,
+            localLockedFolderTimestamps,
+            localCustomVirtualFolders,
+            localTrashTombstones,
+            localPlaybackTimestamps,
+            localVirtualPathTimestamps,
+            localLockTimestamps,
+            localNoteTimestamps,
+            localAlbumTimestamps,
+            localAlbumItemTimestamps,
+            localAiTimestamps,
+            localVaultAiTimestamps,
+            localEncryptedThumbTimestamps,
+            localContentHashTimestamps,
+            localVaultContentHashTimestamps,
+            localChunkManifests,
+        ).forEach { trimMapIfNeeded(it) }
+    }
+
+    private fun <K, V> trimMapIfNeeded(map: ConcurrentHashMap<K, V>, maxSize: Int = MAX_LWW_ENTRIES) {
+        val excess = map.size - maxSize
+        if (excess <= 0) return
+        val it = map.keys.iterator()
+        var removed = 0
+        while (removed < excess && it.hasNext()) {
+            map.remove(it.next())
+            removed++
         }
     }
 
@@ -1971,6 +2056,7 @@ class CloudSyncManager private constructor(
         private const val OUTBOX_KIND_SEARCH = "SEARCH"
         private const val OUTBOX_KIND_VAULT = "VAULT"
         private const val PUSH_DEBOUNCE_MS = 8_000L
+        private const val MAX_LWW_ENTRIES = 10_000
         const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
 
         internal fun isPrivateOrEncryptedForSync(file: FileCacheEntity): Boolean =

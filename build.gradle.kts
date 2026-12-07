@@ -24,6 +24,14 @@ subprojects {
             ignoreFailures.set(true)
         }
     }
+
+    pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+        configure<org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension> {
+            stabilityConfigurationFiles.add(
+                rootProject.layout.projectDirectory.file("compose_stability.conf"),
+            )
+        }
+    }
 }
 
 // Configure all test tasks to use JUnit5 Platform (Jupiter) instead of JUnit4

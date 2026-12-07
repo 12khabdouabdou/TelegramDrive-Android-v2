@@ -261,8 +261,28 @@ class PhotosTimelineViewModel @Inject constructor(
         val similarRunning: Boolean,
         val similarGroups: List<SimilarPhotoGroup>?,
         val snackbar: FolderSnackbarEvent?,
-        val albumSort: AlbumSortOrder,
         val backupProgress: BackupProgressSnapshot,
+    )
+
+    private data class HeavyMediaState(
+        val viewMode: PhotosViewMode,
+        val zoomLevel: TimelineZoomLevel,
+        val sections: List<MediaDateSection>,
+        val memories: List<MemoryHighlight>,
+        val albums: List<AlbumCollection>,
+        val customAlbums: List<AlbumCollection>,
+        val openedAlbumId: String?,
+        val peopleClusters: List<PeopleClusterUi>,
+        val openedClusterId: String?,
+        val places: List<PlaceCluster>,
+        val openedPlaceId: String?,
+        val geotaggedMedia: List<FileCacheEntity>,
+        val allMedia: List<FileCacheEntity>,
+        val localMedia: List<LocalDeviceMedia>,
+        val showLocalDeviceMedia: Boolean,
+        val filter: MediaFilter,
+        val columns: Int,
+        val albumSort: AlbumSortOrder,
     )
 
     private data class NextGenControls(
@@ -321,10 +341,9 @@ class PhotosTimelineViewModel @Inject constructor(
         _similarScanRunning,
         _similarGroups,
         _snackbarEvent,
-        _albumSort,
         backupProgressBridge.snapshot,
-    ) { running, groups, snackbar, albSort, backupSnap ->
-        OverlayControls(running, groups, snackbar, albSort, backupSnap)
+    ) { running, groups, snackbar, backupSnap ->
+        OverlayControls(running, groups, snackbar, backupSnap)
     }
 
     private val nextGenControlsFlow = combine(
@@ -348,13 +367,12 @@ class PhotosTimelineViewModel @Inject constructor(
         }
     }
 
-    val state: StateFlow<PhotosTimelineUiState> = combine(
+    private val heavyMediaFlow = combine(
         mediaAndAlbumsFlow,
         modeControlsFlow,
-        actionControlsFlow,
-        overlayControlsFlow,
         nextGenControlsFlow,
-    ) { (activeMedia, dbAlbums, dbAlbumItems), modeCtrl, actCtrl, ovCtrl, ngCtrl ->
+        _albumSort,
+    ) { (activeMedia, dbAlbums, dbAlbumItems), modeCtrl, ngCtrl, albumSort ->
         val itemsByKey = activeMedia.associateBy { it.chatId to it.messageId }
         latestItemsByKey = itemsByKey
         latestActiveMedia = activeMedia
@@ -443,7 +461,7 @@ class PhotosTimelineViewModel @Inject constructor(
         val customAlbums = dbAlbums.map { alb ->
             val rawMedia = itemsByAlbumId[alb.id].orEmpty()
                 .mapNotNull { itemsByKey[it.chatId to it.messageId] }
-            val albMedia = when (ovCtrl.albumSort) {
+            val albMedia = when (albumSort) {
                 AlbumSortOrder.NEWEST -> rawMedia.sortedByDescending { it.date }
                 AlbumSortOrder.OLDEST -> rawMedia.sortedBy { it.date }
                 AlbumSortOrder.NAME_ASC -> rawMedia.sortedBy { it.fileName.lowercase() }
@@ -465,7 +483,7 @@ class PhotosTimelineViewModel @Inject constructor(
         val places = buildPlaceClusters(activeMedia)
         val geotaggedMedia = activeMedia.filter { it.exifLat != null && it.exifLng != null }
 
-        PhotosTimelineUiState(
+        HeavyMediaState(
             viewMode = modeCtrl.viewMode,
             zoomLevel = ngCtrl.zoomLevel,
             sections = sections,
@@ -483,8 +501,35 @@ class PhotosTimelineViewModel @Inject constructor(
             showLocalDeviceMedia = ngCtrl.showLocalMedia,
             filter = modeCtrl.filter,
             columns = modeCtrl.columns,
+            albumSort = albumSort,
+        )
+    }.flowOn(dispatchers.default)
+
+    val state: StateFlow<PhotosTimelineUiState> = combine(
+        heavyMediaFlow,
+        actionControlsFlow,
+        overlayControlsFlow,
+    ) { heavy, actCtrl, ovCtrl ->
+        PhotosTimelineUiState(
+            viewMode = heavy.viewMode,
+            zoomLevel = heavy.zoomLevel,
+            sections = heavy.sections,
+            memories = heavy.memories,
+            albums = heavy.albums,
+            customAlbums = heavy.customAlbums,
+            openedAlbumId = heavy.openedAlbumId,
+            peopleClusters = heavy.peopleClusters,
+            openedClusterId = heavy.openedClusterId,
+            places = heavy.places,
+            openedPlaceId = heavy.openedPlaceId,
+            geotaggedMedia = heavy.geotaggedMedia,
+            allMedia = heavy.allMedia,
+            localMedia = heavy.localMedia,
+            showLocalDeviceMedia = heavy.showLocalDeviceMedia,
+            filter = heavy.filter,
+            columns = heavy.columns,
             selectedIds = actCtrl.selected,
-            totalCount = activeMedia.size,
+            totalCount = heavy.allMedia.size,
             cloudSyncing = actCtrl.syncing,
             isRefreshing = actCtrl.refreshing,
             scanningExif = actCtrl.scanningExif,
@@ -492,35 +537,47 @@ class PhotosTimelineViewModel @Inject constructor(
             similarScanRunning = ovCtrl.similarRunning,
             similarGroups = ovCtrl.similarGroups,
             snackbarEvent = ovCtrl.snackbar,
-            albumSort = ovCtrl.albumSort,
+            albumSort = heavy.albumSort,
             backupProgress = ovCtrl.backupProgress,
         )
-    }
-        .flowOn(dispatchers.default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhotosTimelineUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhotosTimelineUiState())
 
     private fun buildSmartCollections(allMedia: List<FileCacheEntity>): List<AlbumCollection> {
-        val screenshots = allMedia.filter {
-            val lower = it.fileName.lowercase()
-            lower.contains("screenshot") || lower.contains("screen_") || lower.startsWith("scr_")
+        val screenshots = ArrayList<FileCacheEntity>()
+        val gifs = ArrayList<FileCacheEntity>()
+        val largeVideos = ArrayList<FileCacheEntity>()
+        val withNotes = ArrayList<FileCacheEntity>()
+        val favorites = ArrayList<FileCacheEntity>()
+        val offline = ArrayList<FileCacheEntity>()
+        val geotagged = ArrayList<FileCacheEntity>()
+        for (item in allMedia) {
+            val lower = item.fileName.lowercase()
+            if (lower.contains("screenshot") || lower.contains("screen_") || lower.startsWith("scr_")) {
+                screenshots.add(item)
+            }
+            if (item.mimeType.equals("image/gif", ignoreCase = true) || lower.endsWith(".gif")) {
+                gifs.add(item)
+            }
+            if (classifyFile(item.mimeType, item.fileName) == FileBucket.VIDEOS &&
+                item.fileSize >= 50L * 1024L * 1024L
+            ) {
+                largeVideos.add(item)
+            }
+            if (!item.userNote.isNullOrBlank()) withNotes.add(item)
+            if (item.isStarred) favorites.add(item)
+            if (item.isPinnedOffline) offline.add(item)
+            if (item.exifLat != null && item.exifLng != null) geotagged.add(item)
         }
-        val gifs = allMedia.filter {
-            val lower = it.fileName.lowercase()
-            it.mimeType.equals("image/gif", ignoreCase = true) || lower.endsWith(".gif")
-        }
-        val largeVideos = allMedia.filter {
-            classifyFile(it.mimeType, it.fileName) == FileBucket.VIDEOS &&
-                it.fileSize >= 50L * 1024L * 1024L
-        }
-        val withNotes = allMedia.filter { !it.userNote.isNullOrBlank() }
-        val favorites = allMedia.filter { it.isStarred }
-        val offline = allMedia.filter { it.isPinnedOffline }
-        val geotagged = allMedia.filter { it.exifLat != null && it.exifLng != null }
 
         return listOf(
             AlbumCollection("smart_favorites", appContext.getString(R.string.photos_filter_favorites), false, favorites),
             AlbumCollection("smart_screenshots", appContext.getString(R.string.photos_album_screenshots), false, screenshots),
-            AlbumCollection("smart_large_videos", appContext.getString(R.string.photos_album_large_videos), false, largeVideos),
+            AlbumCollection(
+                "smart_large_videos",
+                appContext.getString(R.string.photos_album_large_videos),
+                false,
+                largeVideos,
+            ),
             AlbumCollection("smart_gifs", appContext.getString(R.string.photos_album_gifs), false, gifs),
             AlbumCollection("smart_notes", appContext.getString(R.string.photos_album_with_notes), false, withNotes),
             AlbumCollection("smart_offline", appContext.getString(R.string.photos_filter_offline), false, offline),

@@ -28,6 +28,8 @@ import androidx.room.PrimaryKey
         Index(value = ["local_path", "size"], unique = false),
         Index("sha256"),
         Index(value = ["local_path", "folder_id"], unique = true),
+        Index("telegram_message_id"),
+        Index("synced_at"),
     ]
 )
 data class SyncedFileEntity(

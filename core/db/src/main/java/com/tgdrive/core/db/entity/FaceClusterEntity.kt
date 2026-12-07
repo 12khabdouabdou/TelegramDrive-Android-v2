@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
     indices = [
         Index("cluster_id"),
         Index(value = ["chat_id", "message_id"]),
+        Index("created_at_ms"),
     ],
 )
 data class FaceClusterEntity(

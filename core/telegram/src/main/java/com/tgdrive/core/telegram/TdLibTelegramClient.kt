@@ -707,14 +707,14 @@ class TdLibTelegramClient(
                 !tdMsg.isThumbnailDownloaded()
             ) {
                 eagerDownloads++
-                try {
-                    registerPendingThumbnail(thumbFileId, msg.chatId, msg.id)
-                    client?.send(TdApi.DownloadFile(thumbFileId, 16, 0, 0, false)) { res ->
-                        if (res is TdApi.File) {
+                scope.launch(dispatchers.io) {
+                    backgroundThumbSemaphore.withPermit {
+                        runCatching {
+                            registerPendingThumbnail(thumbFileId, msg.chatId, msg.id)
+                            val res = send<TdApi.File>(TdApi.DownloadFile(thumbFileId, 16, 0, 0, true))
                             emitThumbnailCompleted(res)
                         }
                     }
-                } catch (_: Throwable) {
                 }
             }
             if (msg.thumbnailPath == null && msg.minithumbnailBytes != null && msg.minithumbnailBytes.isNotEmpty()) {

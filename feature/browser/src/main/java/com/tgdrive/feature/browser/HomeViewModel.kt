@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -251,7 +252,8 @@ class HomeViewModel
                     biometricAvailable = biometricHelper.availability() == BiometricHelper.Availability.AVAILABLE,
                     activeBulkDeletes = bulkDeletes,
                 )
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
+            }.flowOn(dispatchers.io)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
         init {
             refreshSavedMessagesId()

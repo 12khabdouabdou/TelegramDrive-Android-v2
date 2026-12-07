@@ -208,6 +208,7 @@ fun FolderScreen(
 
     val state by vm.state.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
+    val chatUploads by vm.chatUploads.collectAsStateWithLifecycle()
     val snackbarEvent by vm.snackbarEvent.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val isSavedMessages by vm.isSavedMessages.collectAsStateWithLifecycle()
@@ -754,9 +755,9 @@ fun FolderScreen(
                     )
                 }
             }
-            if (state.uploads.isNotEmpty()) {
+            if (chatUploads.isNotEmpty()) {
                 UploadsStrip(
-                    uploads = state.uploads,
+                    uploads = chatUploads,
                     onPause = vm::pauseUpload,
                     onResume = vm::resumeUpload,
                     onCancel = vm::cancelUpload,

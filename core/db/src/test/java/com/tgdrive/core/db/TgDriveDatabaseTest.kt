@@ -678,6 +678,25 @@ class TgDriveDatabaseTest {
 
             migrated.syncOutboxDao().upsert(SyncOutboxEntity(id = "op1", kind = "META", payloadJson = "{}"))
             assertThat(migrated.syncOutboxDao().getAll()).hasSize(1)
+
+            // Verify v13 indexes exist and redundant index_file_cache_is_locked was dropped
+            val idxNames = HashSet<String>()
+            migrated.openHelper.writableDatabase
+                .query("SELECT name FROM sqlite_master WHERE type = 'index'")
+                .use { cursor ->
+                    while (cursor.moveToNext()) {
+                        idxNames += cursor.getString(0)
+                    }
+                }
+            assertThat(idxNames).doesNotContain("index_file_cache_is_locked")
+            assertThat(idxNames).containsAtLeast(
+                "index_file_cache_content_sha256",
+                "index_file_cache_is_locked_date",
+                "index_synced_files_telegram_message_id",
+                "index_synced_files_synced_at",
+                "index_face_clusters_created_at_ms",
+                "index_zip_entries_zip_message_id",
+            )
         } finally {
             migrated.close()
             dbFile.delete()
@@ -713,5 +732,38 @@ class TgDriveDatabaseTest {
 
         db.pinnedSmartFolderDao().upsert(PinnedSmartFolderEntity(id = "p1", title = "Invoices", query = "type:pdf invoice"))
         assertThat(db.pinnedSmartFolderDao().getAll().single().title).isEqualTo("Invoices")
+    }
+
+    @Test
+    fun `SyncedFileDao upsertAll batches inserts and splits forFolder queries cleanly`() = runTest {
+        val folderId = db.folderDao().insert(FolderEntity(channelId = 909L, title = "Photos", createdAt = 1L))
+        db.syncedFileDao().upsertAll(
+            listOf(
+                SyncedFileEntity(
+                    localPath = "/dcim/saved.jpg",
+                    telegramMessageId = 10L,
+                    sha256 = "h1",
+                    size = 100L,
+                    syncedAt = 500L,
+                    folderId = null,
+                ),
+                SyncedFileEntity(
+                    localPath = "/dcim/folder.jpg",
+                    telegramMessageId = 20L,
+                    sha256 = "h2",
+                    size = 200L,
+                    syncedAt = 600L,
+                    folderId = folderId,
+                ),
+            ),
+        )
+
+        val savedRows = db.syncedFileDao().forFolder(-1L)
+        assertThat(savedRows).hasSize(1)
+        assertThat(savedRows.single().telegramMessageId).isEqualTo(10L)
+
+        val folderRows = db.syncedFileDao().forFolder(folderId)
+        assertThat(folderRows).hasSize(1)
+        assertThat(folderRows.single().telegramMessageId).isEqualTo(20L)
     }
 }

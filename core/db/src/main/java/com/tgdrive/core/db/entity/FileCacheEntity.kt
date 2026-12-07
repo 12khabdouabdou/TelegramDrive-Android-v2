@@ -14,11 +14,12 @@ import androidx.room.Index
         Index(value = ["file_name", "file_size"]),
         Index("last_accessed"),
         Index("is_pinned_offline"),
-        Index("is_locked"),
         Index(value = ["chat_id", "virtual_path"]),
         Index("bucket"),
         Index(value = ["is_locked", "is_encrypted_vault", "bucket", "date"]),
         Index(value = ["chat_id", "content_sha256"]),
+        Index("content_sha256"),
+        Index(value = ["is_locked", "date"]),
     ],
 )
 data class FileCacheEntity(

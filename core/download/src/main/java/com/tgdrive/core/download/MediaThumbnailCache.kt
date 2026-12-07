@@ -89,6 +89,7 @@ class MediaThumbnailCache @Inject constructor(
     private val decryptedThumbCache = object : LruCache<String, ByteArray>(DECRYPTED_MEM_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
     }
+    private val encryptedThumbPathCache = ConcurrentHashMap<Pair<Long, Long>, String>()
 
     private val pendingEncryptedThumbUploads = ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
     private val encryptedThumbUploadQueue = Channel<Pair<Long, Long>>(Channel.UNLIMITED)
@@ -213,11 +214,14 @@ class MediaThumbnailCache @Inject constructor(
         if ((count % EVICT_WRITE_STRIDE == 0 || now - prev >= EVICT_COOLDOWN_MS) &&
             lastEvictMs.compareAndSet(prev, now)
         ) {
-            runCatching {
+            val evicted = runCatching {
                 evictOldestFilesToCap(
                     dirs = listOf(thumbsDir, encryptedThumbsDir),
                     maxBytes = maxDiskBytes,
                 )
+            }.getOrDefault(0)
+            if (evicted > 0) {
+                encryptedThumbPathCache.clear()
             }
         }
     }
@@ -309,11 +313,19 @@ class MediaThumbnailCache @Inject constructor(
      * Returns an existing local `.tgethumb` path for `(chatId, messageId)` if already cached.
      */
     fun getEncryptedThumbnailPath(chatId: Long, messageId: Long): String? {
+        val key = chatId to messageId
+        encryptedThumbPathCache[key]?.let { cached ->
+            if (cached.isEmpty()) return null
+            return cached
+        }
         val f = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
-        return f.takeIf { it.isFile && it.length() > 0L }?.also(::touchIfStale)?.absolutePath
+        val resolved = f.takeIf { it.isFile && it.length() > 0L }?.also(::touchIfStale)?.absolutePath
+        encryptedThumbPathCache[key] = resolved ?: ""
+        return resolved
     }
 
     fun deleteThumbnail(chatId: Long, messageId: Long) {
+        encryptedThumbPathCache[chatId to messageId] = ""
         val encFile = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
         runCatching { decryptedThumbCache.remove(encFile.absolutePath) }
         if (encFile.exists()) {
@@ -665,6 +677,7 @@ class MediaThumbnailCache @Inject constructor(
         return runCatching {
             val out = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
             out.writeBytes(encryptedBytes)
+            encryptedThumbPathCache[chatId to messageId] = out.absolutePath
             maybeEvictDiskCache()
             out.absolutePath
         }.getOrNull()

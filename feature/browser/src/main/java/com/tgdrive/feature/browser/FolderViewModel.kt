@@ -833,13 +833,20 @@ class FolderViewModel
                 FolderOverlayState(review, zipFolder, summary, summaryLoading, decrypt)
             }
 
+        val chatUploads: StateFlow<List<UploadItem>> = combine(
+            uploadManager.uploads,
+            _boundChatId,
+        ) { uploadQueue, boundId ->
+            uploadQueue.items.filter { boundId == null || it.chatId == boundId || it.chatId == 0L }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
         val state: StateFlow<FolderUiState> =
             combine(
                 derivedFolderFlow,
                 statusChromeFlow,
                 overlayFlow,
                 combine(
-                    uploadManager.uploads,
                     _batchDecryptProgress,
                     _thumbRefreshNonce,
                     _thumbReadyVersions,
@@ -850,21 +857,17 @@ class FolderViewModel
                     array
                 },
             ) { derived, chrome, overlays, fastTail ->
-                val uploadQueue = fastTail[0] as com.tgdrive.core.download.UploadQueueState
                 @Suppress("UNCHECKED_CAST")
-                val batchProgress = fastTail[1] as Pair<Int, Int>?
-                val thumbRefreshNonce = fastTail[2] as Int
+                val batchProgress = fastTail[0] as Pair<Int, Int>?
+                val thumbRefreshNonce = fastTail[1] as Int
                 @Suppress("UNCHECKED_CAST")
-                val thumbReadyVersions = fastTail[3] as Map<Long, Int>
+                val thumbReadyVersions = fastTail[2] as Map<Long, Int>
                 @Suppress("UNCHECKED_CAST")
-                val allBulkDeletes = fastTail[4] as List<BulkDeleteProgress>
-                val folderPinnedOffline = fastTail[5] as Boolean
-                val folderMeta = fastTail[6] as FolderEntity?
+                val allBulkDeletes = fastTail[3] as List<BulkDeleteProgress>
+                val folderPinnedOffline = fastTail[4] as Boolean
+                val folderMeta = fastTail[5] as FolderEntity?
                 val role = FolderAccessRole.fromRaw(folderMeta?.accessRole).name
                 val boundId = derived.boundId
-                val chatUploads = uploadQueue.items.filter {
-                    boundId == null || it.chatId == boundId || it.chatId == 0L
-                }
                 val chatBulkDeletes = allBulkDeletes.filter {
                     boundId == null || it.chatId == boundId
                 }
@@ -880,7 +883,7 @@ class FolderViewModel
                     viewMode = derived.viewMode,
                     fileFilter = derived.fileFilter,
                     fileSort = derived.fileSort,
-                    uploads = chatUploads,
+                    uploads = emptyList(),
                     pendingReviewFiles = overlays.reviewFiles,
                     pendingZipTreeUri = overlays.zipFolder.first,
                     pendingZipFolderName = overlays.zipFolder.second,

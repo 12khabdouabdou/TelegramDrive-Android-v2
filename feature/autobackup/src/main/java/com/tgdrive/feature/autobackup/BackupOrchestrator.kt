@@ -1596,20 +1596,19 @@ class BackupOrchestrator @Inject constructor(
                 val syncedMsgId = uploadedParts.last().messageId
                 val nowMs = System.currentTimeMillis()
                 val folderDbId = folderPrefTarget.takeIf { it > 0 }
-                for (localFile in filesToRecordForFolder) {
-                    runCatching {
-                        syncedFileDao.upsert(
-                            SyncedFileEntity(
-                                localPath = localFile.absolutePath,
-                                telegramMessageId = syncedMsgId,
-                                sha256 = localFile.sha256,
-                                size = localFile.size,
-                                syncedAt = nowMs,
-                                folderId = folderDbId,
-                                lastModified = localFile.lastModified,
-                            ),
-                        )
-                    }
+                val syncedBatch = filesToRecordForFolder.map { localFile ->
+                    SyncedFileEntity(
+                        localPath = localFile.absolutePath,
+                        telegramMessageId = syncedMsgId,
+                        sha256 = localFile.sha256,
+                        size = localFile.size,
+                        syncedAt = nowMs,
+                        folderId = folderDbId,
+                        lastModified = localFile.lastModified,
+                    )
+                }
+                for (chunk in syncedBatch.chunked(250)) {
+                    runCatching { syncedFileDao.upsertAll(chunk) }
                 }
 
                 filesPackedAndUploaded += summary.totalFilesProcessed
