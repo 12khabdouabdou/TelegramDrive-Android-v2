@@ -8,10 +8,13 @@ import java.util.concurrent.ConcurrentHashMap
  * so re-organizes survive process restart even before cloud snapshot push finishes.
  */
 internal class VirtualPathOverlayStore(
-    private val file: File,
+    private val fileProvider: () -> File,
 ) {
+    constructor(file: File) : this({ file })
+
     fun loadInto(target: ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudVirtualPathRecord>) {
         runCatching {
+            val file = fileProvider()
             if (!file.isFile || file.length() <= 0L) return
             file.forEachLine { line ->
                 if (line.isBlank()) return@forEachLine
@@ -33,6 +36,7 @@ internal class VirtualPathOverlayStore(
 
     fun persist(records: Collection<CloudSyncCodec.CloudVirtualPathRecord>) {
         runCatching {
+            val file = fileProvider()
             file.parentFile?.mkdirs()
             val snapshot = records.toList()
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -57,7 +61,7 @@ internal class VirtualPathOverlayStore(
     }
 
     fun clear() {
-        runCatching { file.delete() }
+        runCatching { fileProvider().delete() }
     }
 
     companion object {

@@ -176,8 +176,8 @@ class CloudSyncManager private constructor(
     private val syncDir: File
         get() = File(ctx.cacheDir, "cloud_sync").apply { mkdirs() }
 
-    private val virtualPathOverlayStore: VirtualPathOverlayStore by lazy {
-        VirtualPathOverlayStore(File(ctx.filesDir, VIRTUAL_PATH_OVERLAY_FILE))
+    private val virtualPathOverlayStore = VirtualPathOverlayStore {
+        File(ctx.filesDir, VIRTUAL_PATH_OVERLAY_FILE)
     }
 
     init {
