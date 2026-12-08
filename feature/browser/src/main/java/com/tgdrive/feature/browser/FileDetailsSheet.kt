@@ -59,14 +59,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import java.io.File
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
@@ -100,9 +97,9 @@ fun FileDetailsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val (headerIcon, headerTint) = when (classifyFile(item.mimeType, item.fileName)) {
+        val (headerIcon, headerTint) = when (classifyFile(item.mimeType, item.fileName)) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
         FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.tertiary
         FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
         FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
@@ -126,12 +123,6 @@ fun FileDetailsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val thumbFile = remember(item.thumbnailPath) {
-                    item.thumbnailPath
-                        ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-                        ?.let(::File)
-                        ?.takeIf { it.isFile && it.length() > 0L }
-                }
                 Box(
                     modifier = Modifier
                         .size(56.dp)
@@ -139,21 +130,14 @@ fun FileDetailsSheet(
                         .background(headerTint.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (thumbFile != null) {
-                        AsyncImage(
-                            model = thumbFile,
-                            contentDescription = item.fileName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    } else {
-                        Icon(
-                            headerIcon,
-                            contentDescription = null,
-                            tint = headerTint,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
+                    FileThumbnail(
+                        item = item,
+                        fallbackIcon = headerIcon,
+                        fallbackTint = headerTint,
+                        sizePx = 160,
+                        encryptedPreviewFingerprint = null,
+                        fallbackIconSize = 28.dp,
+                    )
                 }
                 Spacer(Modifier.size(14.dp))
                 Column(modifier = Modifier.weight(1f)) {

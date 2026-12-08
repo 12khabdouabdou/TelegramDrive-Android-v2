@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +81,7 @@ import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.TrashEntryEntity
+import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
@@ -287,38 +287,12 @@ fun TrashScreen(
             }
 
             state.error?.let { err ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = err,
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                    )
-                    IconButton(onClick = vm::clearError) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.browser_dismiss),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+                ErrorBanner(
+                    error = err,
+                    onDismiss = vm::clearError,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    dismissContentDescription = stringResource(R.string.browser_dismiss),
+                )
             }
 
             Row(

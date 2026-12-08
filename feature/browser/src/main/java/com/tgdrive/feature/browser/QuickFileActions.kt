@@ -19,6 +19,7 @@ import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.telegram.TelegramFolder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -214,6 +215,18 @@ class QuickFileActions @Inject constructor(
         is FileTransferOps.TransferResult.Success -> "Copied 1 item"
         is FileTransferOps.TransferResult.Rejected -> res.reason
         is FileTransferOps.TransferResult.Failed -> "Copy failed: ${res.message}"
+    }
+
+    suspend fun loadSubfoldersForChat(chatId: Long): List<String> = withContext(dispatchers.io) {
+        runCatching { cloudSyncManager.getVirtualPathsInChat(chatId) }.getOrDefault(emptyList())
+    }
+
+    fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
+        cloudSyncManager.noteCustomVirtualFolderChanged(chatId, fullVirtualPath, deleted = false)
+    }
+
+    suspend fun listFoldersForMove(): List<TelegramFolder> = withContext(dispatchers.io) {
+        runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
     }
 
     suspend fun shareLink(item: FileCacheEntity): String = withContext(dispatchers.io) {

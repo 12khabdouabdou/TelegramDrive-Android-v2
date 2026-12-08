@@ -22,25 +22,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -52,6 +59,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,7 +88,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -96,24 +104,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
+import com.tgdrive.core.common.toLocalShort
+import com.tgdrive.core.datastore.FileSort
+import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
-import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -147,6 +153,8 @@ fun VaultScreen(
     var showVaultLockDialog by remember { mutableStateOf(false) }
     var showRamGallery by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var promptFired by remember { mutableStateOf(false) }
 
     val bioTitle = stringResource(R.string.vault_biometric_title)
@@ -325,6 +333,58 @@ fun VaultScreen(
                                     )
                                 }
                             }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.Sort,
+                                        contentDescription = stringResource(R.string.browser_action_sort),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false },
+                                ) {
+                                    listOf(
+                                        FileSort.DATE_DESC to R.string.browser_sort_date_desc,
+                                        FileSort.DATE_ASC to R.string.browser_sort_date_asc,
+                                        FileSort.NAME_ASC to R.string.browser_sort_name_asc,
+                                        FileSort.NAME_DESC to R.string.browser_sort_name_desc,
+                                        FileSort.SIZE_DESC to R.string.browser_sort_size_desc,
+                                        FileSort.SIZE_ASC to R.string.browser_sort_size_asc,
+                                    ).forEach { (sortOpt, labelId) ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(labelId)) },
+                                            trailingIcon = if (state.fileSort == sortOpt) {
+                                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                                            } else {
+                                                null
+                                            },
+                                            onClick = {
+                                                vm.setSort(sortOpt)
+                                                showSortMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = vm::toggleViewMode) {
+                                Icon(
+                                    imageVector = if (state.viewMode == FileViewMode.GRID) {
+                                        Icons.AutoMirrored.Filled.ViewList
+                                    } else {
+                                        Icons.Filled.GridView
+                                    },
+                                    contentDescription = stringResource(
+                                        if (state.viewMode == FileViewMode.GRID) {
+                                            R.string.browser_view_list
+                                        } else {
+                                            R.string.browser_view_grid
+                                        },
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             IconButton(onClick = { showVaultLockDialog = true }) {
                                 Icon(
                                     Icons.Filled.Security,
@@ -493,6 +553,48 @@ fun VaultScreen(
                                 description = stringResource(R.string.browser_search_empty, searchQuery),
                             )
                         }
+                    } else if (state.viewMode == FileViewMode.LIST) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            lazyListItems(
+                                items = state.filteredItems,
+                                key = { "${it.chatId}_${it.messageId}" },
+                                contentType = { "vault_list_row" },
+                            ) { item ->
+                                val matchHint = state.matchHints[item.chatId to item.messageId]
+                                VaultListRow(
+                                    item = item,
+                                    passphraseFingerprint = state.passphraseFingerprint,
+                                    thumbRefreshNonce = state.thumbRefreshNonce,
+                                    thumbVersion = state.thumbReadyVersions[item.chatId to item.messageId] ?: 0,
+                                    matchHint = matchHint,
+                                    isSelected = (item.chatId to item.messageId) in state.selectedIds,
+                                    onRequestThumbnail = { force -> vm.requestThumbnail(item, force) },
+                                    onClick = {
+                                        if (selectionMode) {
+                                            vm.toggleSelection(item.chatId, item.messageId)
+                                        } else {
+                                            vm.openUnlockedVaultItem(
+                                                item = item,
+                                                onOpenZip = onOpenZip,
+                                                onOpenVideo = onOpenVideo,
+                                                onOpenImage = onOpenImage,
+                                                onOpenPdf = onOpenPdf,
+                                                onOpenText = onOpenText,
+                                            )
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        vm.toggleSelection(item.chatId, item.messageId)
+                                    },
+                                    onMore = { detailsItem = item },
+                                )
+                            }
+                        }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 156.dp),
@@ -533,6 +635,7 @@ fun VaultScreen(
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         vm.toggleSelection(item.chatId, item.messageId)
                                     },
+                                    onMore = { detailsItem = item },
                                 )
                             }
                         }
@@ -861,6 +964,28 @@ fun VaultScreen(
         )
     }
 
+    FileActionHost(
+        detailsItem = detailsItem,
+        onDismissDetails = { detailsItem = null },
+        isDownloaded = vm::isDownloaded,
+        onDownload = vm::downloadFile,
+        onCopyToDownloads = vm::copyToDownloads,
+        onDelete = vm::deleteItem,
+        onToggleStar = vm::toggleStar,
+        onTogglePinOffline = vm::togglePinOffline,
+        onShareLink = vm::shareLink,
+        onDecrypt = vm::startDecryptFlow,
+        onSaveNote = vm::saveNote,
+        onToggleLock = { item -> vm.setLocked(item, !item.isLocked) },
+        onRename = vm::renameFile,
+        onMoveToFolder = vm::moveFileToFolder,
+        onCopyToFolder = vm::copyFileToFolder,
+        loadFolders = vm::listFoldersForMove,
+        loadSubfolders = vm::loadSubfoldersForChat,
+        onCreateSubfolder = vm::createSubfolderInChat,
+        onSendCopy = { item -> vm.sendCopy(item, context) },
+    )
+
     if (showRamGallery) {
         val galleryImages = remember(state.filteredItems) {
             state.filteredItems.filter {
@@ -892,12 +1017,13 @@ private fun VaultGridCard(
     onRequestThumbnail: (Boolean) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onMore: (() -> Unit)? = null,
 ) {
     val innerName = remember(item.fileName) { BackupCrypto.stripEncryptedExtension(item.fileName) }
     val bucket = remember(innerName) { classifyFile(null, innerName) }
     val (icon, tint) = when (bucket) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
         FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.tertiary
         FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
         FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
@@ -930,110 +1056,18 @@ private fun VaultGridCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center,
             ) {
-                val context = LocalContext.current
-                val isEncryptedItem = remember(item) {
-                    item.isEncryptedVault ||
-                        BackupCrypto.isEncryptedFileName(item.fileName) ||
-                        item.thumbnailPath?.endsWith(".tgethumb", ignoreCase = true) == true
-                }
-                val needsInitialThumb = remember(item.thumbnailPath, isEncryptedItem, passphraseFingerprint) {
-                    val p = item.thumbnailPath
-                    isEncryptedItem &&
-                        passphraseFingerprint != null &&
-                        (p.isNullOrBlank() || !p.endsWith(".tgethumb", ignoreCase = true))
-                }
-                LaunchedEffect(
-                    item.chatId,
-                    item.messageId,
-                    item.thumbnailPath,
-                    passphraseFingerprint,
-                    thumbRefreshNonce,
-                    needsInitialThumb,
-                ) {
-                    if (needsInitialThumb) {
-                        onRequestThumbnail(thumbRefreshNonce > 0)
-                    }
-                }
-                var loadFailed by remember(
-                    item.chatId,
-                    item.messageId,
-                    item.thumbnailPath,
-                    passphraseFingerprint,
-                    thumbRefreshNonce,
-                    thumbVersion,
-                ) { mutableStateOf(false) }
-                val encThumbRequest = remember(
-                    item.chatId,
-                    item.messageId,
-                    item.thumbnailPath,
-                    isEncryptedItem,
-                    passphraseFingerprint,
-                    thumbRefreshNonce,
-                    thumbVersion,
-                    context,
-                ) {
-                    if (isEncryptedItem && passphraseFingerprint != null) {
-                        val req = EncryptedThumbRequest(
-                            chatId = item.chatId,
-                            messageId = item.messageId,
-                            localPath = item.thumbnailPath,
-                            passphraseFingerprint = passphraseFingerprint,
-                            retryVersion = thumbRefreshNonce + thumbVersion,
-                            remoteId = item.remoteId,
-                            fileName = item.fileName,
-                            fileSize = item.fileSize,
-                        )
-                        ImageRequest.Builder(context)
-                            .data(req)
-                            .size(Size(360, 360))
-                            .diskCachePolicy(CachePolicy.DISABLED)
-                            .crossfade(false)
-                            .build()
-                    } else {
-                        null
-                    }
-                }
-                val plainThumbRequest = remember(item.thumbnailPath, isEncryptedItem, thumbVersion, context) {
-                    if (isEncryptedItem) {
-                        null
-                    } else {
-                        item.thumbnailPath
-                            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-                            ?.let { path ->
-                                ImageRequest.Builder(context)
-                                    .data(File(path))
-                                    .size(Size(360, 360))
-                                    .diskCachePolicy(CachePolicy.DISABLED)
-                                    .crossfade(false)
-                                    .build()
-                            }
-                    }
-                }
-                val thumbModel: Any? = if (loadFailed) null else (encThumbRequest ?: plainThumbRequest)
-                if (thumbModel != null) {
-                    AsyncImage(
-                        model = thumbModel,
-                        contentDescription = innerName,
-                        contentScale = ContentScale.Crop,
-                        onError = {
-                            loadFailed = true
-                            if (isEncryptedItem && passphraseFingerprint != null) {
-                                onRequestThumbnail(true)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tint.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
-                    }
-                }
+                FileThumbnail(
+                    item = item,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 360,
+                    encryptedPreviewFingerprint = passphraseFingerprint,
+                    thumbRefreshNonce = thumbRefreshNonce,
+                    thumbVersion = thumbVersion,
+                    fallbackIconSize = 26.dp,
+                    contentDescription = innerName,
+                    onRequestThumbnail = onRequestThumbnail,
+                )
                 if (item.isLocked && !item.isEncryptedVault && !BackupCrypto.isEncryptedFileName(item.fileName)) {
                     Icon(
                         Icons.Filled.VisibilityOff,
@@ -1045,20 +1079,53 @@ private fun VaultGridCard(
                             .size(16.dp),
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-                        .padding(4.dp),
-                ) {
-                    Icon(
-                        if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(14.dp),
-                    )
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+                            .padding(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+                            .padding(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (onMore != null) {
+                        IconButton(
+                            onClick = onMore,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(38.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.browser_action_more),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1092,6 +1159,114 @@ private fun VaultGridCard(
                 style = TgTypography.Mono,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VaultListRow(
+    item: FileCacheEntity,
+    passphraseFingerprint: String?,
+    thumbRefreshNonce: Int,
+    thumbVersion: Int,
+    matchHint: String?,
+    isSelected: Boolean,
+    onRequestThumbnail: (Boolean) -> Unit = {},
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val innerName = remember(item.fileName) { BackupCrypto.stripEncryptedExtension(item.fileName) }
+    val bucket = remember(innerName) { classifyFile(null, innerName) }
+    val (icon, tint) = when (bucket) {
+        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
+        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.tertiary
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
+        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(TgShapes.Large)
+                .background(tint.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isSelected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            } else {
+                FileThumbnail(
+                    item = item,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 160,
+                    encryptedPreviewFingerprint = passphraseFingerprint,
+                    thumbRefreshNonce = thumbRefreshNonce,
+                    thumbVersion = thumbVersion,
+                    fallbackIconSize = 20.dp,
+                    contentDescription = innerName,
+                    onRequestThumbnail = onRequestThumbnail,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+        ) {
+            Text(
+                text = innerName,
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()}"
+            Text(
+                text = if (!matchHint.isNullOrBlank()) "$meta · $matchHint" else meta,
+                style = TgTypography.Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onMore) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.browser_action_more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

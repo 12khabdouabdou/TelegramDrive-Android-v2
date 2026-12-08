@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
@@ -64,20 +67,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
-import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import java.io.File
 
 internal val PART_ZIP_REGEX = Regex("_part(\\d+)\\.zip$", RegexOption.IGNORE_CASE)
 
@@ -87,6 +85,7 @@ internal fun FileGrid(
     encryptedPreviewFingerprint: String? = null,
     thumbRefreshNonce: Int = 0,
     thumbReadyVersions: Map<Long, Int> = emptyMap(),
+    cachedMessageIds: Set<Long> = emptySet(),
     selectedIds: Set<Long>,
     onRequestThumbnail: (FileCacheEntity, Boolean) -> Unit = { _, _ -> },
     onClick: (Long) -> Unit,
@@ -94,8 +93,8 @@ internal fun FileGrid(
     onMoreClick: ((Long) -> Unit)? = null,
     onLoadMore: () -> Unit = {},
     isLoadingMore: Boolean = false,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
-    val gridState = rememberLazyGridState()
 
     LaunchedEffect(gridState, items.size, isLoadingMore) {
         snapshotFlow {
@@ -124,6 +123,7 @@ internal fun FileGrid(
                 encryptedPreviewFingerprint = encryptedPreviewFingerprint,
                 thumbRefreshNonce = thumbRefreshNonce,
                 thumbVersion = thumbReadyVersions[item.messageId] ?: 0,
+                isCached = item.messageId in cachedMessageIds,
                 isSelected = item.messageId in selectedIds,
                 onRequestThumbnail = { force -> onRequestThumbnail(item, force) },
                 onClick = { onClick(item.messageId) },
@@ -157,6 +157,7 @@ internal fun FileGridCell(
     encryptedPreviewFingerprint: String? = null,
     thumbRefreshNonce: Int = 0,
     thumbVersion: Int = 0,
+    isCached: Boolean = false,
     isSelected: Boolean,
     onRequestThumbnail: (Boolean) -> Unit = {},
     onClick: () -> Unit,
@@ -165,11 +166,7 @@ internal fun FileGridCell(
 ) {
     val context = LocalContext.current
     val tint = tintFor(item.mimeType, item.fileName)
-    val isEnc = remember(item) {
-        item.isEncryptedVault ||
-            BackupCrypto.isEncryptedFileName(item.fileName) ||
-            item.thumbnailPath?.endsWith(".tgethumb", ignoreCase = true) == true
-    }
+    val isEnc = remember(item) { isEncryptedThumbnailCandidate(item) }
     val needsInitialThumb = remember(item.thumbnailPath, isEnc, encryptedPreviewFingerprint) {
         val p = item.thumbnailPath
         if (isEnc) {
@@ -202,61 +199,28 @@ internal fun FileGridCell(
     var lastGoodMemoryKey by remember(item.chatId, item.messageId) {
         mutableStateOf<MemoryCache.Key?>(null)
     }
-    val encThumbRequest =
-        remember(
-            item.chatId,
-            item.messageId,
-            item.thumbnailPath,
-            isEnc,
-            encryptedPreviewFingerprint,
-            thumbRefreshNonce,
-            thumbVersion,
-            context,
-        ) {
-            if (isEnc && encryptedPreviewFingerprint != null) {
-                val data = EncryptedThumbRequest(
-                    chatId = item.chatId,
-                    messageId = item.messageId,
-                    localPath = item.thumbnailPath,
-                    passphraseFingerprint = encryptedPreviewFingerprint,
-                    retryVersion = thumbRefreshNonce + thumbVersion,
-                    remoteId = item.remoteId,
-                    fileName = item.fileName,
-                    fileSize = item.fileSize,
-                )
-                ImageRequest.Builder(context)
-                    .data(data)
-                    .size(Size(360, 360))
-                    .diskCachePolicy(CachePolicy.DISABLED)
-                    .crossfade(false)
-                    .build()
-            } else {
-                null
-            }
-        }
-    val thumbRequest = remember(item.thumbnailPath, isEnc, thumbVersion, lastGoodMemoryKey, context) {
-        if (isEnc) {
-            null
-        } else {
-            item.thumbnailPath
-                ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-                ?.let { path ->
-                    ImageRequest.Builder(context)
-                        .data(File(path))
-                        .size(Size(360, 360))
-                        .diskCachePolicy(CachePolicy.DISABLED)
-                        .apply {
-                            if (thumbVersion > 0) {
-                                memoryCacheKey("$path#v$thumbVersion")
-                            }
-                            lastGoodMemoryKey?.let { placeholderMemoryCacheKey(it) }
-                        }
-                        .crossfade(false)
-                        .build()
-                }
-        }
+    val thumbRequest = remember(
+        item.chatId,
+        item.messageId,
+        item.thumbnailPath,
+        isEnc,
+        encryptedPreviewFingerprint,
+        thumbRefreshNonce,
+        thumbVersion,
+        lastGoodMemoryKey,
+        context,
+    ) {
+        buildFileThumbnailRequest(
+            context = context,
+            item = item,
+            sizePx = 360,
+            encryptedPreviewFingerprint = encryptedPreviewFingerprint,
+            thumbRefreshNonce = thumbRefreshNonce,
+            thumbVersion = thumbVersion,
+            lastGoodMemoryKey = lastGoodMemoryKey,
+        )
     }
-    val hasImage = !loadFailed && (encThumbRequest != null || thumbRequest != null)
+    val hasImage = !loadFailed && thumbRequest != null
     val partBadge = remember(item.fileName) {
         PART_ZIP_REGEX.find(item.fileName)?.groupValues?.getOrNull(1)?.let { "P$it" }
     }
@@ -291,7 +255,7 @@ internal fun FileGridCell(
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center,
             ) {
-                val model: Any? = if (loadFailed) null else (encThumbRequest ?: thumbRequest)
+                val model: Any? = if (loadFailed) null else thumbRequest
                 if (model != null) {
                     AsyncImage(
                         model = model,
@@ -338,39 +302,63 @@ internal fun FileGridCell(
                         )
                     }
                 }
-                if (item.isPinnedOffline) {
-                    Box(
+                val showEncBadge = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
+                val showCachedBadge = isCached && !item.isPinnedOffline
+                if (item.isPinnedOffline || showEncBadge || showCachedBadge) {
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center,
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.OfflinePin,
-                            contentDescription = stringResource(R.string.details_pin_offline),
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                } else if (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Lock,
-                            contentDescription = stringResource(R.string.browser_encrypted_badge),
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(13.dp),
-                        )
+                        if (item.isPinnedOffline) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.OfflinePin,
+                                    contentDescription = stringResource(R.string.details_pin_offline),
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        if (showEncBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Lock,
+                                    contentDescription = stringResource(R.string.browser_encrypted_badge),
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                        if (showCachedBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.DownloadDone,
+                                    contentDescription = stringResource(R.string.browser_cached_badge),
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 if (partBadge != null) {
@@ -449,6 +437,7 @@ internal fun FileList(
     encryptedPreviewFingerprint: String? = null,
     thumbRefreshNonce: Int = 0,
     thumbReadyVersions: Map<Long, Int> = emptyMap(),
+    cachedMessageIds: Set<Long> = emptySet(),
     selectedIds: Set<Long>,
     onRequestThumbnail: (FileCacheEntity, Boolean) -> Unit = { _, _ -> },
     onClick: (Long) -> Unit,
@@ -456,8 +445,8 @@ internal fun FileList(
     onMoreClick: ((Long) -> Unit)? = null,
     onLoadMore: () -> Unit = {},
     isLoadingMore: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    val listState = rememberLazyListState()
 
     LaunchedEffect(listState, items.size, isLoadingMore) {
         snapshotFlow {
@@ -484,6 +473,7 @@ internal fun FileList(
                 encryptedPreviewFingerprint = encryptedPreviewFingerprint,
                 thumbRefreshNonce = thumbRefreshNonce,
                 thumbVersion = thumbReadyVersions[item.messageId] ?: 0,
+                isCached = item.messageId in cachedMessageIds,
                 isSelected = item.messageId in selectedIds,
                 onRequestThumbnail = { force -> onRequestThumbnail(item, force) },
                 onClick = { onClick(item.messageId) },
@@ -517,6 +507,7 @@ internal fun FileListRow(
     encryptedPreviewFingerprint: String? = null,
     thumbRefreshNonce: Int = 0,
     thumbVersion: Int = 0,
+    isCached: Boolean = false,
     isSelected: Boolean,
     onRequestThumbnail: (Boolean) -> Unit = {},
     onClick: () -> Unit,
@@ -525,11 +516,7 @@ internal fun FileListRow(
 ) {
     val context = LocalContext.current
     val tint = tintFor(item.mimeType, item.fileName)
-    val isEnc = remember(item) {
-        item.isEncryptedVault ||
-            BackupCrypto.isEncryptedFileName(item.fileName) ||
-            item.thumbnailPath?.endsWith(".tgethumb", ignoreCase = true) == true
-    }
+    val isEnc = remember(item) { isEncryptedThumbnailCandidate(item) }
     val needsInitialThumb = remember(item.thumbnailPath, isEnc, encryptedPreviewFingerprint) {
         val p = item.thumbnailPath
         if (isEnc) {
@@ -559,58 +546,24 @@ internal fun FileListRow(
         thumbRefreshNonce,
         thumbVersion,
     ) { mutableStateOf(false) }
-    val encThumbRequest =
-        remember(
-            item.chatId,
-            item.messageId,
-            item.thumbnailPath,
-            isEnc,
-            encryptedPreviewFingerprint,
-            thumbRefreshNonce,
-            thumbVersion,
-            context,
-        ) {
-            if (isEnc && encryptedPreviewFingerprint != null) {
-                val data = EncryptedThumbRequest(
-                    chatId = item.chatId,
-                    messageId = item.messageId,
-                    localPath = item.thumbnailPath,
-                    passphraseFingerprint = encryptedPreviewFingerprint,
-                    retryVersion = thumbRefreshNonce + thumbVersion,
-                    remoteId = item.remoteId,
-                    fileName = item.fileName,
-                    fileSize = item.fileSize,
-                )
-                ImageRequest.Builder(context)
-                    .data(data)
-                    .size(Size(160, 160))
-                    .diskCachePolicy(CachePolicy.DISABLED)
-                    .crossfade(false)
-                    .build()
-            } else {
-                null
-            }
-        }
-    val thumbRequest = remember(item.thumbnailPath, isEnc, thumbVersion, context) {
-        if (isEnc) {
-            null
-        } else {
-            item.thumbnailPath
-                ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-                ?.let { path ->
-                    ImageRequest.Builder(context)
-                        .data(File(path))
-                        .size(Size(160, 160))
-                        .diskCachePolicy(CachePolicy.DISABLED)
-                        .apply {
-                            if (thumbVersion > 0) {
-                                memoryCacheKey("$path#v$thumbVersion")
-                            }
-                        }
-                        .crossfade(false)
-                        .build()
-                }
-        }
+    val rowThumbRequest = remember(
+        item.chatId,
+        item.messageId,
+        item.thumbnailPath,
+        isEnc,
+        encryptedPreviewFingerprint,
+        thumbRefreshNonce,
+        thumbVersion,
+        context,
+    ) {
+        buildFileThumbnailRequest(
+            context = context,
+            item = item,
+            sizePx = 160,
+            encryptedPreviewFingerprint = encryptedPreviewFingerprint,
+            thumbRefreshNonce = thumbRefreshNonce,
+            thumbVersion = thumbVersion,
+        )
     }
     val partBadge = remember(item.fileName) {
         PART_ZIP_REGEX.find(item.fileName)?.groupValues?.getOrNull(1)?.let { "P$it" }
@@ -645,7 +598,7 @@ internal fun FileListRow(
                 .background(tint.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
-            val rowThumbModel: Any? = if (loadFailed) null else (encThumbRequest ?: thumbRequest)
+            val rowThumbModel: Any? = if (loadFailed) null else rowThumbRequest
             if (isSelected) {
                 Icon(
                     Icons.Filled.CheckCircle,
@@ -728,6 +681,15 @@ internal fun FileListRow(
                     .padding(end = 4.dp)
                     .size(16.dp),
             )
+        } else if (isCached) {
+            Icon(
+                Icons.Filled.DownloadDone,
+                contentDescription = stringResource(R.string.browser_cached_badge),
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .size(16.dp),
+            )
         }
         if (item.isStarred) {
             Icon(
@@ -764,7 +726,7 @@ internal fun iconFor(mime: String?, fileName: String): ImageVector =
 internal fun tintFor(mime: String?, fileName: String): Color =
     when (classifyFile(mime, fileName)) {
         FileBucket.IMAGES -> MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> MaterialTheme.colorScheme.tertiary
         FileBucket.AUDIO -> MaterialTheme.colorScheme.tertiary
         FileBucket.PDF -> MaterialTheme.colorScheme.error
         FileBucket.ARCHIVES -> MaterialTheme.colorScheme.tertiary

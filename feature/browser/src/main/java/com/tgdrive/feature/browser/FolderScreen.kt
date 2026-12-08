@@ -81,7 +81,6 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -170,6 +169,7 @@ import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
+import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileGridSkeleton
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
@@ -195,6 +195,7 @@ fun FolderScreen(
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenZip: (Long) -> Unit = {},
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenTransfers: () -> Unit = {},
     onBack: () -> Unit,
     vm: FolderViewModel = hiltViewModel(),
 ) {
@@ -239,8 +240,6 @@ fun FolderScreen(
     var renameFileTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
     var deleteSubfolderTarget by remember { mutableStateOf<SubfolderDeleteStats?>(null) }
     var renameSubfolderTarget by remember { mutableStateOf<String?>(null) }
-    var showMoveChoiceDialog by remember { mutableStateOf(false) }
-    var showSubfolderMovePicker by remember { mutableStateOf(false) }
     var showSetFolderLockDialog by remember { mutableStateOf(false) }
     var showRemoveFolderLockDialog by remember { mutableStateOf(false) }
     var showShareFolderSheet by remember { mutableStateOf(false) }
@@ -641,7 +640,7 @@ fun FolderScreen(
                     } else {
                         {
                             moveFromDetails = false
-                            showMoveChoiceDialog = true
+                            showMovePicker = true
                         }
                     },
                     onDelete = if (ro) null else ({ vm.deleteSelected() }),
@@ -746,6 +745,28 @@ fun FolderScreen(
                     )
                 }
             }
+            val gridState = rememberLazyGridState()
+            val listState = rememberLazyListState()
+            var prevViewMode by remember(chatId) { mutableStateOf(state.viewMode) }
+
+            LaunchedEffect(state.viewMode) {
+                if (prevViewMode != state.viewMode) {
+                    val targetIdx = if (state.viewMode == FileViewMode.LIST) {
+                        gridState.firstVisibleItemIndex
+                    } else {
+                        listState.firstVisibleItemIndex
+                    }
+                    if (targetIdx > 0) {
+                        if (state.viewMode == FileViewMode.LIST) {
+                            listState.scrollToItem(targetIdx)
+                        } else {
+                            gridState.scrollToItem(targetIdx)
+                        }
+                    }
+                    prevViewMode = state.viewMode
+                }
+            }
+
             if (chatUploads.isNotEmpty()) {
                 UploadsStrip(
                     uploads = chatUploads,
@@ -754,6 +775,7 @@ fun FolderScreen(
                     onCancel = vm::cancelUpload,
                     onRetry = vm::retryUpload,
                     onClear = vm::clearFinishedUploads,
+                    onOpenTransfers = onOpenTransfers,
                 )
             }
 
@@ -778,38 +800,12 @@ fun FolderScreen(
             }
 
             state.error?.let { err ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = err,
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                    )
-                    IconButton(onClick = { vm.clearError() }) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.browser_dismiss),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+                ErrorBanner(
+                    error = err,
+                    onDismiss = vm::clearError,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    dismissContentDescription = stringResource(R.string.browser_dismiss),
+                )
             }
 
             if (!selectionMode) {
@@ -979,7 +975,9 @@ fun FolderScreen(
                                 encryptedPreviewFingerprint = state.encryptedPreviewFingerprint,
                                 thumbRefreshNonce = state.thumbRefreshNonce,
                                 thumbReadyVersions = state.thumbReadyVersions,
+                                cachedMessageIds = state.cachedMessageIds,
                                 selectedIds = state.selectedIds,
+                                gridState = gridState,
                                 onRequestThumbnail = vm::requestThumbnail,
                                 onLongClick = { id ->
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1015,7 +1013,9 @@ fun FolderScreen(
                                 encryptedPreviewFingerprint = state.encryptedPreviewFingerprint,
                                 thumbRefreshNonce = state.thumbRefreshNonce,
                                 thumbReadyVersions = state.thumbReadyVersions,
+                                cachedMessageIds = state.cachedMessageIds,
                                 selectedIds = state.selectedIds,
+                                listState = listState,
                                 onRequestThumbnail = vm::requestThumbnail,
                                 onLongClick = { id ->
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1185,7 +1185,7 @@ fun FolderScreen(
                     vm.clearSelection()
                     vm.toggleSelection(item.messageId)
                     moveFromDetails = true
-                    showSubfolderMovePicker = true
+                    showMovePicker = true
                 }
             },
             onMakeCopy = if (ro) {
@@ -1203,140 +1203,6 @@ fun FolderScreen(
             },
             onSendCopy = if (isEncryptedTgenc) null else ({ vm.sendCopy(item, context) }),
             onDismiss = { detailsItem = null },
-        )
-    }
-
-    if (showMoveChoiceDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showMoveChoiceDialog = false
-                if (moveFromDetails) {
-                    vm.clearSelection()
-                    moveFromDetails = false
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.browser_move_target_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = {
-                            showMoveChoiceDialog = false
-                            showSubfolderMovePicker = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            stringResource(R.string.browser_move_to_subfolder),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            showMoveChoiceDialog = false
-                            showMovePicker = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            stringResource(R.string.browser_move_to_telegram_folder),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = {
-                    showMoveChoiceDialog = false
-                    if (moveFromDetails) {
-                        vm.clearSelection()
-                        moveFromDetails = false
-                    }
-                }) {
-                    Text(stringResource(R.string.browser_cancel))
-                }
-            },
-        )
-    }
-
-    if (showSubfolderMovePicker) {
-        var customPath by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {
-                showSubfolderMovePicker = false
-                if (moveFromDetails) {
-                    vm.clearSelection()
-                    moveFromDetails = false
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.details_move_subfolder)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = customPath,
-                        onValueChange = { customPath = it },
-                        label = { Text(stringResource(R.string.browser_new_subfolder_hint)) },
-                        placeholder = { Text("Photos/2026") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TextButton(
-                            onClick = {
-                                showSubfolderMovePicker = false
-                                moveFromDetails = false
-                                vm.moveSelectedToVirtualPath("")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                stringResource(R.string.browser_root_folder),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        for (vp in state.allVirtualPaths) {
-                            TextButton(
-                                onClick = {
-                                    showSubfolderMovePicker = false
-                                    moveFromDetails = false
-                                    vm.moveSelectedToVirtualPath(vp)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(vp, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = customPath.isNotBlank(),
-                    onClick = {
-                        showSubfolderMovePicker = false
-                        moveFromDetails = false
-                        vm.moveSelectedToVirtualPath(customPath)
-                    },
-                ) {
-                    Text(stringResource(R.string.browser_action_move))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showSubfolderMovePicker = false
-                    if (moveFromDetails) {
-                        vm.clearSelection()
-                        moveFromDetails = false
-                    }
-                }) {
-                    Text(stringResource(R.string.browser_cancel))
-                }
-            },
         )
     }
 
@@ -1477,35 +1343,13 @@ fun FolderScreen(
     }
 
     renameFileTarget?.let { target ->
-        var draft by remember(target.messageId) { mutableStateOf(target.fileName) }
-        val trimmed = draft.trim()
-        AlertDialog(
-            onDismissRequest = { renameFileTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.details_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = trimmed.isNotEmpty() && trimmed != target.fileName,
-                    onClick = {
-                        vm.renameFile(target.messageId, trimmed)
-                        renameFileTarget = null
-                    },
-                ) {
-                    Text(stringResource(R.string.folders_rename))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameFileTarget = null }) {
-                    Text(stringResource(R.string.browser_cancel))
-                }
+        FileRenameDialog(
+            currentName = target.fileName,
+            confirmLabel = stringResource(R.string.folders_rename),
+            onDismiss = { renameFileTarget = null },
+            onConfirm = { trimmed ->
+                vm.renameFile(target.messageId, trimmed)
+                renameFileTarget = null
             },
         )
     }

@@ -404,6 +404,7 @@ fun MainBottomNav(
                     onOpenPdf = onOpenPdf,
                     onOpenZip = onOpenZip,
                     onOpenText = onOpenText,
+                    onOpenTransfers = { navigateToTab(nav, Tab.TRANSFERS.route) },
                     onBack = { nav.popBackStack() },
                 )
             }

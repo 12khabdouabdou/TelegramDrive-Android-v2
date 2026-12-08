@@ -727,7 +727,31 @@ class GlobalSearchViewModel
         fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note); retry() } }
         fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked); retry() } }
         fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName); retry() } }
-        fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) { viewModelScope.launch { _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId); retry() } }
+        fun moveFileToFolder(
+            item: FileCacheEntity,
+            targetChatId: Long,
+            targetVirtualPath: String = "",
+        ) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+                retry()
+            }
+        }
+        fun copyFileToFolder(
+            item: FileCacheEntity,
+            targetChatId: Long,
+            targetVirtualPath: String = "",
+        ) {
+            viewModelScope.launch {
+                _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+                retry()
+            }
+        }
+        suspend fun loadSubfoldersForChat(chatId: Long): List<String> =
+            quickFileActions.loadSubfoldersForChat(chatId)
+        fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
+            quickFileActions.createSubfolderInChat(chatId, fullVirtualPath)
+        }
         fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
         fun startDecryptItem(item: FileCacheEntity) = startDecryptFlow(item)
         suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =

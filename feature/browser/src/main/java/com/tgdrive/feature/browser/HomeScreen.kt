@@ -59,8 +59,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -71,16 +69,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.ui.CreateFolderSheet
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.DocumentScannerDialog
@@ -127,6 +122,7 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.components.TintedGlassPanel
@@ -183,9 +179,6 @@ fun HomeScreen(
     var showForwardToDriveSheet by remember { mutableStateOf(false) }
     var selectedTargetChatId by remember { mutableLongStateOf(0L) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var copyTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.SUGGESTED) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
 
@@ -299,38 +292,12 @@ fun HomeScreen(
                         // Dismissible error banner
                         state.error?.let { err ->
                             item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .clip(TgShapes.Large)
-                                        .background(MaterialTheme.colorScheme.errorContainer)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Warning,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = err,
-                                        style = TgTypography.Display.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 10.dp),
-                                    )
-                                    IconButton(onClick = vm::clearError) {
-                                        Icon(
-                                            Icons.Filled.Close,
-                                            contentDescription = stringResource(R.string.browser_dismiss),
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                                ErrorBanner(
+                                    error = err,
+                                    onDismiss = vm::clearError,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    dismissContentDescription = stringResource(R.string.browser_dismiss),
+                                )
                             }
                         }
 
@@ -950,87 +917,31 @@ fun HomeScreen(
         )
     }
 
-    detailsItem?.let { item ->
-        val isEncrypted = BackupCrypto.isEncryptedFileName(item.fileName)
-        FileDetailsSheet(
-            item = item,
-            isDownloaded = vm.isDownloaded(item),
-            isPinnedOffline = item.isPinnedOffline,
-            onDownload = { vm.downloadFile(item) },
-            onCopyToDownloads = { vm.copyFileToDownloads(item) },
-            onMove = { moveTarget = item },
-            onDelete = { vm.deleteFile(item) },
-            onToggleStar = { vm.toggleStar(item) },
-            onTogglePinOffline = { vm.togglePinOffline(item) },
-            onShareLink = if (item.chatId == state.savedMessagesChatId) null else ({ vm.shareFileLink(item) }),
-            onDecrypt = if (isEncrypted) ({ vm.startDecryptFlow(item) }) else null,
-            onSaveNote = { note -> vm.saveFileNote(item, note) },
-            onToggleLock = { vm.setFileLocked(item, !item.isLocked) },
-            onRename = { renameTarget = item },
-            onMakeCopy = { copyTarget = item },
-            onPinToHomeScreen = { HomeShortcutHelper.pinFileShortcut(context, item.chatId, item.messageId, item.fileName) },
-            onSendCopy = if (isEncrypted) null else ({ vm.sendFileCopy(item, context) }),
-            onDismiss = { detailsItem = null },
-        )
-    }
-
-    renameTarget?.let { target ->
-        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.details_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.renameFileItem(target, nameDraft)
-                        renameTarget = null
-                    },
-                ) { Text(stringResource(R.string.details_rename)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
-            },
-        )
-    }
-
-    moveTarget?.let { target ->
-        MoveToFolderSheet(
-            isCopy = false,
-            initialChatId = target.chatId,
-            loadFolders = vm::listFoldersForMove,
-            loadSubfolders = vm::loadSubfoldersForChat,
-            onCreateSubfolder = vm::createSubfolderInChat,
-            onConfirm = { targetCid, targetVpath ->
-                vm.moveFileToFolder(target, targetCid, targetVpath)
-                moveTarget = null
-            },
-            onDismiss = { moveTarget = null },
-        )
-    }
-
-    copyTarget?.let { target ->
-        MoveToFolderSheet(
-            isCopy = true,
-            initialChatId = target.chatId,
-            loadFolders = vm::listFoldersForMove,
-            loadSubfolders = vm::loadSubfoldersForChat,
-            onCreateSubfolder = vm::createSubfolderInChat,
-            onConfirm = { targetCid, targetVpath ->
-                vm.copyFileToFolder(target, targetCid, targetVpath)
-                copyTarget = null
-            },
-            onDismiss = { copyTarget = null },
-        )
-    }
+    FileActionHost(
+        detailsItem = detailsItem,
+        onDismissDetails = { detailsItem = null },
+        isDownloaded = vm::isDownloaded,
+        onDownload = vm::downloadFile,
+        onCopyToDownloads = vm::copyFileToDownloads,
+        onDelete = vm::deleteFile,
+        onToggleStar = vm::toggleStar,
+        onTogglePinOffline = vm::togglePinOffline,
+        onShareLink = vm::shareFileLink,
+        onDecrypt = vm::startDecryptFlow,
+        onSaveNote = vm::saveFileNote,
+        onToggleLock = { item -> vm.setFileLocked(item, !item.isLocked) },
+        onRename = vm::renameFileItem,
+        onMoveToFolder = vm::moveFileToFolder,
+        onCopyToFolder = vm::copyFileToFolder,
+        loadFolders = vm::listFoldersForMove,
+        loadSubfolders = vm::loadSubfoldersForChat,
+        onCreateSubfolder = vm::createSubfolderInChat,
+        onPinToHomeScreen = { item ->
+            HomeShortcutHelper.pinFileShortcut(context, item.chatId, item.messageId, item.fileName)
+        },
+        onSendCopy = { item -> vm.sendFileCopy(item, context) },
+        isShareLinkAvailable = { it.chatId != state.savedMessagesChatId },
+    )
 
     decryptDialog?.let { dlg ->
         DecryptFileDialog(
@@ -1398,20 +1309,7 @@ private fun FileRow(
     onClick: () -> Unit,
     onMore: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val (icon, tint) = fileTypeVisual(file)
-    var loadFailed by remember(file.thumbnailPath) { mutableStateOf(false) }
-    val thumbRequest = remember(file.thumbnailPath, context) {
-        file.thumbnailPath
-            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-            ?.let { path ->
-                ImageRequest.Builder(context)
-                    .data(File(path))
-                    .size(Size(160, 160))
-                    .crossfade(false)
-                    .build()
-            }
-    }
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -1430,17 +1328,14 @@ private fun FileRow(
                     .background(tint.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!loadFailed && thumbRequest != null) {
-                    AsyncImage(
-                        model = thumbRequest,
-                        contentDescription = file.fileName,
-                        contentScale = ContentScale.Crop,
-                        onError = { loadFailed = true },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                }
+                FileThumbnail(
+                    item = file,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 160,
+                    encryptedPreviewFingerprint = null,
+                    fallbackIconSize = 20.dp,
+                )
             }
             Column(
                 modifier = Modifier

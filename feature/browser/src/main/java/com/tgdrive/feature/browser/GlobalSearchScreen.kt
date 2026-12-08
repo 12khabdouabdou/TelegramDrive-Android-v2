@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +60,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -86,17 +83,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
-import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
@@ -107,7 +99,6 @@ import com.tgdrive.feature.browser.search.SearchScopeFilter
 import com.tgdrive.feature.browser.search.SearchSortOrder
 import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.browser.search.SmartSearchHit
-import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -156,8 +147,6 @@ fun GlobalSearchScreen(
     var showFiltersRow by remember { mutableStateOf(false) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
 
     val parsed = remember(query, folderNames) {
         SmartSearchEngine.parseQuery(query, knownFolderNames = folderNames.values)
@@ -679,67 +668,28 @@ fun GlobalSearchScreen(
         )
     }
 
-    detailsItem?.let { item ->
-        val isEncrypted = SmartSearchEngine.isEncrypted(item)
-        FileDetailsSheet(
-            item = item,
-            isDownloaded = vm.isDownloaded(item),
-            isPinnedOffline = item.isPinnedOffline,
-            onDownload = { vm.downloadFile(item) },
-            onCopyToDownloads = { vm.copyToDownloads(item) },
-            onMove = { moveTarget = item },
-            onDelete = { vm.deleteFile(item) },
-            onToggleStar = { vm.toggleStar(item) },
-            onTogglePinOffline = { vm.togglePinOffline(item) },
-            onShareLink = { vm.shareLink(item) },
-            onDecrypt = if (isEncrypted) ({ vm.startDecryptItem(item) }) else null,
-            onSaveNote = { note -> vm.saveNote(item, note) },
-            onToggleLock = { vm.setLocked(item, !item.isLocked) },
-            onRename = { renameTarget = item },
-            onSendCopy = if (isEncrypted) null else ({ vm.sendCopy(item, context) }),
-            onDismiss = { detailsItem = null },
-        )
-    }
-
-    renameTarget?.let { target ->
-        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.details_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.renameFile(target, nameDraft)
-                        renameTarget = null
-                    },
-                ) { Text(stringResource(R.string.details_rename)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
-            },
-        )
-    }
-
-    moveTarget?.let { target ->
-        MoveTargetPickerDialog(
-            excludeChatId = target.chatId,
-            loadFolders = vm::listFoldersForMove,
-            onPick = { folder ->
-                vm.moveFileToFolder(target, folder.chatId)
-                moveTarget = null
-            },
-            onDismiss = { moveTarget = null },
-        )
-    }
+    FileActionHost(
+        detailsItem = detailsItem,
+        onDismissDetails = { detailsItem = null },
+        isDownloaded = vm::isDownloaded,
+        onDownload = vm::downloadFile,
+        onCopyToDownloads = vm::copyToDownloads,
+        onDelete = vm::deleteFile,
+        onToggleStar = vm::toggleStar,
+        onTogglePinOffline = vm::togglePinOffline,
+        onShareLink = vm::shareLink,
+        onDecrypt = vm::startDecryptItem,
+        onSaveNote = vm::saveNote,
+        onToggleLock = { item -> vm.setLocked(item, !item.isLocked) },
+        onRename = vm::renameFile,
+        onMoveToFolder = vm::moveFileToFolder,
+        onCopyToFolder = vm::copyFileToFolder,
+        loadFolders = vm::listFoldersForMove,
+        loadSubfolders = vm::loadSubfoldersForChat,
+        onCreateSubfolder = vm::createSubfolderInChat,
+        onSendCopy = { item -> vm.sendCopy(item, context) },
+        isEncrypted = { SmartSearchEngine.isEncrypted(it) },
+    )
 }
 
 @Composable
@@ -978,52 +928,6 @@ private fun CloudFileResultRow(
         if (isEncrypted) null else msg.mimeType,
         SmartSearchEngine.effectiveFileName(msg.fileName),
     )
-    val context = LocalContext.current
-    val encThumbRequest = remember(
-        msg.chatId,
-        msg.messageId,
-        msg.thumbnailPath,
-        isEncrypted,
-        passphraseFingerprint,
-        context,
-    ) {
-        if (isEncrypted && passphraseFingerprint != null) {
-            val req = EncryptedThumbRequest(
-                chatId = msg.chatId,
-                messageId = msg.messageId,
-                localPath = msg.thumbnailPath,
-                passphraseFingerprint = passphraseFingerprint,
-                remoteId = msg.remoteId,
-                fileName = msg.fileName,
-                fileSize = msg.fileSize,
-            )
-            ImageRequest.Builder(context)
-                .data(req)
-                .size(Size(160, 160))
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .crossfade(false)
-                .build()
-        } else {
-            null
-        }
-    }
-    var loadFailed by remember(
-        msg.chatId,
-        msg.messageId,
-        msg.thumbnailPath,
-        passphraseFingerprint,
-    ) { mutableStateOf(false) }
-    val plainThumbRequest = remember(msg.thumbnailPath, context) {
-        msg.thumbnailPath
-            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-            ?.let { path ->
-                ImageRequest.Builder(context)
-                    .data(File(path))
-                    .size(Size(160, 160))
-                    .crossfade(false)
-                    .build()
-            }
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1040,18 +944,14 @@ private fun CloudFileResultRow(
                 .background(tint.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
-            val imageModel: Any? = if (loadFailed) null else (encThumbRequest ?: plainThumbRequest)
-            if (imageModel != null) {
-                AsyncImage(
-                    model = imageModel,
-                    contentDescription = msg.fileName,
-                    contentScale = ContentScale.Crop,
-                    onError = { loadFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
+            FileThumbnail(
+                item = msg,
+                fallbackIcon = icon,
+                fallbackTint = tint,
+                sizePx = 160,
+                encryptedPreviewFingerprint = passphraseFingerprint,
+                fallbackIconSize = 20.dp,
+            )
             if (isEncrypted) {
                 Box(
                     modifier = Modifier

@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -560,6 +562,7 @@ fun ZipBrowserScreen(
                         ArchiveEmptyState(stringResource(R.string.zip_browser_folder_empty))
                     else ->
                         EntriesContent(
+                            currentPath = currentPath,
                             items = visibleItems,
                             allEntries = state.entries,
                             isGridView = isGridView,
@@ -731,10 +734,14 @@ private fun BreadcrumbBar(
     val segments = remember(currentPath) {
         currentPath.trimEnd('/').split('/').filter { it.isNotEmpty() }
     }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(currentPath) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -932,6 +939,7 @@ private fun ArchiveEmptyState(message: String) {
 
 @Composable
 private fun EntriesContent(
+    currentPath: String,
     items: List<ZipBrowserItem>,
     allEntries: List<ZipEntryInfo>,
     isGridView: Boolean,
@@ -952,6 +960,22 @@ private fun EntriesContent(
         )
     }
     val thumbSemaphore = remember { Semaphore(3) }
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    var prevGridView by remember { mutableStateOf(isGridView) }
+    LaunchedEffect(currentPath) {
+        gridState.scrollToItem(0)
+        listState.scrollToItem(0)
+    }
+    LaunchedEffect(isGridView) {
+        if (prevGridView != isGridView) {
+            val targetIdx = if (isGridView) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+            if (targetIdx > 0) {
+                if (isGridView) gridState.scrollToItem(targetIdx) else listState.scrollToItem(targetIdx)
+            }
+            prevGridView = isGridView
+        }
+    }
     val bottomNavPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val childEntryNamesByPrefix = remember(allEntries) {
         val map = LinkedHashMap<String, MutableList<String>>()
@@ -973,6 +997,7 @@ private fun EntriesContent(
 
     if (isGridView) {
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(112.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomNavPad + 24.dp),
@@ -1013,6 +1038,7 @@ private fun EntriesContent(
         }
     } else {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomNavPad + 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

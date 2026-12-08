@@ -40,12 +40,10 @@ include(":core:ui")
 // Feature modules
 include(":feature:auth")
 include(":feature:browser")
-include(":feature:upload")
 include(":feature:download")
 include(":feature:autobackup")
 include(":feature:player")
 include(":feature:settings")
-include(":feature:folders")
 
 // Design system
 include(":designsystem")

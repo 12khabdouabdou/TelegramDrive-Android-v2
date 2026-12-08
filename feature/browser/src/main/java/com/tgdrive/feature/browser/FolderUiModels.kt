@@ -81,6 +81,7 @@ data class FolderUiState(
     val encryptedPreviewFingerprint: String? = null,
     val thumbRefreshNonce: Int = 0,
     val thumbReadyVersions: Map<Long, Int> = emptyMap(),
+    val cachedMessageIds: Set<Long> = emptySet(),
     val activeBulkDeletes: List<BulkDeleteProgress> = emptyList(),
     val isFolderLockedByPref: Boolean = false,
     val isFolderLockRequired: Boolean = false,

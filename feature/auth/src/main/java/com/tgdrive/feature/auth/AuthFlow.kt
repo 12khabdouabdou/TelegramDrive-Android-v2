@@ -38,9 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -87,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tgdrive.core.telegram.AuthCodeChannel
+import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.theme.TgTypography
 
 internal fun authStepProgress(step: AuthStep): Pair<Int, Int> = when (step) {
@@ -200,43 +199,6 @@ fun AuthFlow(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ErrorBanner(
-    error: String?,
-    onDismiss: () -> Unit,
-) {
-    if (error.isNullOrBlank()) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Filled.ErrorOutline,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = error,
-            style = TgTypography.Display.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-        )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-            Icon(
-                Icons.Filled.Close,
-                contentDescription = stringResource(R.string.auth_error_dismiss),
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(16.dp),
-            )
         }
     }
 }

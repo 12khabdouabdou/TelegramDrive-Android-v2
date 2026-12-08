@@ -131,12 +131,10 @@ dependencies {
     // Feature modules
     implementation(project(":feature:auth"))
     implementation(project(":feature:browser"))
-    implementation(project(":feature:upload"))
     implementation(project(":feature:download"))
     implementation(project(":feature:autobackup"))
     implementation(project(":feature:player"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:folders"))
 
     // Design system
     implementation(project(":designsystem"))

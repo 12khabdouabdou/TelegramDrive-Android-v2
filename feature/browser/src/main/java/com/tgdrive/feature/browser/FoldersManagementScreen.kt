@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -21,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
@@ -30,7 +33,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,22 +65,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FolderEntity
+import com.tgdrive.core.ui.FolderColorPalette
+import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.SectionLabel
-import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-
-private val FOLDER_COLOR_PALETTE = listOf(
-    0xFF2D8CF0.toInt(),
-    0xFF00C9B1.toInt(),
-    0xFFF5A623.toInt(),
-    0xFFE05252.toInt(),
-    0xFF8B5CF6.toInt(),
-    0xFF4CAF7D.toInt(),
-    0xFFEC4899.toInt(),
-    0xFF06B6D4.toInt(),
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,37 +170,24 @@ fun FoldersManagementScreen(
 
                 state.error?.let { err ->
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(TgShapes.Large)
-                                .background(MaterialTheme.colorScheme.errorContainer)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = err,
-                                style = TgTypography.Display.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp),
-                            )
-                            IconButton(onClick = vm::clearError) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.browser_dismiss),
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                        ErrorBanner(
+                            error = err,
+                            onDismiss = vm::clearError,
+                            dismissContentDescription = stringResource(R.string.browser_dismiss),
+                        )
+                    }
+                }
+
+                if (state.totalFiles > 0 || state.totalBytes > 0L) {
+                    item(contentType = "storage_breakdown_card") {
+                        StorageBreakdownCard(
+                            totalBytes = state.totalBytes,
+                            totalFiles = state.totalFiles,
+                            folders = state.folders,
+                            folderSizes = state.folderSizes,
+                            savedMessagesChatId = state.savedMessagesChatId,
+                            savedMessagesTitle = savedTitle,
+                        )
                     }
                 }
 
@@ -216,6 +195,8 @@ fun FoldersManagementScreen(
                 item(contentType = "saved_messages_row") {
                     val ready = state.savedMessagesChatId != 0L
                     val savedLocked = ready && state.savedMessagesChatId in state.lockedFolderChatIds
+                    val savedSize = if (ready) state.folderSizes[state.savedMessagesChatId] ?: 0L else 0L
+                    val savedCount = if (ready) state.folderFileCounts[state.savedMessagesChatId] ?: 0 else 0
                     SectionLabel(
                         text = savedTitle,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -223,10 +204,14 @@ fun FoldersManagementScreen(
                     Box {
                         FolderManagementRow(
                             title = savedTitle,
-                            subtitle = if (ready) {
-                                stringResource(R.string.browser_saved_messages_subtitle)
-                            } else {
-                                stringResource(R.string.browser_connecting)
+                            subtitle = when {
+                                !ready -> stringResource(R.string.browser_connecting)
+                                savedCount > 0 || savedSize > 0L -> stringResource(
+                                    R.string.folders_saved_count_size_subtitle,
+                                    savedCount,
+                                    savedSize.toHumanSize(),
+                                )
+                                else -> stringResource(R.string.browser_saved_messages_subtitle)
                             },
                             icon = Icons.Filled.Bookmark,
                             tint = MaterialTheme.colorScheme.tertiary,
@@ -305,13 +290,18 @@ fun FoldersManagementScreen(
                 } else {
                     items(state.folders, key = { it.id }, contentType = { "folder_mgmt_row" }) { folder ->
                         val size = state.folderSizes[folder.channelId] ?: 0L
+                        val fileCount = state.folderFileCounts[folder.channelId] ?: 0
                         val isPinned = folder.channelId in state.pinnedFolderChatIds
                         val isLocked = folder.channelId in state.lockedFolderChatIds
                         Box {
                             FolderManagementRow(
                                 title = folder.title,
-                                subtitle = if (size > 0) {
-                                    stringResource(R.string.browser_channel_size_subtitle, size.toHumanSize())
+                                subtitle = if (fileCount > 0 || size > 0L) {
+                                    stringResource(
+                                        R.string.folders_count_size_subtitle,
+                                        fileCount,
+                                        size.toHumanSize(),
+                                    )
                                 } else {
                                     stringResource(R.string.browser_channel_subtitle)
                                 },
@@ -427,7 +417,7 @@ fun FoldersManagementScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FOLDER_COLOR_PALETTE.chunked(4).forEach { rowColors ->
+                    FolderColorPalette.chunked(4).forEach { rowColors ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -606,6 +596,132 @@ private tailrec fun android.content.Context.findFragmentActivity(): androidx.fra
     is androidx.fragment.app.FragmentActivity -> this
     is android.content.ContextWrapper -> baseContext.findFragmentActivity()
     else -> null
+}
+
+private data class BreakdownSlice(
+    val label: String,
+    val bytes: Long,
+    val color: Color,
+)
+
+@Composable
+private fun StorageBreakdownCard(
+    totalBytes: Long,
+    totalFiles: Int,
+    folders: List<FolderEntity>,
+    folderSizes: Map<Long, Long>,
+    savedMessagesChatId: Long,
+    savedMessagesTitle: String,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val slices = remember(folders, folderSizes, savedMessagesChatId, savedMessagesTitle, primaryColor, secondaryColor) {
+        val list = ArrayList<BreakdownSlice>(folders.size + 1)
+        val savedBytes = if (savedMessagesChatId != 0L) folderSizes[savedMessagesChatId] ?: 0L else 0L
+        if (savedBytes > 0L) {
+            list.add(BreakdownSlice(savedMessagesTitle, savedBytes, secondaryColor))
+        }
+        for (folder in folders) {
+            val bytes = folderSizes[folder.channelId] ?: 0L
+            if (bytes > 0L) {
+                list.add(BreakdownSlice(folder.title, bytes, Color(folder.color)))
+            }
+        }
+        list.sortedByDescending { it.bytes }
+    }
+    val topSlices = remember(slices) { slices.take(4) }
+    val safeTotal = totalBytes.coerceAtLeast(slices.sumOf { it.bytes }.coerceAtLeast(1L))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.folders_storage_breakdown_title),
+                style = TgTypography.Display.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(
+                    R.string.folders_storage_breakdown_summary,
+                    totalBytes.toHumanSize(),
+                    totalFiles,
+                ),
+                style = TgTypography.Mono,
+                color = primaryColor,
+            )
+        }
+        if (topSlices.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                topSlices.forEach { slice ->
+                    val frac = (slice.bytes.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .weight(frac)
+                            .fillMaxHeight()
+                            .background(slice.color),
+                    )
+                }
+                val covered = topSlices.sumOf { it.bytes }
+                val remainder = (safeTotal - covered).coerceAtLeast(0L)
+                if (remainder > 0L) {
+                    val remFrac = (remainder.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .weight(remFrac)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                topSlices.forEach { slice ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(slice.color),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = slice.label,
+                            style = TgTypography.Display.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = slice.bytes.toHumanSize(),
+                            style = TgTypography.Mono,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -7,4 +7,5 @@
     <string name="ds_storage_no_data">No data</string>
     <string name="ds_storage_total">total</string>
     <string name="ds_storage_breakdown_desc">Storage breakdown: %1$s</string>
+    <string name="design_dismiss_error">Dismiss error</string>
 </resources>

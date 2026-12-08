@@ -4,6 +4,7 @@ import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
@@ -37,32 +41,40 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +154,13 @@ class DownloadListViewModel @Inject constructor(
     )
 }
 
+private enum class TransferTypeFilter(val labelRes: Int) {
+    ALL(R.string.transfers_filter_all),
+    UPLOADS(R.string.transfers_filter_uploads),
+    DOWNLOADS(R.string.transfers_filter_downloads),
+    FAILED(R.string.transfers_filter_failed),
+}
+
 private sealed interface TransferRowUi {
     val stableKey: String
     val fileName: String
@@ -199,9 +218,13 @@ fun DownloadListScreen(
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     val uploadState by vm.uploadTracker.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showCompleted by remember { mutableStateOf(false) }
+    var showCompleted by rememberSaveable { mutableStateOf(false) }
+    var typeFilter by rememberSaveable { mutableStateOf(TransferTypeFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var overflowOpen by remember { mutableStateOf(false) }
 
     var decryptTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var decryptInProgress by remember { mutableStateOf(false) }
@@ -237,7 +260,20 @@ fun DownloadListScreen(
         active.any { it is TransferRowUi.Download && it.item.status == DownloadStatus.PAUSED }
     }
     val hasPausedTransfers = hasPausedUploads || hasPausedDownloads
-    val list = if (showCompleted) completed else active
+    val baseRows = remember(allRows, active, completed, showCompleted, typeFilter) {
+        when (typeFilter) {
+            TransferTypeFilter.FAILED -> allRows.filter { it.isFailed }
+            TransferTypeFilter.ALL -> if (showCompleted) completed else active
+            TransferTypeFilter.UPLOADS -> (if (showCompleted) completed else active)
+                .filter { it is TransferRowUi.Upload }
+            TransferTypeFilter.DOWNLOADS -> (if (showCompleted) completed else active)
+                .filter { it is TransferRowUi.Download }
+        }
+    }
+    val list = remember(baseRows, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) baseRows else baseRows.filter { it.fileName.contains(q, ignoreCase = true) }
+    }
     val openFailedMsg = stringResource(R.string.transfers_open_failed)
     val savedDecryptedMsg = stringResource(R.string.transfers_decrypted_saved)
     val savedDownloadsMsg = stringResource(R.string.transfers_saved_to_downloads)
@@ -377,74 +413,103 @@ fun DownloadListScreen(
                     modifier = Modifier.weight(1f).padding(start = if (showBack) 8.dp else 4.dp),
                 )
                 if (hasRunningTransfers) {
-                    TextButton(
+                    IconButton(
                         onClick = {
                             vm.uploadManager.pauseAll()
                             vm.downloadManager.pauseAll()
                         },
                     ) {
-                        Text(stringResource(R.string.transfers_pause_all), maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = {
-                            vm.uploadManager.cancelAll()
-                            vm.downloadManager.cancelAll()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.transfers_stop_all),
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
+                        Icon(
+                            Icons.Filled.Pause,
+                            contentDescription = stringResource(R.string.transfers_pause_all),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                 } else if (hasPausedTransfers) {
-                    TextButton(
+                    IconButton(
                         onClick = {
                             vm.uploadManager.resumeAll()
                             vm.downloadManager.resumeAll()
                         },
                     ) {
-                        Text(stringResource(R.string.transfers_resume_all), maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = {
-                            vm.uploadManager.cancelAll()
-                            vm.downloadManager.cancelAll()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.transfers_stop_all),
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(R.string.transfers_resume_all),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-                if (hasRetryableFailed) {
-                    TextButton(
-                        onClick = {
-                            vm.uploadManager.retryAllFailed()
-                            vm.downloadManager.retryAllFailed()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.transfers_retry_failed),
-                            color = MaterialTheme.colorScheme.tertiary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                if (completed.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            vm.downloadManager.clearCompleted()
-                            vm.uploadManager.clearCompletedUploads()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.transfers_clear_completed),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
+                val hasOverflowActions = hasRunningTransfers || hasPausedTransfers ||
+                    hasRetryableFailed || completed.isNotEmpty()
+                if (hasOverflowActions) {
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.transfers_more_actions),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowOpen,
+                            onDismissRequest = { overflowOpen = false },
+                        ) {
+                            if (hasRunningTransfers) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfers_pause_all)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        vm.uploadManager.pauseAll()
+                                        vm.downloadManager.pauseAll()
+                                    },
+                                )
+                            }
+                            if (hasPausedTransfers) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfers_resume_all)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        vm.uploadManager.resumeAll()
+                                        vm.downloadManager.resumeAll()
+                                    },
+                                )
+                            }
+                            if (hasRunningTransfers || hasPausedTransfers) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.transfers_stop_all),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    onClick = {
+                                        overflowOpen = false
+                                        vm.uploadManager.cancelAll()
+                                        vm.downloadManager.cancelAll()
+                                    },
+                                )
+                            }
+                            if (hasRetryableFailed) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfers_retry_failed)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        vm.uploadManager.retryAllFailed()
+                                        vm.downloadManager.retryAllFailed()
+                                    },
+                                )
+                            }
+                            if (completed.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfers_clear_completed)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        vm.downloadManager.clearCompleted()
+                                        vm.uploadManager.clearCompletedUploads()
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -458,17 +523,63 @@ fun DownloadListScreen(
             ) {
                 TabButton(
                     label = stringResource(R.string.transfers_tab_active_count, active.size),
-                    selected = !showCompleted,
-                    onClick = { showCompleted = false },
+                    selected = !showCompleted && typeFilter != TransferTypeFilter.FAILED,
+                    onClick = {
+                        showCompleted = false
+                        if (typeFilter == TransferTypeFilter.FAILED) typeFilter = TransferTypeFilter.ALL
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 TabButton(
                     label = stringResource(R.string.transfers_tab_completed_count, completed.size),
-                    selected = showCompleted,
-                    onClick = { showCompleted = true },
+                    selected = showCompleted && typeFilter != TransferTypeFilter.FAILED,
+                    onClick = {
+                        showCompleted = true
+                        if (typeFilter == TransferTypeFilter.FAILED) typeFilter = TransferTypeFilter.ALL
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TransferTypeFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = typeFilter == filter,
+                        onClick = { typeFilter = filter },
+                        label = { Text(stringResource(filter.labelRes)) },
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(stringResource(R.string.transfers_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.transfers_clear_search),
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            )
 
             Spacer(Modifier.height(12.dp))
 

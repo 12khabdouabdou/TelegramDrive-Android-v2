@@ -3,45 +3,41 @@ package com.tgdrive.feature.browser
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,11 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -69,7 +61,6 @@ import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
-import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.security.BackupCrypto
@@ -84,11 +75,13 @@ internal fun UploadsStrip(
     onCancel: (String) -> Unit,
     onRetry: (String) -> Unit,
     onClear: () -> Unit,
+    onOpenTransfers: () -> Unit = {},
 ) {
     val ordered = remember(uploads) {
         uploads.sortedBy { if (it.status.isInQueue) 0 else 1 }
     }
     val hasFinished = uploads.any { !it.status.isActive }
+    val hiddenCount = (ordered.size - 3).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
@@ -175,7 +168,8 @@ internal fun UploadsStrip(
                         }
                     }
                     val sub = u.errorMessage ?: u.statusDetail ?: if (u.speedBytesPerSec > 0L) {
-                        "${u.speedBytesPerSec.toHumanSize()}/s"
+                        val eta = u.etaSeconds?.takeIf { it > 0L }?.let { " · ETA ${formatUploadEta(it)}" }.orEmpty()
+                        "${u.speedBytesPerSec.toHumanSize()}/s$eta"
                     } else {
                         null
                     }
@@ -210,49 +204,67 @@ internal fun UploadsStrip(
                     fontWeight = FontWeight.Bold,
                 )
                 if (u.status.isActive) {
-                    IconButton(onClick = { onPause(u.id) }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { onPause(u.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.Pause,
                             contentDescription = stringResource(R.string.browser_upload_pause),
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.browser_upload_stop),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 } else if (u.status == UploadStatus.PAUSED) {
-                    IconButton(onClick = { onResume(u.id) }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { onResume(u.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.browser_upload_resume),
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.browser_upload_stop),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 } else if ((u.status == UploadStatus.FAILED || u.status == UploadStatus.CANCELLED) && u.canRetry) {
-                    IconButton(onClick = { onRetry(u.id) }, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = { onRetry(u.id) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.Refresh,
                             contentDescription = stringResource(R.string.browser_upload_retry),
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
+            }
+        }
+        if (hiddenCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenTransfers)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.browser_uploads_more, hiddenCount),
+                    style = TgTypography.Caption,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
         if (hasFinished) {
@@ -265,6 +277,18 @@ internal fun UploadsStrip(
     }
 }
 
+private fun formatUploadEta(seconds: Long): String {
+    val hrs = seconds / 3600L
+    val mins = (seconds % 3600L) / 60L
+    val secs = seconds % 60L
+    return when {
+        hrs > 0L -> "${hrs}h ${mins}m"
+        mins > 0L -> "${mins}m ${secs}s"
+        else -> "${secs}s"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FolderNormalUploadDialog(
     folderName: String,
@@ -274,223 +298,87 @@ internal fun FolderNormalUploadDialog(
     onDismiss: () -> Unit,
     onConfirm: (NormalUploadOptions) -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var conflict by remember { mutableStateOf(UploadConflictStrategy.SKIP) }
-    var encrypt by remember { mutableStateOf(false) }
-    var useSavedPassphrase by remember(hasSavedPassphrase) { mutableStateOf(hasSavedPassphrase) }
-    var saveAsPassVault by remember { mutableStateOf(false) }
-    var wifiOnly by remember(defaultWifiOnly) { mutableStateOf(defaultWifiOnly) }
-    var password by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    var showPwd by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val security = com.tgdrive.core.ui.rememberUploadSecurityState(
+        defaultWifiOnly = defaultWifiOnly,
+        hasSavedPassphrase = hasSavedPassphrase,
+    )
+    val errEmpty = stringResource(com.tgdrive.core.ui.R.string.upload_zip_error_empty_password)
     val errShort = stringResource(R.string.browser_enc_error_short)
     val errMismatch = stringResource(R.string.browser_enc_error_mismatch)
     val errPassvaultShort = stringResource(R.string.browser_enc_error_passvault_short)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = com.tgdrive.designsystem.theme.TgShapes.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = {
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Text(
                 stringResource(R.string.browser_folder_upload_title),
+                style = TgTypography.Display.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Text(
+                stringResource(R.string.browser_folder_upload_desc, folderName),
+                style = TgTypography.Display.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            com.tgdrive.core.ui.ConflictStrategyRow(
+                selected = conflict,
+                onSelect = { conflict = it },
+            )
+            com.tgdrive.core.ui.UploadSecuritySection(
+                state = security,
+                hasSavedPassphrase = hasSavedPassphrase,
+                canSavePassphrase = onSavePassphrase != null,
+                encryptTitle = stringResource(R.string.browser_folder_encrypt_label),
+                encryptSubtitle = null,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    stringResource(R.string.browser_folder_upload_desc, folderName),
-                    style = TgTypography.Display.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = conflict == UploadConflictStrategy.SKIP,
-                        onClick = { conflict = UploadConflictStrategy.SKIP },
-                        label = { Text("Skip duplicates") },
-                    )
-                    FilterChip(
-                        selected = conflict == UploadConflictStrategy.KEEP_BOTH,
-                        onClick = { conflict = UploadConflictStrategy.KEEP_BOTH },
-                        label = { Text("Keep both") },
-                    )
-                    FilterChip(
-                        selected = conflict == UploadConflictStrategy.REPLACE,
-                        onClick = { conflict = UploadConflictStrategy.REPLACE },
-                        label = { Text("Replace") },
-                    )
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.browser_cancel))
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .toggleable(value = encrypt, role = Role.Switch, onValueChange = {
-                            encrypt = it
-                            error = null
-                        })
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        stringResource(R.string.browser_folder_encrypt_label),
-                        style = TgTypography.Display.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = encrypt, onCheckedChange = null)
-                }
-                if (encrypt) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = useSavedPassphrase,
-                            enabled = hasSavedPassphrase,
-                            onClick = {
-                                if (hasSavedPassphrase) {
-                                    useSavedPassphrase = true
-                                    error = null
-                                }
-                            },
-                            label = { Text(stringResource(R.string.browser_enc_mode_passvault)) },
-                        )
-                        FilterChip(
-                            selected = !useSavedPassphrase,
-                            onClick = {
-                                useSavedPassphrase = false
-                                error = null
-                            },
-                            label = { Text(stringResource(R.string.browser_enc_mode_custom)) },
-                        )
-                    }
-                    if (!useSavedPassphrase) {
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                error = null
-                            },
-                            label = { Text(stringResource(R.string.browser_enc_password_label)) },
-                            singleLine = true,
-                            visualTransformation = if (showPwd) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(onClick = { showPwd = !showPwd }) {
-                                    Icon(
-                                        if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                        contentDescription = null,
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = confirm,
-                            onValueChange = {
-                                confirm = it
-                                error = null
-                            },
-                            label = { Text(stringResource(R.string.browser_enc_confirm_password_label)) },
-                            singleLine = true,
-                            visualTransformation = if (showPwd) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (!hasSavedPassphrase && onSavePassphrase != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .toggleable(
-                                        value = saveAsPassVault,
-                                        role = Role.Checkbox,
-                                        onValueChange = {
-                                            saveAsPassVault = it
-                                            error = null
-                                        },
-                                    ),
-                            ) {
-                                Checkbox(checked = saveAsPassVault, onCheckedChange = null)
-                                Text(
-                                    stringResource(R.string.browser_enc_save_passvault),
-                                    style = TgTypography.Caption,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        if (security.validate(errEmpty, errMismatch, errShort, errPassvaultShort)) {
+                            val custom = security.effectiveCustomPassphrase()
+                            if (custom != null && security.saveAsPassVault) {
+                                onSavePassphrase?.invoke(custom)
                             }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .toggleable(value = wifiOnly, role = Role.Switch, onValueChange = { wifiOnly = it })
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        stringResource(R.string.browser_upload_wifi_only),
-                        style = TgTypography.Display.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = wifiOnly, onCheckedChange = null)
-                }
-                error?.let {
-                    Text(it, style = TgTypography.Caption, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    encrypt && !useSavedPassphrase && password.length < 4 -> error = errShort
-                    encrypt && !useSavedPassphrase && password != confirm -> error = errMismatch
-                    encrypt && !useSavedPassphrase && saveAsPassVault && password.trim().length < 8 ->
-                        error = errPassvaultShort
-                    else -> {
-                        if (encrypt && !useSavedPassphrase && saveAsPassVault) {
-                            onSavePassphrase?.invoke(password.trim())
-                        }
-                        onConfirm(
-                            NormalUploadOptions(
-                                conflictStrategy = conflict,
-                                encryption = UploadEncryptionSpec(
-                                    enabled = encrypt,
-                                    useSavedPassphrase = useSavedPassphrase,
-                                    customPassphrase = if (encrypt && !useSavedPassphrase) password else null,
+                            onConfirm(
+                                NormalUploadOptions(
+                                    conflictStrategy = conflict,
+                                    encryption = security.toEncryptionSpec(),
+                                    wifiOnly = security.wifiOnly,
                                 ),
-                                wifiOnly = wifiOnly,
-                            ),
-                        )
-                    }
+                            )
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.browser_action_upload), fontWeight = FontWeight.Bold)
                 }
-            }) {
-                Text(stringResource(R.string.browser_action_upload), fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) }
-        },
-    )
+        }
+    }
 }
 
 internal fun other(mode: FileViewMode) = if (mode == FileViewMode.GRID) FileViewMode.LIST else FileViewMode.GRID

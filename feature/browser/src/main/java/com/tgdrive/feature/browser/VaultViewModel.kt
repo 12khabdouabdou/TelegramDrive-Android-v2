@@ -17,6 +17,8 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.datastore.FileSort
+import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
@@ -36,6 +38,7 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.BiometricHelper
+import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.feature.browser.search.SearchFilterCriteria
 import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.browser.search.SmartSearchHit
@@ -94,6 +97,8 @@ data class VaultUiState(
     val error: String? = null,
     val thumbRefreshNonce: Int = 0,
     val thumbReadyVersions: Map<Pair<Long, Long>, Int> = emptyMap(),
+    val fileSort: FileSort = FileSort.DATE_DESC,
+    val viewMode: FileViewMode = FileViewMode.GRID,
 )
 
 enum class VaultPassphraseSaveStatus {
@@ -118,6 +123,7 @@ class VaultViewModel @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val mediaAiIndexer: MediaAiIndexer,
     private val audioPlayerController: AudioPlayerController,
+    private val quickFileActions: QuickFileActions,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -184,6 +190,8 @@ class VaultViewModel @Inject constructor(
         val canUseBiometric: Boolean,
         val accessLockBiometricEnabled: Boolean,
         val biometricAvailable: Boolean,
+        val fileSort: FileSort,
+        val viewMode: FileViewMode,
     )
 
     private val lockMetaFlow = combine(preferences.data, _lockConfigVersion) { prefs, _ ->
@@ -195,6 +203,8 @@ class VaultViewModel @Inject constructor(
             canUseBiometric = bioAvail && (prefs.biometricLockEnabled || (prefs.vaultAccessLockEnabled && prefs.accessLockBiometricEnabled)),
             accessLockBiometricEnabled = prefs.accessLockBiometricEnabled,
             biometricAvailable = bioAvail,
+            fileSort = prefs.fileSort,
+            viewMode = prefs.fileViewMode,
         )
     }
 
@@ -277,7 +287,17 @@ class VaultViewModel @Inject constructor(
                 includeLocked = true,
             ).filterIsInstance<SmartSearchHit.CloudFileHit>()
         }
-        val filtered = searchHits?.map { it.entity } ?: items
+        val sortedItems = when (lockMeta.fileSort) {
+            FileSort.DATE_DESC -> items.sortedByDescending { it.date }
+            FileSort.DATE_ASC -> items.sortedBy { it.date }
+            FileSort.NAME_ASC -> items.sortedBy { BackupCrypto.stripEncryptedExtension(it.fileName).lowercase() }
+            FileSort.NAME_DESC -> items.sortedByDescending {
+                BackupCrypto.stripEncryptedExtension(it.fileName).lowercase()
+            }
+            FileSort.SIZE_DESC -> items.sortedByDescending { it.fileSize }
+            FileSort.SIZE_ASC -> items.sortedBy { it.fileSize }
+        }
+        val filtered = searchHits?.map { it.entity } ?: sortedItems
         val hints = searchHits
             ?.mapNotNull { hit -> hit.matchHint?.let { (hit.entity.chatId to hit.entity.messageId) to it } }
             ?.toMap()
@@ -309,6 +329,8 @@ class VaultViewModel @Inject constructor(
             error = err,
             thumbRefreshNonce = aiSearch.thumbRefreshNonce,
             thumbReadyVersions = aiSearch.thumbReadyVersions,
+            fileSort = lockMeta.fileSort,
+            viewMode = lockMeta.viewMode,
         )
     }.flowOn(dispatchers.default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VaultUiState())
@@ -438,6 +460,63 @@ class VaultViewModel @Inject constructor(
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
     }
+
+    fun setSort(sort: FileSort) {
+        viewModelScope.launch(dispatchers.io) {
+            preferences.update { it.copy(fileSort = sort) }
+        }
+    }
+
+    fun toggleViewMode() {
+        viewModelScope.launch(dispatchers.io) {
+            val next = if (state.value.viewMode == FileViewMode.GRID) FileViewMode.LIST else FileViewMode.GRID
+            preferences.update { it.copy(fileViewMode = next) }
+        }
+    }
+
+    fun isDownloaded(item: FileCacheEntity): Boolean = quickFileActions.isDownloaded(item)
+    fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
+    fun copyToDownloads(item: FileCacheEntity) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) }
+    }
+    fun sendCopy(item: FileCacheEntity, uiContext: Context) {
+        viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } }
+    }
+    fun toggleStar(item: FileCacheEntity) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item) }
+    }
+    fun togglePinOffline(item: FileCacheEntity) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.togglePinOffline(item) }
+    }
+    fun saveNote(item: FileCacheEntity, note: String) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note) }
+    }
+    fun renameFile(item: FileCacheEntity, newName: String) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName) }
+    }
+    fun shareLink(item: FileCacheEntity) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) }
+    }
+    fun setLocked(item: FileCacheEntity, locked: Boolean) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked) }
+    }
+    fun deleteItem(item: FileCacheEntity) {
+        viewModelScope.launch { _snackbar.value = quickFileActions.trashItem(item) }
+    }
+    fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long, targetVirtualPath: String = "") {
+        viewModelScope.launch {
+            _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+        }
+    }
+    fun copyFileToFolder(item: FileCacheEntity, targetChatId: Long, targetVirtualPath: String = "") {
+        viewModelScope.launch {
+            _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+        }
+    }
+    suspend fun listFoldersForMove(): List<TelegramFolder> = quickFileActions.listFoldersForMove()
+    suspend fun loadSubfoldersForChat(chatId: Long): List<String> = quickFileActions.loadSubfoldersForChat(chatId)
+    fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) =
+        quickFileActions.createSubfolderInChat(chatId, fullVirtualPath)
 
     fun requestThumbnail(item: FileCacheEntity, force: Boolean = false) {
         if (!_isUnlocked.value || !backupCrypto.hasVaultPassphrase()) return

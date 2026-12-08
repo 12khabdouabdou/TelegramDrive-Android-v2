@@ -106,6 +106,7 @@ class VaultViewModelTest {
                 cloudSyncManager = cloudSync,
                 mediaAiIndexer = mockk<MediaAiIndexer>(relaxed = true),
                 audioPlayerController = mockk<AudioPlayerController>(relaxed = true),
+                quickFileActions = mockk<QuickFileActions>(relaxed = true),
                 dispatchers = dispatchers,
                 appContext = mockk<Context>(relaxed = true),
             )

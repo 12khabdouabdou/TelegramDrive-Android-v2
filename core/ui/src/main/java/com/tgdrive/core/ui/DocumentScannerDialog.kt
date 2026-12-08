@@ -16,20 +16,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
@@ -38,26 +40,23 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -76,6 +75,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,11 +101,13 @@ enum class ScanFilterMode {
  * inside `cacheDir/scan_tmp/` with per-page rotate, crop margin, scan filters, and
  * optional invisible ML Kit OCR text embedding.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentScannerDialog(
     onDismiss: () -> Unit,
     onPdfReady: (pdfUri: Uri) -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -141,10 +147,21 @@ fun DocumentScannerDialog(
         }
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = { if (!generating) onDismiss() },
+        sheetState = sheetState,
+        shape = TgShapes.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = {
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.DocumentScanner,
@@ -159,312 +176,338 @@ fun DocumentScannerDialog(
                     fontWeight = FontWeight.Bold,
                 )
             }
-        },
-        text = {
-            Column(
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        enabled = !generating,
-                        onClick = {
-                            runCatching {
-                                val scanDir = File(context.cacheDir, "scan_tmp").apply { mkdirs() }
-                                val outFile = File(scanDir, "page_${System.currentTimeMillis()}.jpg")
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    outFile,
-                                )
-                                pendingCameraUriStr = uri.toString()
-                                cameraLauncher.launch(uri)
-                            }.onFailure {
-                                errorMsg = noCameraMsg
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.upload_scan_camera), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        enabled = !generating,
-                        onClick = { galleryLauncher.launch("image/*") },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.upload_scan_gallery),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                if (pages.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.upload_scan_pages_empty),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 180.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(vertical = 4.dp),
-                    ) {
-                        itemsIndexed(pages, key = { idx, uri -> "${idx}_$uri" }) { idx, pageUri ->
-                            val thumbBitmap by produceState<Bitmap?>(initialValue = null, pageUri) {
-                                value = withContext(Dispatchers.IO) {
-                                    decodeBoundedScanBitmap(context, pageUri, 120)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    val bmp = thumbBitmap
-                                    if (bmp != null) {
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(40.dp),
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Filled.PhotoLibrary,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(R.string.upload_scan_page_label, idx + 1),
-                                    style = TgTypography.Display.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    enabled = !generating,
-                                    onClick = {
-                                        pageRotations = pageRotations.toMutableList().apply {
-                                            while (size <= idx) add(0)
-                                            this[idx] = (this[idx] + 90) % 360
-                                        }
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.RotateRight,
-                                        contentDescription = stringResource(R.string.upload_scan_rotate_page),
-                                    )
-                                }
-                                IconButton(
-                                    enabled = idx > 0 && !generating,
-                                    onClick = {
-                                        pageUriStrings = pageUriStrings.toMutableList().apply {
-                                            val moved = removeAt(idx)
-                                            add(idx - 1, moved)
-                                        }
-                                        pageRotations = pageRotations.toMutableList().apply {
-                                            if (idx < size) {
-                                                val moved = removeAt(idx)
-                                                add(idx - 1, moved)
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.KeyboardArrowUp,
-                                        contentDescription = stringResource(R.string.upload_scan_move_up),
-                                    )
-                                }
-                                IconButton(
-                                    enabled = idx < pages.lastIndex && !generating,
-                                    onClick = {
-                                        pageUriStrings = pageUriStrings.toMutableList().apply {
-                                            val moved = removeAt(idx)
-                                            add(idx + 1, moved)
-                                        }
-                                        pageRotations = pageRotations.toMutableList().apply {
-                                            if (idx + 1 < size) {
-                                                val moved = removeAt(idx)
-                                                add(idx + 1, moved)
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.KeyboardArrowDown,
-                                        contentDescription = stringResource(R.string.upload_scan_move_down),
-                                    )
-                                }
-                                IconButton(
-                                    enabled = !generating,
-                                    onClick = {
-                                        pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
-                                        pageRotations = pageRotations.toMutableList().apply {
-                                            if (idx < size) removeAt(idx)
-                                        }
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.upload_scan_remove),
-                                    )
-                                }
-                            }
+                OutlinedButton(
+                    enabled = !generating,
+                    onClick = {
+                        runCatching {
+                            val scanDir = File(context.cacheDir, "scan_tmp").apply { mkdirs() }
+                            val outFile = File(scanDir, "page_${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                outFile,
+                            )
+                            pendingCameraUriStr = uri.toString()
+                            cameraLauncher.launch(uri)
+                        }.onFailure {
+                            errorMsg = noCameraMsg
                         }
-                    }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.upload_scan_camera), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                OutlinedButton(
+                    enabled = !generating,
+                    onClick = { galleryLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.upload_scan_gallery),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
-                OutlinedTextField(
-                    value = pdfName,
-                    onValueChange = { pdfName = it },
-                    label = { Text(stringResource(R.string.upload_scan_name_label)) },
-                    suffix = { Text(".pdf") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            if (pages.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.upload_scan_pages_empty),
+                    style = TgTypography.Display.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ScanFilterMode.entries.forEach { mode ->
-                        val labelRes = when (mode) {
-                            ScanFilterMode.ORIGINAL -> R.string.upload_scan_filter_original
-                            ScanFilterMode.ENHANCED -> R.string.upload_scan_filter_enhanced
-                            ScanFilterMode.BLACK_WHITE -> R.string.upload_scan_filter_bw
-                            ScanFilterMode.GRAYSCALE -> R.string.upload_scan_filter_gray
-                        }
-                        FilterChip(
-                            selected = filterMode == mode,
-                            enabled = !generating,
-                            onClick = { filterMode = mode },
-                            label = { Text(stringResource(labelRes)) },
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.upload_scan_crop_margin, cropMarginPct),
-                        style = TgTypography.Caption,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Slider(
-                        value = cropMarginPct.toFloat(),
-                        onValueChange = { cropMarginPct = it.toInt().coerceIn(0, 20) },
-                        valueRange = 0f..20f,
-                        enabled = !generating,
-                    )
-                }
-
-                Row(
+            } else {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .toggleable(
-                            value = embedOcrLayer,
-                            role = Role.Switch,
-                            onValueChange = { embedOcrLayer = it },
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(vertical = 4.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.upload_scan_ocr_layer),
-                            style = TgTypography.Display.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = stringResource(R.string.upload_scan_ocr_desc),
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    pages.forEachIndexed { idx, pageUri ->
+                        key("${idx}_$pageUri") {
+                            ScannerPageRow(
+                                context = context,
+                                idx = idx,
+                                lastIndex = pages.lastIndex,
+                                pageUri = pageUri,
+                                generating = generating,
+                                onRotate = {
+                                    pageRotations = pageRotations.toMutableList().apply {
+                                        while (size <= idx) add(0)
+                                        this[idx] = (this[idx] + 90) % 360
+                                    }
+                                },
+                                onMoveUp = {
+                                    pageUriStrings = pageUriStrings.toMutableList().apply {
+                                        val moved = removeAt(idx)
+                                        add(idx - 1, moved)
+                                    }
+                                    pageRotations = pageRotations.toMutableList().apply {
+                                        if (idx < size) {
+                                            val moved = removeAt(idx)
+                                            add(idx - 1, moved)
+                                        }
+                                    }
+                                },
+                                onMoveDown = {
+                                    pageUriStrings = pageUriStrings.toMutableList().apply {
+                                        val moved = removeAt(idx)
+                                        add(idx + 1, moved)
+                                    }
+                                    pageRotations = pageRotations.toMutableList().apply {
+                                        if (idx + 1 < size) {
+                                            val moved = removeAt(idx)
+                                            add(idx + 1, moved)
+                                        }
+                                    }
+                                },
+                                onRemove = {
+                                    pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
+                                    pageRotations = pageRotations.toMutableList().apply {
+                                        if (idx < size) removeAt(idx)
+                                    }
+                                },
+                            )
+                        }
                     }
-                    Switch(checked = embedOcrLayer, onCheckedChange = null)
                 }
+            }
 
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg!!,
-                        style = TgTypography.Caption,
-                        color = MaterialTheme.colorScheme.error,
+            OutlinedTextField(
+                value = pdfName,
+                onValueChange = { pdfName = it },
+                label = { Text(stringResource(R.string.upload_scan_name_label)) },
+                suffix = { Text(".pdf") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ScanFilterMode.entries.forEach { mode ->
+                    val labelRes = when (mode) {
+                        ScanFilterMode.ORIGINAL -> R.string.upload_scan_filter_original
+                        ScanFilterMode.ENHANCED -> R.string.upload_scan_filter_enhanced
+                        ScanFilterMode.BLACK_WHITE -> R.string.upload_scan_filter_bw
+                        ScanFilterMode.GRAYSCALE -> R.string.upload_scan_filter_gray
+                    }
+                    FilterChip(
+                        selected = filterMode == mode,
+                        enabled = !generating,
+                        onClick = { filterMode = mode },
+                        label = { Text(stringResource(labelRes)) },
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = pages.isNotEmpty() && !generating,
-                onClick = {
-                    generating = true
-                    errorMsg = null
-                    scope.launch {
-                        val outFile = withContext(Dispatchers.IO) {
-                            buildPdfFromPages(
-                                context = context,
-                                pageUris = pages.toList(),
-                                rotationsDeg = pageRotations.toList(),
-                                baseName = pdfName,
-                                filterMode = filterMode,
-                                cropMarginPct = cropMarginPct,
-                                embedOcrLayer = embedOcrLayer,
-                            )
-                        }
-                        generating = false
-                        if (outFile != null && outFile.isFile) {
-                            onPdfReady(Uri.fromFile(outFile))
-                        } else {
-                            errorMsg = buildFailedMsg
-                        }
-                    }
-                },
-            ) {
+
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    if (generating) {
-                        stringResource(R.string.upload_scan_creating)
-                    } else {
-                        stringResource(R.string.upload_scan_create)
-                    },
+                    text = stringResource(R.string.upload_scan_crop_margin, cropMarginPct),
+                    style = TgTypography.Caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = cropMarginPct.toFloat(),
+                    onValueChange = { cropMarginPct = it.toInt().coerceIn(0, 20) },
+                    valueRange = 0f..20f,
+                    enabled = !generating,
                 )
             }
-        },
-        dismissButton = {
-            TextButton(enabled = !generating, onClick = onDismiss) {
-                Text(stringResource(R.string.upload_zip_cancel))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(
+                        value = embedOcrLayer,
+                        role = Role.Switch,
+                        onValueChange = { embedOcrLayer = it },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.upload_scan_ocr_layer),
+                        style = TgTypography.Display.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.upload_scan_ocr_desc),
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = embedOcrLayer, onCheckedChange = null)
             }
-        },
-    )
+
+            if (errorMsg != null) {
+                Text(
+                    text = errorMsg!!,
+                    style = TgTypography.Caption,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(enabled = !generating, onClick = onDismiss) {
+                    Text(stringResource(R.string.upload_zip_cancel))
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    enabled = pages.isNotEmpty() && !generating,
+                    onClick = {
+                        generating = true
+                        errorMsg = null
+                        scope.launch {
+                            val outFile = withContext(Dispatchers.IO) {
+                                buildPdfFromPages(
+                                    context = context,
+                                    pageUris = pages.toList(),
+                                    rotationsDeg = pageRotations.toList(),
+                                    baseName = pdfName,
+                                    filterMode = filterMode,
+                                    cropMarginPct = cropMarginPct,
+                                    embedOcrLayer = embedOcrLayer,
+                                )
+                            }
+                            generating = false
+                            if (outFile != null && outFile.isFile) {
+                                onPdfReady(Uri.fromFile(outFile))
+                            } else {
+                                errorMsg = buildFailedMsg
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        if (generating) {
+                            stringResource(R.string.upload_scan_creating)
+                        } else {
+                            stringResource(R.string.upload_scan_create)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerPageRow(
+    context: Context,
+    idx: Int,
+    lastIndex: Int,
+    pageUri: Uri,
+    generating: Boolean,
+    onRotate: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val thumbBitmap by produceState<Bitmap?>(initialValue = null, pageUri) {
+        value = withContext(Dispatchers.IO) {
+            decodeBoundedScanBitmap(context, pageUri, 120)
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumbBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(40.dp),
+                )
+            } else {
+                Icon(
+                    Icons.Filled.PhotoLibrary,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = stringResource(R.string.upload_scan_page_label, idx + 1),
+            style = TgTypography.Display.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            enabled = !generating,
+            onClick = onRotate,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                Icons.Filled.RotateRight,
+                contentDescription = stringResource(R.string.upload_scan_rotate_page),
+            )
+        }
+        IconButton(
+            enabled = idx > 0 && !generating,
+            onClick = onMoveUp,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                Icons.Filled.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.upload_scan_move_up),
+            )
+        }
+        IconButton(
+            enabled = idx < lastIndex && !generating,
+            onClick = onMoveDown,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.upload_scan_move_down),
+            )
+        }
+        IconButton(
+            enabled = !generating,
+            onClick = onRemove,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = stringResource(R.string.upload_scan_remove),
+            )
+        }
+    }
 }
 
 private fun buildPdfFromPages(

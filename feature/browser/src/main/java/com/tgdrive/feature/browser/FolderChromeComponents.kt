@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -29,22 +31,27 @@ import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +131,10 @@ internal fun VirtualBreadcrumbBar(
 ) {
     val segments = virtualPath.split('/').filter { it.isNotEmpty() }
     var menuOpen by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(virtualPath) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -133,7 +144,7 @@ internal fun VirtualBreadcrumbBar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(scrollState),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
@@ -161,6 +172,8 @@ internal fun VirtualBreadcrumbBar(
                         text = seg,
                         fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
                         color = if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -493,17 +506,21 @@ internal fun VirtualSubfoldersRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FolderMultiSelectBottomBar(
     hasSelectedEncrypted: Boolean,
     onDownload: () -> Unit,
-    onDecrypt: () -> Unit,
+    onDecrypt: () -> Unit = {},
     onStar: (() -> Unit)? = null,
     onPinOffline: (() -> Unit)? = null,
-    onExportZip: () -> Unit,
+    onExportZip: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
+    var showMoreSheet by remember { mutableStateOf(false) }
+    val hasMoreActions = onStar != null || onPinOffline != null || hasSelectedEncrypted || onExportZip != null
+
     Surface(
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
@@ -530,40 +547,6 @@ internal fun FolderMultiSelectBottomBar(
                     modifier = Modifier.weight(1f),
                     onClick = onDownload,
                 )
-                if (onStar != null) {
-                    MultiSelectBarAction(
-                        icon = Icons.Filled.Star,
-                        label = stringResource(R.string.browser_action_star_short),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                        onClick = onStar,
-                    )
-                }
-                if (onPinOffline != null) {
-                    MultiSelectBarAction(
-                        icon = Icons.Filled.OfflinePin,
-                        label = stringResource(R.string.browser_action_pin_short),
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.weight(1f),
-                        onClick = onPinOffline,
-                    )
-                }
-                if (hasSelectedEncrypted) {
-                    MultiSelectBarAction(
-                        icon = Icons.Filled.LockOpen,
-                        label = stringResource(R.string.browser_action_decrypt_short),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                        onClick = onDecrypt,
-                    )
-                }
-                MultiSelectBarAction(
-                    icon = Icons.Filled.FolderZip,
-                    label = stringResource(R.string.browser_action_zip_short),
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.weight(1f),
-                    onClick = onExportZip,
-                )
                 if (onMove != null) {
                     MultiSelectBarAction(
                         icon = Icons.Filled.DriveFileMove,
@@ -582,8 +565,115 @@ internal fun FolderMultiSelectBottomBar(
                         onClick = onDelete,
                     )
                 }
+                if (hasMoreActions) {
+                    MultiSelectBarAction(
+                        icon = Icons.Filled.MoreHoriz,
+                        label = stringResource(R.string.browser_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        onClick = { showMoreSheet = true },
+                    )
+                }
             }
         }
+    }
+
+    if (showMoreSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            sheetState = sheetState,
+            shape = TgShapes.BottomSheet,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.browser_more_actions_title),
+                    style = TgTypography.Display.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                if (onStar != null) {
+                    MultiSelectSheetRow(
+                        icon = Icons.Filled.Star,
+                        label = stringResource(R.string.browser_action_star_short),
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            showMoreSheet = false
+                            onStar()
+                        },
+                    )
+                }
+                if (onPinOffline != null) {
+                    MultiSelectSheetRow(
+                        icon = Icons.Filled.OfflinePin,
+                        label = stringResource(R.string.browser_action_pin_short),
+                        tint = MaterialTheme.colorScheme.secondary,
+                        onClick = {
+                            showMoreSheet = false
+                            onPinOffline()
+                        },
+                    )
+                }
+                if (hasSelectedEncrypted) {
+                    MultiSelectSheetRow(
+                        icon = Icons.Filled.LockOpen,
+                        label = stringResource(R.string.browser_action_decrypt_short),
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            showMoreSheet = false
+                            onDecrypt()
+                        },
+                    )
+                }
+                if (onExportZip != null) {
+                    MultiSelectSheetRow(
+                        icon = Icons.Filled.FolderZip,
+                        label = stringResource(R.string.browser_action_zip_short),
+                        tint = MaterialTheme.colorScheme.secondary,
+                        onClick = {
+                            showMoreSheet = false
+                            onExportZip()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectSheetRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = TgTypography.Display.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

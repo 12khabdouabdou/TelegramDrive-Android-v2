@@ -1,8 +1,10 @@
 package com.tgdrive.feature.browser
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderZip
@@ -40,7 +44,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,7 +56,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -67,8 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,9 +81,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
@@ -121,7 +122,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.io.File
 import java.util.Collections
 import javax.inject.Inject
 
@@ -133,6 +133,7 @@ data class CategoryFilesUiState(
     val query: String = "",
     val sort: FileSort = FileSort.DATE_DESC,
     val viewMode: FileViewMode = FileViewMode.GRID,
+    val selectedIds: Set<Pair<Long, Long>> = emptySet(),
     val hasSavedPassphrase: Boolean = false,
 )
 
@@ -154,7 +155,7 @@ class CategoryFilesViewModel @Inject constructor(
 
     private val _filter = MutableStateFlow(FileFilter.VIDEOS)
     private val _query = MutableStateFlow("")
-    private val _sort = MutableStateFlow(FileSort.DATE_DESC)
+    private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _systemChatId = MutableStateFlow<Long?>(null)
     private val _savedChatId = MutableStateFlow(0L)
     private val _snackbar = MutableStateFlow<String?>(null)
@@ -238,17 +239,17 @@ class CategoryFilesViewModel @Inject constructor(
         combine(
             activeCategoryFilesFlow,
             folderDao.observeAll(),
-        ) { files, folders -> files to folders },
+            _selected,
+        ) { files, folders, selected -> Triple(files, folders, selected) },
         combine(
             _filter,
             _query,
-            _sort,
             preferences.data,
-        ) { filter, query, sort, prefs ->
-            CategoryControls(filter, query, sort, prefs.fileViewMode, prefs.lockedFolderIdsAsLong())
+        ) { filter, query, prefs ->
+            CategoryControls(filter, query, prefs.fileSort, prefs.fileViewMode, prefs.lockedFolderIdsAsLong())
         },
         _savedChatId,
-    ) { (files, folders), controls, savedId ->
+    ) { (files, folders, selected), controls, savedId ->
         val q = controls.query.trim().lowercase()
         val lockedFolders = controls.lockedFolderIds
         val filtered = files
@@ -269,12 +270,14 @@ class CategoryFilesViewModel @Inject constructor(
             query = controls.query,
             sort = controls.sort,
             viewMode = controls.viewMode,
+            selectedIds = selected,
             hasSavedPassphrase = backupCrypto.hasVaultPassphrase(),
         )
     }.flowOn(dispatchers.default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryFilesUiState())
 
     fun setFilter(filter: FileFilter) {
+        _selected.value = emptySet()
         _filter.value = filter
     }
 
@@ -283,7 +286,77 @@ class CategoryFilesViewModel @Inject constructor(
     }
 
     fun setSort(sort: FileSort) {
-        _sort.value = sort
+        viewModelScope.launch(dispatchers.io) {
+            preferences.update { it.copy(fileSort = sort) }
+        }
+    }
+
+    fun toggleSelection(chatId: Long, messageId: Long) {
+        val key = chatId to messageId
+        _selected.value = if (key in _selected.value) _selected.value - key else _selected.value + key
+    }
+
+    fun selectAll() {
+        val visible = state.value.items.mapTo(mutableSetOf()) { it.chatId to it.messageId }
+        _selected.value = if (_selected.value.size == visible.size && visible.isNotEmpty()) emptySet() else visible
+    }
+
+    fun clearSelection() {
+        _selected.value = emptySet()
+    }
+
+    fun downloadSelected() {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) return
+        targets.forEach { quickFileActions.downloadFile(it) }
+        _selected.value = emptySet()
+        _snackbar.value = appContext.getString(R.string.vault_download_enqueued_count, targets.size)
+    }
+
+    fun starSelected() {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { quickFileActions.toggleStar(it) }
+            _selected.value = emptySet()
+            _snackbar.value = appContext.getString(R.string.browser_starred_count, targets.size)
+        }
+    }
+
+    fun pinSelectedOffline() {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { quickFileActions.togglePinOffline(it) }
+            _selected.value = emptySet()
+            _snackbar.value = appContext.getString(R.string.browser_pinned_offline_count, targets.size)
+        }
+    }
+
+    fun trashSelected() {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { quickFileActions.trashItem(it) }
+            _selected.value = emptySet()
+            _snackbar.value = appContext.getString(R.string.trash_moved_snackbar, targets.size)
+        }
+    }
+
+    fun moveSelectedToFolder(targetChatId: Long, targetVirtualPath: String) {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            var lastMsg: String? = null
+            targets.forEach { lastMsg = quickFileActions.moveItemToChat(it, targetChatId, targetVirtualPath) }
+            _selected.value = emptySet()
+            _snackbar.value = lastMsg
+        }
     }
 
     fun toggleViewMode() {
@@ -393,7 +466,29 @@ class CategoryFilesViewModel @Inject constructor(
     fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note) } }
     fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked) } }
     fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName) } }
-    fun moveFileToFolder(item: FileCacheEntity, targetChatId: Long) { viewModelScope.launch { _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId) } }
+    fun moveFileToFolder(
+        item: FileCacheEntity,
+        targetChatId: Long,
+        targetVirtualPath: String = "",
+    ) {
+        viewModelScope.launch {
+            _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+        }
+    }
+    fun copyFileToFolder(
+        item: FileCacheEntity,
+        targetChatId: Long,
+        targetVirtualPath: String = "",
+    ) {
+        viewModelScope.launch {
+            _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+        }
+    }
+    suspend fun loadSubfoldersForChat(chatId: Long): List<String> =
+        quickFileActions.loadSubfoldersForChat(chatId)
+    fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
+        quickFileActions.createSubfolderInChat(chatId, fullVirtualPath)
+    }
     fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
     suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
         runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
@@ -445,15 +540,26 @@ fun CategoryFilesScreen(
     val decryptDialog by vm.decryptDialog.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val noAppMsg = stringResource(R.string.browser_no_app_error)
     var searchExpanded by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showMultiMoveSheet by remember { mutableStateOf(false) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var renameTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
-    var moveTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
     val savedTitle = stringResource(R.string.browser_saved_messages)
+    val selectionMode = state.selectedIds.isNotEmpty()
+
+    BackHandler(enabled = selectionMode || searchExpanded) {
+        when {
+            selectionMode -> vm.clearSelection()
+            searchExpanded -> {
+                searchExpanded = false
+                vm.setQuery("")
+            }
+        }
+    }
 
     LaunchedEffect(snackbarMsg) {
         val msg = snackbarMsg ?: return@LaunchedEffect
@@ -488,8 +594,13 @@ fun CategoryFilesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    if (searchExpanded) {
-                        OutlinedTextField(
+                    when {
+                        selectionMode -> Text(
+                            text = stringResource(R.string.browser_selected_count, state.selectedIds.size),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        searchExpanded -> OutlinedTextField(
                             value = state.query,
                             onValueChange = vm::setQuery,
                             placeholder = { Text(stringResource(R.string.browser_search)) },
@@ -506,8 +617,7 @@ fun CategoryFilesScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    } else {
-                        Text(
+                        else -> Text(
                             text = stringResource(titleRes),
                             style = TgTypography.Display.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -517,81 +627,107 @@ fun CategoryFilesScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = {
-                            if (searchExpanded) {
-                                searchExpanded = false
-                                vm.setQuery("")
-                            } else {
-                                onBack()
+                            when {
+                                selectionMode -> vm.clearSelection()
+                                searchExpanded -> {
+                                    searchExpanded = false
+                                    vm.setQuery("")
+                                }
+                                else -> onBack()
                             }
                         },
                     ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            if (selectionMode) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.browser_back),
                         )
                     }
                 },
                 actions = {
-                    if (!searchExpanded) {
-                        IconButton(onClick = { searchExpanded = true }) {
+                    if (selectionMode) {
+                        IconButton(onClick = vm::selectAll) {
                             Icon(
-                                Icons.Filled.Search,
-                                contentDescription = stringResource(R.string.browser_search),
+                                Icons.Filled.SelectAll,
+                                contentDescription = stringResource(R.string.browser_action_select_all),
                             )
                         }
-                    }
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = stringResource(R.string.browser_action_sort),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                        ) {
-                            listOf(
-                                FileSort.DATE_DESC to R.string.browser_sort_date_desc,
-                                FileSort.NAME_ASC to R.string.browser_sort_name_asc,
-                                FileSort.SIZE_DESC to R.string.browser_sort_size_desc,
-                            ).forEach { (sortOpt, labelId) ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(labelId)) },
-                                    trailingIcon = if (state.sort == sortOpt) {
-                                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        vm.setSort(sortOpt)
-                                        showSortMenu = false
-                                    },
+                    } else {
+                        if (!searchExpanded) {
+                            IconButton(onClick = { searchExpanded = true }) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = stringResource(R.string.browser_search),
                                 )
                             }
                         }
-                    }
-                    IconButton(onClick = vm::toggleViewMode) {
-                        Icon(
-                            imageVector = if (state.viewMode == FileViewMode.GRID) {
-                                Icons.AutoMirrored.Filled.ViewList
-                            } else {
-                                Icons.Filled.GridView
-                            },
-                            contentDescription = stringResource(
-                                if (state.viewMode == FileViewMode.GRID) {
-                                    R.string.browser_view_list
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = stringResource(R.string.browser_action_sort),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                            ) {
+                                listOf(
+                                    FileSort.DATE_DESC to R.string.browser_sort_date_desc,
+                                    FileSort.DATE_ASC to R.string.browser_sort_date_asc,
+                                    FileSort.NAME_ASC to R.string.browser_sort_name_asc,
+                                    FileSort.NAME_DESC to R.string.browser_sort_name_desc,
+                                    FileSort.SIZE_DESC to R.string.browser_sort_size_desc,
+                                    FileSort.SIZE_ASC to R.string.browser_sort_size_asc,
+                                ).forEach { (sortOpt, labelId) ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(labelId)) },
+                                        trailingIcon = if (state.sort == sortOpt) {
+                                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            vm.setSort(sortOpt)
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = vm::toggleViewMode) {
+                            Icon(
+                                imageVector = if (state.viewMode == FileViewMode.GRID) {
+                                    Icons.AutoMirrored.Filled.ViewList
                                 } else {
-                                    R.string.browser_view_grid
+                                    Icons.Filled.GridView
                                 },
-                            ),
-                        )
+                                contentDescription = stringResource(
+                                    if (state.viewMode == FileViewMode.GRID) {
+                                        R.string.browser_view_list
+                                    } else {
+                                        R.string.browser_view_grid
+                                    },
+                                ),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
             )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                FolderMultiSelectBottomBar(
+                    hasSelectedEncrypted = false,
+                    onDownload = vm::downloadSelected,
+                    onStar = vm::starSelected,
+                    onPinOffline = vm::pinSelectedOffline,
+                    onMove = { showMultiMoveSheet = true },
+                    onDelete = vm::trashSelected,
+                )
+            }
         },
     ) { pad ->
         if (state.items.isEmpty()) {
@@ -621,21 +757,31 @@ fun CategoryFilesScreen(
             ) {
                 items(state.items, key = { "${it.chatId}_${it.messageId}" }, contentType = { "category_grid_item" }) { item ->
                     val folderTitle = state.folderNames[item.chatId] ?: savedTitle
+                    val isSelected = (item.chatId to item.messageId) in state.selectedIds
                     LaunchedEffect(item.chatId, item.messageId) { vm.requestThumbnail(item) }
                     CategoryGridItem(
                         item = item,
                         folderTitle = folderTitle,
+                        isSelected = isSelected,
                         onClick = {
-                            vm.openFile(
-                                file = item,
-                                folderTitle = folderTitle,
-                                onOpenVideo = onOpenVideo,
-                                onOpenImage = onOpenImage,
-                                onOpenPdf = onOpenPdf,
-                                onOpenZip = onOpenZip,
-                                onOpenText = onOpenText,
-                                onOpenFolder = onOpenFolder,
-                            )
+                            if (selectionMode) {
+                                vm.toggleSelection(item.chatId, item.messageId)
+                            } else {
+                                vm.openFile(
+                                    file = item,
+                                    folderTitle = folderTitle,
+                                    onOpenVideo = onOpenVideo,
+                                    onOpenImage = onOpenImage,
+                                    onOpenPdf = onOpenPdf,
+                                    onOpenZip = onOpenZip,
+                                    onOpenText = onOpenText,
+                                    onOpenFolder = onOpenFolder,
+                                )
+                            }
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.toggleSelection(item.chatId, item.messageId)
                         },
                         onMore = { detailsItem = item },
                     )
@@ -650,23 +796,37 @@ fun CategoryFilesScreen(
                     .padding(pad)
                     .navigationBarsPadding(),
             ) {
-                items(state.items, key = { "${it.chatId}_${it.messageId}" }, contentType = { "category_grid_item" }) { item ->
+                items(
+                    items = state.items,
+                    key = { "${it.chatId}_${it.messageId}" },
+                    contentType = { "category_list_item" },
+                ) { item ->
                     val folderTitle = state.folderNames[item.chatId] ?: savedTitle
+                    val isSelected = (item.chatId to item.messageId) in state.selectedIds
                     LaunchedEffect(item.chatId, item.messageId) { vm.requestThumbnail(item) }
                     CategoryListItem(
                         item = item,
                         folderTitle = folderTitle,
+                        isSelected = isSelected,
                         onClick = {
-                            vm.openFile(
-                                file = item,
-                                folderTitle = folderTitle,
-                                onOpenVideo = onOpenVideo,
-                                onOpenImage = onOpenImage,
-                                onOpenPdf = onOpenPdf,
-                                onOpenZip = onOpenZip,
-                                onOpenText = onOpenText,
-                                onOpenFolder = onOpenFolder,
-                            )
+                            if (selectionMode) {
+                                vm.toggleSelection(item.chatId, item.messageId)
+                            } else {
+                                vm.openFile(
+                                    file = item,
+                                    folderTitle = folderTitle,
+                                    onOpenVideo = onOpenVideo,
+                                    onOpenImage = onOpenImage,
+                                    onOpenPdf = onOpenPdf,
+                                    onOpenZip = onOpenZip,
+                                    onOpenText = onOpenText,
+                                    onOpenFolder = onOpenFolder,
+                                )
+                            }
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.toggleSelection(item.chatId, item.messageId)
                         },
                         onMore = { detailsItem = item },
                     )
@@ -675,65 +835,40 @@ fun CategoryFilesScreen(
         }
     }
 
-    detailsItem?.let { item ->
-        val isEncrypted = BackupCrypto.isEncryptedFileName(item.fileName)
-        FileDetailsSheet(
-            item = item,
-            isDownloaded = vm.isDownloaded(item),
-            isPinnedOffline = item.isPinnedOffline,
-            onDownload = { vm.downloadFile(item) },
-            onCopyToDownloads = { vm.copyToDownloads(item) },
-            onMove = { moveTarget = item },
-            onDelete = { vm.deleteFile(item) },
-            onToggleStar = { vm.toggleStar(item) },
-            onTogglePinOffline = { vm.togglePinOffline(item) },
-            onShareLink = { vm.shareLink(item) },
-            onDecrypt = if (isEncrypted) ({ vm.startDecryptFlow(item) }) else null,
-            onSaveNote = { note -> vm.saveNote(item, note) },
-            onToggleLock = { vm.setLocked(item, !item.isLocked) },
-            onRename = { renameTarget = item },
-            onSendCopy = if (isEncrypted) null else ({ vm.sendCopy(item, context) }),
-            onDismiss = { detailsItem = null },
-        )
-    }
+    FileActionHost(
+        detailsItem = detailsItem,
+        onDismissDetails = { detailsItem = null },
+        isDownloaded = vm::isDownloaded,
+        onDownload = vm::downloadFile,
+        onCopyToDownloads = vm::copyToDownloads,
+        onDelete = vm::deleteFile,
+        onToggleStar = vm::toggleStar,
+        onTogglePinOffline = vm::togglePinOffline,
+        onShareLink = vm::shareLink,
+        onDecrypt = vm::startDecryptFlow,
+        onSaveNote = vm::saveNote,
+        onToggleLock = { item -> vm.setLocked(item, !item.isLocked) },
+        onRename = vm::renameFile,
+        onMoveToFolder = vm::moveFileToFolder,
+        onCopyToFolder = vm::copyFileToFolder,
+        loadFolders = vm::listFoldersForMove,
+        loadSubfolders = vm::loadSubfoldersForChat,
+        onCreateSubfolder = vm::createSubfolderInChat,
+        onSendCopy = { item -> vm.sendCopy(item, context) },
+    )
 
-    renameTarget?.let { target ->
-        var nameDraft by remember(target) { mutableStateOf(target.fileName) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(stringResource(R.string.details_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.renameFile(target, nameDraft)
-                        renameTarget = null
-                    },
-                ) { Text(stringResource(R.string.details_rename)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
-            },
-        )
-    }
-
-    moveTarget?.let { target ->
-        MoveTargetPickerDialog(
-            excludeChatId = target.chatId,
+    if (showMultiMoveSheet) {
+        MoveToFolderSheet(
+            isCopy = false,
+            initialChatId = null,
             loadFolders = vm::listFoldersForMove,
-            onPick = { folder ->
-                vm.moveFileToFolder(target, folder.chatId)
-                moveTarget = null
+            loadSubfolders = vm::loadSubfoldersForChat,
+            onCreateSubfolder = vm::createSubfolderInChat,
+            onConfirm = { targetChatId, targetVirtualPath ->
+                showMultiMoveSheet = false
+                vm.moveSelectedToFolder(targetChatId, targetVirtualPath)
             },
-            onDismiss = { moveTarget = null },
+            onDismiss = { showMultiMoveSheet = false },
         )
     }
 
@@ -769,28 +904,30 @@ fun CategoryFilesScreen(
 private fun CategoryGridItem(
     item: FileCacheEntity,
     folderTitle: String,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onMore: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
-    var loadFailed by remember(item.thumbnailPath) { mutableStateOf(false) }
-    val thumbRequest = remember(item.thumbnailPath, context) {
-        item.thumbnailPath
-            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-            ?.let { path ->
-                ImageRequest.Builder(context)
-                    .data(File(path))
-                    .size(Size(360, 360))
-                    .crossfade(false)
-                    .build()
-            }
-    }
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp),
     ) {
         Box(
@@ -801,16 +938,44 @@ private fun CategoryGridItem(
                 .background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (!loadFailed && thumbRequest != null) {
-                AsyncImage(
-                    model = thumbRequest,
-                    contentDescription = item.fileName,
-                    contentScale = ContentScale.Crop,
-                    onError = { loadFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            FileThumbnail(
+                item = item,
+                fallbackIcon = icon,
+                fallbackTint = tint,
+                sizePx = 360,
+                encryptedPreviewFingerprint = null,
+                fallbackIconSize = 28.dp,
+            )
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+                        .padding(3.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             } else {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
+                IconButton(
+                    onClick = onMore,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(38.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.browser_action_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -837,29 +1002,31 @@ private fun CategoryGridItem(
 private fun CategoryListItem(
     item: FileCacheEntity,
     folderTitle: String,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onMore: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
-    var loadFailed by remember(item.thumbnailPath) { mutableStateOf(false) }
-    val thumbRequest = remember(item.thumbnailPath, context) {
-        item.thumbnailPath
-            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
-            ?.let { path ->
-                ImageRequest.Builder(context)
-                    .data(File(path))
-                    .size(Size(160, 160))
-                    .crossfade(false)
-                    .build()
-            }
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -870,16 +1037,22 @@ private fun CategoryListItem(
                 .background(tint.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (!loadFailed && thumbRequest != null) {
-                AsyncImage(
-                    model = thumbRequest,
-                    contentDescription = item.fileName,
-                    contentScale = ContentScale.Crop,
-                    onError = { loadFailed = true },
-                    modifier = Modifier.fillMaxSize(),
+            if (isSelected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
                 )
             } else {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                FileThumbnail(
+                    item = item,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 160,
+                    encryptedPreviewFingerprint = null,
+                    fallbackIconSize = 20.dp,
+                )
             }
         }
         Column(

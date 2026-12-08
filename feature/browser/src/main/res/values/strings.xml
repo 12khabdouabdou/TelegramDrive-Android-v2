@@ -626,4 +626,13 @@
     <string name="home_tab_empty_title">Nothing here yet</string>
     <string name="home_tab_empty_desc">Upload files or create a folder to see your activity and suggestions here.</string>
     <string name="home_upload_action">Upload files</string>
+    <string name="browser_cached_badge">Cached locally</string>
+    <string name="browser_uploads_more">+%1$d more uploads — tap to open Transfers</string>
+    <string name="browser_more_actions_title">More actions</string>
+    <string name="folders_storage_breakdown_title">Storage breakdown</string>
+    <string name="folders_storage_breakdown_summary">%1$s across %2$d file(s)</string>
+    <string name="folders_count_size_subtitle">%1$d file(s) · %2$s</string>
+    <string name="folders_saved_count_size_subtitle">%1$d file(s) · %2$s · Sync files here directly</string>
+    <string name="browser_starred_count">Updated starred status for %1$d item(s)</string>
+    <string name="browser_pinned_offline_count">Updated offline pin for %1$d item(s)</string>
 </resources>

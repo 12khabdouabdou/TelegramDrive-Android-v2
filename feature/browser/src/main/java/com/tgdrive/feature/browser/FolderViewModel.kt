@@ -747,6 +747,11 @@ class FolderViewModel
                     bulkDeleteManager.activeJobs,
                     _isFolderPinnedOffline,
                     _folderMeta,
+                    downloadManager.state.map { st ->
+                        st.items
+                            .filter { it.status == DownloadStatus.DONE && !it.localPath.isNullOrBlank() }
+                            .map { it.chatId to it.id }
+                    }.distinctUntilChanged(),
                 ) { array ->
                     array
                 },
@@ -760,8 +765,13 @@ class FolderViewModel
                 val allBulkDeletes = fastTail[3] as List<BulkDeleteProgress>
                 val folderPinnedOffline = fastTail[4] as Boolean
                 val folderMeta = fastTail[5] as FolderEntity?
+                @Suppress("UNCHECKED_CAST")
+                val cachedPairs = fastTail[6] as List<Pair<Long, Long>>
                 val role = FolderAccessRole.fromRaw(folderMeta?.accessRole).name
                 val boundId = derived.boundId
+                val cachedMessageIds = cachedPairs
+                    .filter { (cid, _) -> boundId == null || cid == 0L || cid == boundId }
+                    .mapTo(mutableSetOf()) { (_, mid) -> mid }
                 val chatBulkDeletes = allBulkDeletes.filter {
                     boundId == null || it.chatId == boundId
                 }
@@ -794,6 +804,7 @@ class FolderViewModel
                     encryptedPreviewFingerprint = derived.encryptedPreviewFingerprint,
                     thumbRefreshNonce = thumbRefreshNonce,
                     thumbReadyVersions = thumbReadyVersions,
+                    cachedMessageIds = cachedMessageIds,
                     activeBulkDeletes = chatBulkDeletes,
                     isFolderLockedByPref = derived.isFolderLockedByPref,
                     isFolderLockRequired = derived.isFolderLockRequired,

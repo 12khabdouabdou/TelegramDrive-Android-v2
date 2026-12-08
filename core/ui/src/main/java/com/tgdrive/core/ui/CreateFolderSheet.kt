@@ -43,6 +43,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
+val FolderColorPalette: List<Int> = listOf(
+    0xFF2D8CF0.toInt(),
+    0xFF00C9B1.toInt(),
+    0xFFF5A623.toInt(),
+    0xFFE05252.toInt(),
+    0xFF8B5CF6.toInt(),
+    0xFF4CAF7D.toInt(),
+    0xFFEC4899.toInt(),
+    0xFF06B6D4.toInt(),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateFolderSheet(
@@ -104,21 +115,11 @@ fun CreateFolderSheet(
                 style = TgTypography.Caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val palette = listOf(
-                0xFF2D8CF0.toInt(),
-                0xFF34C759.toInt(),
-                0xFFFF9500.toInt(),
-                0xFFFF3B30.toInt(),
-                0xFFAF52DE.toInt(),
-                0xFF00C7BE.toInt(),
-                0xFFFFCC00.toInt(),
-                0xFF5856D6.toInt(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                palette.forEach { argb ->
+                FolderColorPalette.forEach { argb ->
                     val selected = state.color == argb
                     Box(
                         modifier = Modifier

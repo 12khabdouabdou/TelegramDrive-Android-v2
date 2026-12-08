@@ -39,4 +39,11 @@
     <string name="transfers_encrypted">Encrypted</string>
     <string name="transfers_decrypted_saved">Saved to Downloads</string>
     <string name="transfers_open_failed">No app found to open this file</string>
+    <string name="transfers_more_actions">More transfer actions</string>
+    <string name="transfers_search_hint">Search transfers…</string>
+    <string name="transfers_clear_search">Clear search</string>
+    <string name="transfers_filter_all">All</string>
+    <string name="transfers_filter_uploads">Uploads</string>
+    <string name="transfers_filter_downloads">Downloads</string>
+    <string name="transfers_filter_failed">Failed</string>
 </resources>
