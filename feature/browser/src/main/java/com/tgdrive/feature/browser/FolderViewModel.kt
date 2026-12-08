@@ -2181,7 +2181,7 @@ class FolderViewModel
         }
 
         fun prepareExportForFolder(folderTitle: String): BatchExportDraft? {
-            val curPath = _currentVirtualPath.value
+            val curPath = normalizeVirtualPath(_virtualPath.value)
             val nonLocked = _items.value.filterNot { it.isLocked }
             val items = if (curPath.isEmpty()) {
                 nonLocked
@@ -2228,7 +2228,7 @@ class FolderViewModel
                 showSnackbar(appContext.getString(R.string.browser_export_empty))
                 return null
             }
-            val curPath = _currentVirtualPath.value
+            val curPath = normalizeVirtualPath(_virtualPath.value)
             val defaultName = curPath.substringAfterLast('/').ifBlank {
                 folderTitle.ifBlank { "Export" }
             }

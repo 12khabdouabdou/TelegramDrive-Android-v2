@@ -29,6 +29,7 @@ import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.BatchExportRequest
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
+import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.ExportDestination
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
@@ -864,6 +865,35 @@ class VaultViewModel @Inject constructor(
             baseVirtualPath = "",
             defaultSubfolderName = "Vault",
         )
+    }
+
+    private suspend fun ensureLocalFile(item: FileCacheEntity): File? {
+        getLocalPath(item.chatId, item.messageId)?.let(::File)?.let { return it }
+        if (item.remoteId.isBlank()) return null
+        enqueueDownload(item)
+        val terminal = downloadManager.state
+            .map { st ->
+                st.items.find { it.id == item.messageId && (it.chatId == 0L || it.chatId == item.chatId) }
+            }
+            .first { dl ->
+                dl == null ||
+                    dl.status == DownloadStatus.DONE ||
+                    dl.status == DownloadStatus.FAILED ||
+                    dl.status == DownloadStatus.PAUSED ||
+                    dl.status == DownloadStatus.CANCELLED
+            }
+        return when (terminal?.status) {
+            DownloadStatus.DONE -> terminal.localPath?.let(::File)?.takeIf { it.isFile }
+            DownloadStatus.PAUSED -> {
+                _error.value = terminal.errorMessage ?: "Download paused (waiting for Wi-Fi)"
+                null
+            }
+            DownloadStatus.FAILED -> {
+                _error.value = terminal.errorMessage ?: "Download failed"
+                null
+            }
+            else -> null
+        }
     }
 
     private fun enqueueDownload(item: FileCacheEntity) {
