@@ -29,14 +29,7 @@ class UploadTracker @Inject constructor(
     /** Secondary constructor kept for existing JVM unit tests. */
     constructor(ctx: Context) : this(
         ctx = ctx,
-        queueStore = UploadQueueStore.createForTest(
-            File(
-                ctx.filesDir?.takeIf { runCatching { it.path }.getOrNull() != null }
-                    ?: ctx.cacheDir?.takeIf { runCatching { it.path }.getOrNull() != null }
-                    ?: File("build/tmp"),
-                "upload_queue.json",
-            ),
-        ),
+        queueStore = createTestQueueStore(ctx),
         dispatchers = DefaultDispatchersProvider(),
     )
 
@@ -430,6 +423,13 @@ class UploadTracker @Inject constructor(
         const val PROGRESS_EMIT_INTERVAL_MS = 150L
         const val PROGRESS_PERSIST_INTERVAL_MS = 3_000L
         const val PROGRESS_PERSIST_DELTA = 0.05f
+
+        private fun createTestQueueStore(ctx: Context): UploadQueueStore {
+            val baseDir = ctx.filesDir?.takeIf { runCatching { it.path }.getOrNull() != null }
+                ?: ctx.cacheDir?.takeIf { runCatching { it.path }.getOrNull() != null }
+                ?: File("build/tmp")
+            return UploadQueueStore.createForTest(File(baseDir, "upload_queue.json"))
+        }
     }
 }
 
