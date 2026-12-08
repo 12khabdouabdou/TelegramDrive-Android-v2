@@ -568,6 +568,9 @@ fun VaultScreen(
         var errMsg by remember { mutableStateOf<String?>(null) }
         var mismatchDetected by remember { mutableStateOf(false) }
         val mismatchText = stringResource(R.string.vault_passphrase_cloud_mismatch)
+        val shortPassErr = stringResource(R.string.vault_passphrase_short_err)
+        val mismatchPassErr = stringResource(R.string.vault_passphrase_mismatch_err)
+        val savePassErr = stringResource(R.string.vault_passphrase_save_err)
 
         AlertDialog(
             onDismissRequest = { if (!state.passphraseBusy) showPassphraseDialog = false },
@@ -751,9 +754,6 @@ fun VaultScreen(
                 onDismiss = { showPasswordEditor = false },
             )
         } else {
-            val shortPassErr = stringResource(R.string.vault_passphrase_short_err)
-            val mismatchPassErr = stringResource(R.string.vault_passphrase_mismatch_err)
-            val savePassErr = stringResource(R.string.vault_passphrase_save_err)
             AlertDialog(
                 onDismissRequest = { showVaultLockDialog = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
