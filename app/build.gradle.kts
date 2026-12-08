@@ -97,6 +97,8 @@ android {
             excludes += "/META-INF/INDEX.LIST"
             excludes += "/META-INF/io.netty.versions.properties"
             excludes += "/META-INF/DEPENDENCIES"
+            excludes += "/META-INF/LICENSE.md"
+            excludes += "/META-INF/LICENSE-notice.md"
             // TDLib native libs must NOT be split-apk'd out unless we use splits
             pickFirsts += "**/libtdjni.so"
         }
