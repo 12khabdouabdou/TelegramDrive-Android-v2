@@ -12,13 +12,16 @@ import coil.imageLoader
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
+import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
+import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.db.entity.TrashEntryEntity
 import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
@@ -102,6 +105,7 @@ enum class VaultPassphraseSaveStatus {
 class VaultViewModel @Inject constructor(
     private val fileCacheDao: FileCacheDao,
     private val folderDao: FolderDao,
+    private val trashEntryDao: TrashEntryDao,
     private val preferences: AppPreferences,
     private val biometricHelper: BiometricHelper,
     private val accessLockManager: AccessLockManager,
@@ -502,6 +506,64 @@ class VaultViewModel @Inject constructor(
             }
             _selected.value = emptySet()
             _snackbar.value = appContext.getString(R.string.vault_unhidden_count, targets.size)
+        }
+    }
+
+    fun downloadSelected() {
+        val selectedKeys = _selected.value
+        val targets = state.value.items.filter {
+            (it.chatId to it.messageId) in selectedKeys && it.remoteId.isNotBlank()
+        }
+        if (targets.isEmpty()) return
+        targets.forEach(::enqueueDownload)
+        _selected.value = emptySet()
+        _snackbar.value = appContext.getString(R.string.vault_download_enqueued_count, targets.size)
+    }
+
+    fun deleteSelected() {
+        val selectedKeys = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selectedKeys }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            val readOnlyChats = targets
+                .map { it.chatId }
+                .distinct()
+                .filter { chatId ->
+                    chatId != 0L && runCatching {
+                        val folder = folderDao.getByChannelId(chatId)
+                        folder != null && FolderAccessRole.fromRaw(folder.accessRole).isReadOnly
+                    }.getOrDefault(false)
+                }
+                .toSet()
+            val writable = targets.filterNot { it.chatId in readOnlyChats }
+            if (writable.isEmpty()) return@launch
+            val now = System.currentTimeMillis()
+            val entries = writable.map { item ->
+                TrashEntryEntity(
+                    messageId = item.messageId,
+                    chatId = item.chatId,
+                    fileName = item.fileName,
+                    fileSize = item.fileSize,
+                    mimeType = item.mimeType,
+                    thumbnailPath = item.thumbnailPath,
+                    remoteId = item.remoteId,
+                    originalDate = item.date,
+                    isStarred = item.isStarred,
+                    deletedAt = now,
+                )
+            }
+            trashEntryDao.upsertAll(entries)
+            for (item in writable) {
+                fileCacheDao.deleteById(item.chatId, item.messageId)
+            }
+            writable.groupBy { it.chatId }.forEach { (chatId, chatItems) ->
+                runCatching {
+                    cloudSyncManager.onFilesDeleted(chatId, chatItems.map { it.messageId }, permanent = false)
+                }
+            }
+            cloudSyncManager.schedulePushMetadata()
+            _selected.value = emptySet()
+            _snackbar.value = appContext.getString(R.string.vault_deleted_count, entries.size)
         }
     }
 

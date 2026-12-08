@@ -65,11 +65,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -249,6 +254,7 @@ private fun AuthField(
     revealPassword: Boolean = false,
     onToggleReveal: (() -> Unit)? = null,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = value,
@@ -301,7 +307,7 @@ private fun AuthField(
             focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
             unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     )
 }
 
@@ -342,17 +348,30 @@ private fun AuthButton(
 
 @Composable
 private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
-    Text(
-        text = stringResource(R.string.auth_api_help),
-        style = TgTypography.Display.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val uriHandler = LocalUriHandler.current
+    val hashFocus = remember { FocusRequester() }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.auth_api_help),
+            style = TgTypography.Display.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { runCatching { uriHandler.openUri("https://my.telegram.org") } }) {
+            Text(stringResource(R.string.auth_api_open_portal))
+        }
+    }
     AuthField(
         value = state.apiId,
         onValueChange = vm::onApiIdChanged,
         label = stringResource(R.string.auth_api_id),
         keyboardType = KeyboardType.Number,
         imeAction = ImeAction.Next,
+        onImeAction = { runCatching { hashFocus.requestFocus() } },
         enabled = !state.loading,
     )
     AuthField(
@@ -363,6 +382,7 @@ private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
         imeAction = ImeAction.Done,
         onImeAction = vm::submitApiCreds,
         enabled = !state.loading,
+        modifier = Modifier.focusRequester(hashFocus),
     )
     ErrorBanner(error = state.error, onDismiss = vm::clearError)
     AuthButton(
@@ -535,8 +555,10 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
 private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
     val context = LocalContext.current
     var localNotice by remember(state.qrLink) { mutableStateOf<String?>(null) }
+    var localInfo by remember(state.qrLink) { mutableStateOf<String?>(null) }
     val missingAppMsg = stringResource(R.string.auth_qr_no_telegram_app)
     val copiedMsg = stringResource(R.string.auth_qr_link_copied)
+    val qrCodeDesc = stringResource(R.string.auth_qr_code_desc)
 
     val qrMatrix = remember(state.qrLink) {
         if (state.qrLink.isBlank()) {
@@ -566,7 +588,11 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
                 .padding(14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(180.dp)) {
+            Canvas(
+                modifier = Modifier
+                    .size(180.dp)
+                    .semantics { contentDescription = qrCodeDesc },
+            ) {
                 val w = qrMatrix.width
                 val h = qrMatrix.height
                 val cellW = size.width / w
@@ -585,6 +611,30 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
             }
         }
     }
+    localInfo?.let { info ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = info,
+                style = TgTypography.Display.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
     ErrorBanner(error = state.error ?: localNotice, onDismiss = {
         localNotice = null
         vm.clearError()
@@ -595,6 +645,7 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
         enabled = state.qrLink.isNotBlank(),
         onClick = {
             localNotice = null
+            localInfo = null
             try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(state.qrLink))
                 context.startActivity(intent)
@@ -623,7 +674,8 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
                     }
                 }
                 cm.setPrimaryClip(clip)
-                localNotice = copiedMsg
+                localNotice = null
+                localInfo = copiedMsg
             },
             enabled = state.qrLink.isNotBlank(),
         ) {
@@ -796,12 +848,14 @@ private fun ColumnScope.RegistrationForm(state: AuthState, vm: AuthViewModel) {
         style = TgTypography.Display.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    val lastNameFocus = remember { FocusRequester() }
     AuthField(
         value = state.firstName,
         onValueChange = vm::onFirstNameChanged,
         label = stringResource(R.string.auth_first_name),
         keyboardType = KeyboardType.Text,
         imeAction = ImeAction.Next,
+        onImeAction = { runCatching { lastNameFocus.requestFocus() } },
         enabled = !state.loading,
     )
     AuthField(
@@ -812,6 +866,7 @@ private fun ColumnScope.RegistrationForm(state: AuthState, vm: AuthViewModel) {
         imeAction = ImeAction.Done,
         onImeAction = vm::submitRegistration,
         enabled = !state.loading,
+        modifier = Modifier.focusRequester(lastNameFocus),
     )
     ErrorBanner(error = state.error, onDismiss = vm::clearError)
     AuthButton(

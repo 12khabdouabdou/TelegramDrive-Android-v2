@@ -82,33 +82,17 @@ class FileTransferOps @Inject constructor(
                 }
                 offlinePinStore.unpinFile(item.chatId, item.messageId)
             }
-            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
-            val newThumbPath = if (isEnc) {
-                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                    oldChatId = item.chatId,
-                    oldMessageId = item.messageId,
-                    newChatId = targetChatId,
-                    newMessageId = newMsgId,
-                    deleteOld = true,
-                ) ?: item.thumbnailPath
-            } else {
-                item.thumbnailPath
-            }
-            val moved = item.copy(
-                messageId = newMsgId,
-                chatId = targetChatId,
-                virtualPath = normVpath,
-                thumbnailPath = newThumbPath,
-                isPinnedOffline = pinnedMoved,
-                date = System.currentTimeMillis(),
+            val transferred = finalizeTransferredEntity(
+                item = item,
+                targetChatId = targetChatId,
+                newMsgId = newMsgId,
+                normVpath = normVpath,
+                pinned = pinnedMoved,
+                deleteOldThumb = true,
+                fallbackThumb = null,
             )
-            fileCacheDao.upsertAll(listOf(moved))
             fileCacheDao.deleteById(item.chatId, item.messageId)
-            if (normVpath.isNotBlank()) {
-                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
-            }
-            cloudSyncManager.schedulePushMetadata()
-            TransferResult.Success(moved)
+            TransferResult.Success(transferred)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -135,31 +119,15 @@ class FileTransferOps @Inject constructor(
             if (newMsgId == 0L) {
                 return@withContext TransferResult.Failed("Telegram copy returned an invalid message ID")
             }
-            val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
-            val newThumbPath = if (isEnc) {
-                mediaThumbnailCache.migrateOrCloneEncryptedThumb(
-                    oldChatId = item.chatId,
-                    oldMessageId = item.messageId,
-                    newChatId = targetChatId,
-                    newMessageId = newMsgId,
-                    deleteOld = false,
-                ) ?: item.thumbnailPath
-            } else {
-                item.thumbnailPath
-            }
-            val copied = item.copy(
-                messageId = newMsgId,
-                chatId = targetChatId,
-                virtualPath = normVpath,
-                thumbnailPath = newThumbPath,
-                isPinnedOffline = false,
-                date = System.currentTimeMillis(),
+            val copied = finalizeTransferredEntity(
+                item = item,
+                targetChatId = targetChatId,
+                newMsgId = newMsgId,
+                normVpath = normVpath,
+                pinned = false,
+                deleteOldThumb = false,
+                fallbackThumb = item.thumbnailPath,
             )
-            fileCacheDao.upsertAll(listOf(copied))
-            if (normVpath.isNotBlank()) {
-                cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
-            }
-            cloudSyncManager.schedulePushMetadata()
             TransferResult.Success(copied)
         } catch (e: CancellationException) {
             throw e
@@ -167,6 +135,43 @@ class FileTransferOps @Inject constructor(
             Log.w("FileTransferOps: copy failed", t)
             TransferResult.Failed(t.message ?: t.javaClass.simpleName, t)
         }
+    }
+
+    private suspend fun finalizeTransferredEntity(
+        item: FileCacheEntity,
+        targetChatId: Long,
+        newMsgId: Long,
+        normVpath: String,
+        pinned: Boolean,
+        deleteOldThumb: Boolean,
+        fallbackThumb: String?,
+    ): FileCacheEntity {
+        val isEnc = item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)
+        val newThumbPath = if (isEnc) {
+            mediaThumbnailCache.migrateOrCloneEncryptedThumb(
+                oldChatId = item.chatId,
+                oldMessageId = item.messageId,
+                newChatId = targetChatId,
+                newMessageId = newMsgId,
+                deleteOld = deleteOldThumb,
+            ) ?: fallbackThumb
+        } else {
+            item.thumbnailPath
+        }
+        val entity = item.copy(
+            messageId = newMsgId,
+            chatId = targetChatId,
+            virtualPath = normVpath,
+            thumbnailPath = newThumbPath,
+            isPinnedOffline = pinned,
+            date = System.currentTimeMillis(),
+        )
+        fileCacheDao.upsertAll(listOf(entity))
+        if (normVpath.isNotBlank()) {
+            cloudSyncManager.noteVirtualPathChanged(targetChatId, newMsgId, normVpath)
+        }
+        cloudSyncManager.schedulePushMetadata()
+        return entity
     }
 
     private suspend fun isReadOnlyFolder(chatId: Long): Boolean {

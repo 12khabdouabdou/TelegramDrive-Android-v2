@@ -42,6 +42,7 @@ fun HeroNumber(
         Text(
             value,
             fontSize = sizeSp.sp,
+            lineHeight = (sizeSp + 6).sp,
             fontWeight = FontWeight.Black,
             color = tint,
             textAlign = TextAlign.Center,
@@ -72,6 +73,7 @@ fun CalloutCard(
         Text(
             value,
             fontSize = 40.sp,
+            lineHeight = 46.sp,
             fontWeight = FontWeight.Black,
             color = tint,
             modifier = Modifier.padding(vertical = 4.dp),

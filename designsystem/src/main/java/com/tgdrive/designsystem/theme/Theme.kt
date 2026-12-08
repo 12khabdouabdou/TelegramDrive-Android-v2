@@ -26,6 +26,7 @@ fun TelegramDriveTheme(
         surfaceContainerHigh = animateColorAsState(base.surfaceContainerHigh, spec, label = "sch").value,
         surfaceContainerHighest = animateColorAsState(base.surfaceContainerHighest, spec, label = "sche").value,
         surfaceContainerLow = animateColorAsState(base.surfaceContainerLow, spec, label = "scl").value,
+        surfaceContainerLowest = animateColorAsState(base.surfaceContainerLowest, spec, label = "sclw").value,
         primary = animateColorAsState(base.primary, spec, label = "p").value,
         onPrimary = animateColorAsState(base.onPrimary, spec, label = "op").value,
         primaryContainer = animateColorAsState(base.primaryContainer, spec, label = "pc").value,
@@ -38,10 +39,15 @@ fun TelegramDriveTheme(
         onTertiary = animateColorAsState(base.onTertiary, spec, label = "ot").value,
         tertiaryContainer = animateColorAsState(base.tertiaryContainer, spec, label = "tc").value,
         onTertiaryContainer = animateColorAsState(base.onTertiaryContainer, spec, label = "otc").value,
+        error = animateColorAsState(base.error, spec, label = "err").value,
+        onError = animateColorAsState(base.onError, spec, label = "oerr").value,
+        errorContainer = animateColorAsState(base.errorContainer, spec, label = "errc").value,
+        onErrorContainer = animateColorAsState(base.onErrorContainer, spec, label = "oerrc").value,
         onBackground = animateColorAsState(base.onBackground, spec, label = "obg").value,
         onSurface = animateColorAsState(base.onSurface, spec, label = "osf").value,
         onSurfaceVariant = animateColorAsState(base.onSurfaceVariant, spec, label = "osv").value,
         outline = animateColorAsState(base.outline, spec, label = "o").value,
+        outlineVariant = animateColorAsState(base.outlineVariant, spec, label = "ov").value,
     )
 
     CompositionLocalProvider(LocalDarkTheme provides darkTheme) {

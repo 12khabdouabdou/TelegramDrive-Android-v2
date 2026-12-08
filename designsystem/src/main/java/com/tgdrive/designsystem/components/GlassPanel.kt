@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.tgdrive.designsystem.theme.LocalDarkTheme
-import com.tgdrive.designsystem.theme.TgColors
 import com.tgdrive.designsystem.theme.TgShapes
 
 /**
@@ -19,19 +18,11 @@ fun GlassPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val isDark = LocalDarkTheme.current
-    val bg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
-    } else {
-        TgColors.LightGlassPanel
-    }
-    val border = if (isDark) TgColors.GlassPanelBorder else TgColors.LightGlassPanelBorder
-
     Surface(
         modifier = modifier,
         shape = TgShapes.XLarge,
-        color = bg,
-        border = BorderStroke(1.dp, border),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         content = content,
     )
 }

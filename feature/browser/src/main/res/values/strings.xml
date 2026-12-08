@@ -604,4 +604,26 @@
     <string name="smart_rules_tag_summary">Tag: %1$s</string>
     <string name="smart_rules_move_summary">Move → %1$s</string>
     <string name="smart_rules_default_name">Rule (%1$s)</string>
+    <string name="trash_delete_selected_confirm_title">Delete %1$d item(s) permanently?</string>
+    <string name="trash_delete_selected_confirm_msg">These %1$d item(s) will be permanently deleted from Telegram. This cannot be undone.</string>
+    <string name="trash_delete_one_confirm_msg">\"%1$s\" will be permanently deleted from Telegram. This cannot be undone.</string>
+    <string name="share_folder_share_via">Share invite link</string>
+    <string name="vault_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="vault_passphrase_short_err">Use at least 8 characters</string>
+    <string name="vault_passphrase_mismatch_err">Passphrases do not match</string>
+    <string name="vault_passphrase_save_err">Failed to save passphrase</string>
+    <string name="vault_passphrase_save">Save</string>
+    <string name="vault_download_selected">Download selected</string>
+    <string name="vault_delete_selected">Move to Trash</string>
+    <string name="vault_delete_selected_confirm_title">Move %1$d vault item(s) to Trash?</string>
+    <string name="vault_delete_selected_confirm_msg">You can restore them from Trash within 30 days.</string>
+    <string name="vault_deleted_count">Moved %1$d item(s) to Trash</string>
+    <string name="vault_download_enqueued_count">Started downloading %1$d item(s)</string>
+    <string name="vault_gallery_page_counter">%1$d / %2$d</string>
+    <string name="home_import_from_chat">Import from Chat</string>
+    <string name="home_smart_rules">Smart Rules</string>
+    <string name="home_unpin">Unpin</string>
+    <string name="home_tab_empty_title">Nothing here yet</string>
+    <string name="home_tab_empty_desc">Upload files or create a folder to see your activity and suggestions here.</string>
+    <string name="home_upload_action">Upload files</string>
 </resources>

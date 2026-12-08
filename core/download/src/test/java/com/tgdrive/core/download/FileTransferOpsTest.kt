@@ -158,4 +158,36 @@ class FileTransferOpsTest {
         assertThat(copied.isPinnedOffline).isFalse()
         coVerify(exactly = 0) { fileDao.deleteById(any(), any()) }
     }
+
+    @Test
+    fun `moveFile clears stale thumbnailPath when encrypted thumb migration returns null`() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { moveFile(100L, 10L, 200L) } returns 99L
+        }
+        val fileDao = mockk<FileCacheDao>(relaxed = true)
+        val folderDao = mockk<FolderDao>(relaxed = true) {
+            coEvery { getByChannelId(100L) } returns folder(100L, "OWNER")
+            coEvery { getByChannelId(200L) } returns folder(200L, "OWNER")
+        }
+        val thumbCache = mockk<MediaThumbnailCache>(relaxed = true) {
+            coEvery {
+                migrateOrCloneEncryptedThumb(100L, 10L, 200L, 99L, deleteOld = true)
+            } returns null
+        }
+        val ops = FileTransferOps(
+            tg,
+            fileDao,
+            folderDao,
+            mockk(relaxed = true),
+            thumbCache,
+            mockk(relaxed = true),
+            testDispatchers(d),
+        )
+
+        val res = ops.moveFile(sampleFile(chatId = 100L), targetChatId = 200L)
+        assertThat(res).isInstanceOf(FileTransferOps.TransferResult.Success::class.java)
+        val moved = (res as FileTransferOps.TransferResult.Success).resultEntity
+        assertThat(moved.thumbnailPath).isNull()
+    }
 }

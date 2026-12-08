@@ -168,6 +168,7 @@ import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.DocumentScannerDialog
 import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
 import com.tgdrive.designsystem.components.FileGridSkeleton
 import com.tgdrive.designsystem.components.FileListSkeleton
@@ -249,18 +250,7 @@ fun FolderScreen(
     val folderLockTitle = stringResource(R.string.folders_lock_gate_title)
     val folderLockSubtitle = stringResource(R.string.folders_lock_gate_subtitle, title.ifBlank { stringResource(R.string.browser_folders) })
 
-    DisposableEffect(context, state.isFolderLockedByPref) {
-        val window = context.findFolderActivity()?.window
-        val hadSecure = ((window?.attributes?.flags ?: 0) and android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
-        if (state.isFolderLockedByPref && !hadSecure) {
-            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (state.isFolderLockedByPref && !hadSecure) {
-                window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            }
-        }
-    }
+    SecureWindowEffect(enabled = state.isFolderLockedByPref)
 
     DisposableEffect(lifecycleOwner, state.isFolderLockRequired) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1633,12 +1623,6 @@ fun FolderScreen(
             onDismiss = { showShareFolderSheet = false },
         )
     }
-}
-
-private tailrec fun Context.findFolderActivity(): android.app.Activity? = when (this) {
-    is android.app.Activity -> this
-    is android.content.ContextWrapper -> baseContext.findFolderActivity()
-    else -> null
 }
 
 private tailrec fun Context.findFolderFragmentActivity(): androidx.fragment.app.FragmentActivity? = when (this) {

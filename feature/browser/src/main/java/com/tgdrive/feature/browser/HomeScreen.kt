@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -93,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,13 +102,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -125,8 +130,10 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.components.TintedGlassPanel
+import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,9 +171,12 @@ fun HomeScreen(
     val zipPreviewSummary by vm.zipPreviewSummary.collectAsStateWithLifecycle()
     val zipPreviewLoading by vm.zipPreviewLoading.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val noAppMsg = stringResource(R.string.browser_no_app_error)
+    val connectingMsg = stringResource(R.string.browser_connecting)
     var showQuickCreate by remember { mutableStateOf(false) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
@@ -427,14 +437,22 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         QuickActionPill(
-                            label = "Import from Chat",
+                            label = stringResource(R.string.home_import_from_chat),
                             icon = Icons.Filled.ForwardToInbox,
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f),
-                            onClick = { showForwardToDriveSheet = true },
+                            onClick = {
+                                val readyForImport = state.folders.any { !it.isVault } ||
+                                    state.savedMessagesChatId != 0L
+                                if (readyForImport) {
+                                    showForwardToDriveSheet = true
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar(connectingMsg) }
+                                }
+                            },
                         )
                         QuickActionPill(
-                            label = "Smart Rules",
+                            label = stringResource(R.string.home_smart_rules),
                             icon = Icons.Filled.AutoAwesome,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
@@ -447,30 +465,48 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             items(pinnedSmartFolders, key = { it.id }) { sf ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onOpenSearchQuery(sf.query) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.PushPin,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    trailingIcon = {
+                                Surface(
+                                    shape = TgShapes.Medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    tonalElevation = 1.dp,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable { onOpenSearchQuery(sf.query) }
+                                                .padding(start = 12.dp, end = 4.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.PushPin,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                sf.title,
+                                                style = TgTypography.Display.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         IconButton(
                                             onClick = { vm.deletePinnedSmartFolder(sf.id) },
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(48.dp),
                                         ) {
                                             Icon(
                                                 Icons.Filled.Close,
-                                                contentDescription = "Unpin",
-                                                modifier = Modifier.size(14.dp),
+                                                contentDescription = stringResource(R.string.home_unpin),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                    },
-                                    label = { Text(sf.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -505,7 +541,10 @@ fun HomeScreen(
                     tabs.forEach { (tab, label) ->
                         FilterChip(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedTab = tab
+                            },
                             label = { Text(label) },
                         )
                     }
@@ -514,6 +553,17 @@ fun HomeScreen(
 
             when (selectedTab) {
                 HomeTab.SUGGESTED -> {
+                    if (state.starredFiles.isEmpty() && state.recentFiles.isEmpty()) {
+                        item {
+                            EditorialEmptyState(
+                                icon = Icons.Filled.CloudQueue,
+                                title = stringResource(R.string.home_tab_empty_title),
+                                description = stringResource(R.string.home_tab_empty_desc),
+                                actionLabel = stringResource(R.string.home_upload_action),
+                                onAction = { showQuickCreate = true },
+                            )
+                        }
+                    }
                     if (state.starredFiles.isNotEmpty()) {
                         item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
                         item {
@@ -572,7 +622,17 @@ fun HomeScreen(
                     }
                 }
                 HomeTab.ACTIVITY -> {
-                    if (state.recentFiles.isNotEmpty()) {
+                    if (state.recentFiles.isEmpty()) {
+                        item {
+                            EditorialEmptyState(
+                                icon = Icons.Filled.CloudQueue,
+                                title = stringResource(R.string.home_tab_empty_title),
+                                description = stringResource(R.string.home_tab_empty_desc),
+                                actionLabel = stringResource(R.string.home_upload_action),
+                                onAction = { showQuickCreate = true },
+                            )
+                        }
+                    } else {
                         item { SectionHeader(title = stringResource(R.string.browser_recent_files)) }
                         items(
                             items = state.recentFiles,
@@ -633,7 +693,15 @@ fun HomeScreen(
                     }
                 }
                 HomeTab.STARRED -> {
-                    if (state.starredFiles.isNotEmpty()) {
+                    if (state.starredFiles.isEmpty()) {
+                        item {
+                            EditorialEmptyState(
+                                icon = Icons.Filled.Star,
+                                title = stringResource(R.string.home_tab_empty_title),
+                                description = stringResource(R.string.home_tab_empty_desc),
+                            )
+                        }
+                    } else {
                         item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
                         items(
                             items = state.starredFiles,
@@ -660,27 +728,8 @@ fun HomeScreen(
                 }
             }
 
-            // Folders
-            item { SectionHeader(title = stringResource(R.string.browser_folders)) }
-            if (state.folders.isNotEmpty()) {
-                items(state.folders, key = { it.id }, contentType = { "home_folder" }) { folder ->
-                    val size = state.folderSizes[folder.channelId] ?: 0L
-                    FolderRow(
-                        title = folder.title,
-                        subtitle = if (size > 0) {
-                            stringResource(R.string.browser_channel_size_subtitle, size.toHumanSize())
-                        } else {
-                            stringResource(R.string.browser_channel_subtitle)
-                        },
-                        icon = Icons.Filled.Folder,
-                        tint = Color(folder.color),
-                        isLocked = folder.channelId in state.lockedFolderChatIds,
-                        onClick = { onOpenFolder(folder.channelId, folder.title) },
-                    )
-                }
-            }
-
             // Saved Messages
+            item { SectionHeader(title = savedTitle) }
             item {
                 val ready = state.savedMessagesChatId != 0L
                 val savedSize = if (ready) state.folderSizes[state.savedMessagesChatId] ?: 0L else 0L
@@ -1087,10 +1136,9 @@ private fun StorageStatusBento(state: HomeUiState) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.browser_storage_status),
-                        fontSize = 12.sp,
+                        style = TgTypography.Caption,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.5.sp,
                     )
                     Text(
                         if (state.totalFiles > 0) {
@@ -1098,7 +1146,7 @@ private fun StorageStatusBento(state: HomeUiState) {
                         } else {
                             stringResource(R.string.browser_unlimited_storage)
                         },
-                        fontSize = 26.sp,
+                        style = TgTypography.Display.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 4.dp),
@@ -1146,7 +1194,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.IMAGES] ?: 0).toString(),
             icon = Icons.Filled.Image,
             tint = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.width(86.dp),
+            modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.IMAGES) },
         )
         CategoryCard(
@@ -1154,7 +1202,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
             icon = Icons.Filled.Movie,
             tint = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.width(86.dp),
+            modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.VIDEOS) },
         )
         CategoryCard(
@@ -1162,7 +1210,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
             icon = Icons.Filled.Description,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.width(86.dp),
+            modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.DOCUMENTS) },
         )
         CategoryCard(
@@ -1170,7 +1218,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.AUDIO] ?: 0).toString(),
             icon = Icons.Filled.AudioFile,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.width(86.dp),
+            modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.AUDIO) },
         )
         CategoryCard(
@@ -1178,7 +1226,7 @@ private fun CategoriesGrid(
             count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
             icon = Icons.Filled.FolderZip,
             tint = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.width(86.dp),
+            modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.ARCHIVES) },
         )
     }
@@ -1221,7 +1269,7 @@ private fun CategoryCard(
             )
             Text(
                 label,
-                fontSize = 12.sp,
+                style = TgTypography.Caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1336,7 +1384,7 @@ private fun StarredCard(
 private fun SectionHeader(title: String) {
     Text(
         title,
-        fontSize = 18.sp,
+        style = TgTypography.Display.titleMedium,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -1502,7 +1550,7 @@ private fun FolderRow(
 private fun fileTypeVisual(file: FileCacheEntity): Pair<ImageVector, Color> =
     when (classifyFile(file.mimeType, file.fileName)) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
         FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.tertiary
         FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
         FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
@@ -1595,9 +1643,12 @@ private fun HomeSearchBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val syncSettingsDesc = stringResource(R.string.home_sync_settings)
             IconButton(
                 onClick = onOpenSettings,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = syncSettingsDesc },
             ) {
                 Box(
                     modifier = Modifier
@@ -1615,7 +1666,7 @@ private fun HomeSearchBar(
                     } else {
                         Icon(
                             imageVector = Icons.Filled.CloudDone,
-                            contentDescription = stringResource(R.string.home_sync_settings),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
                         )

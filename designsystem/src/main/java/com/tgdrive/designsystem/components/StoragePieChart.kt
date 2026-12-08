@@ -22,11 +22,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.tgdrive.designsystem.R
 import com.tgdrive.designsystem.theme.TgTypography
 import java.util.Locale
 
@@ -58,14 +59,17 @@ fun StoragePieChart(
                         .background(trackColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("No data", style = TgTypography.Mono, color = mutedColor)
+                    Text(stringResource(R.string.ds_storage_no_data), style = TgTypography.Mono, color = mutedColor)
                 }
             } else {
-                val chartDesc = active.joinToString(", ") { "${it.label} ${it.bytes.toHumanSize()}" }
+                val chartDesc = stringResource(
+                    R.string.ds_storage_breakdown_desc,
+                    active.joinToString(", ") { "${it.label} ${it.bytes.toHumanSize()}" },
+                )
                 Canvas(
                     modifier = Modifier
                         .size(180.dp)
-                        .semantics { contentDescription = "Storage breakdown: $chartDesc" },
+                        .semantics { contentDescription = chartDesc },
                 ) {
                     val stroke = Stroke(width = 32.dp.toPx())
                     val diameter = minOf(size.width, size.height) - stroke.width
@@ -103,11 +107,15 @@ fun StoragePieChart(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         totalBytes.toHumanSize(),
-                        fontSize = 18.sp,
+                        style = TgTypography.Display.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = primaryText,
                     )
-                    Text("total", fontSize = 12.sp, color = mutedColor)
+                    Text(
+                        stringResource(R.string.ds_storage_total),
+                        style = TgTypography.Caption,
+                        color = mutedColor,
+                    )
                 }
             }
         }

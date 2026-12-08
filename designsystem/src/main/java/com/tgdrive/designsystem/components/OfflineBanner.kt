@@ -19,8 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.R
 import com.tgdrive.designsystem.theme.TgTypography
 
 @Composable
@@ -49,7 +51,7 @@ fun OfflineBanner(visible: Boolean, queuedOps: Int = 0, modifier: Modifier = Mod
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "No internet connection",
+                    text = stringResource(R.string.ds_offline_title),
                     style = TgTypography.Display.labelLarge,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     fontWeight = FontWeight.SemiBold,
@@ -57,7 +59,11 @@ fun OfflineBanner(visible: Boolean, queuedOps: Int = 0, modifier: Modifier = Mod
             }
             if (queuedOps > 0) {
                 Text(
-                    text = "$queuedOps operation${if (queuedOps > 1) "s" else ""} queued — will resume when back online",
+                    text = if (queuedOps == 1) {
+                        stringResource(R.string.ds_offline_queued_one)
+                    } else {
+                        stringResource(R.string.ds_offline_queued_many, queuedOps)
+                    },
                     style = TgTypography.Display.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
                     modifier = Modifier.padding(start = 24.dp, top = 2.dp),

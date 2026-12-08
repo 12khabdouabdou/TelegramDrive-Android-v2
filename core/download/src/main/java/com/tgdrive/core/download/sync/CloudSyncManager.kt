@@ -1846,38 +1846,25 @@ class CloudSyncManager private constructor(
     }
 
     private fun pruneLwwCaches() {
-        listOf(
-            localStarTimestamps,
-            localRenameTimestamps,
-            localColorTimestamps,
-            localPinnedFolderTimestamps,
-            localLockedFolderTimestamps,
-            localCustomVirtualFolders,
-            localTrashTombstones,
-            localPlaybackTimestamps,
-            localVirtualPathTimestamps,
-            localLockTimestamps,
-            localNoteTimestamps,
-            localAlbumTimestamps,
-            localAlbumItemTimestamps,
-            localAiTimestamps,
-            localVaultAiTimestamps,
-            localEncryptedThumbTimestamps,
-            localContentHashTimestamps,
-            localVaultContentHashTimestamps,
-            localChunkManifests,
-        ).forEach { trimMapIfNeeded(it) }
-    }
-
-    private fun <K, V> trimMapIfNeeded(map: ConcurrentHashMap<K, V>, maxSize: Int = MAX_LWW_ENTRIES) {
-        val excess = map.size - maxSize
-        if (excess <= 0) return
-        val it = map.keys.iterator()
-        var removed = 0
-        while (removed < excess && it.hasNext()) {
-            map.remove(it.next())
-            removed++
-        }
+        trimMapByTimestamp(localStarTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localRenameTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localColorTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localPinnedFolderTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localLockedFolderTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localCustomVirtualFolders) { it.updatedAtMs }
+        trimMapByTimestamp(localTrashTombstones) { it }
+        trimMapByTimestamp(localPlaybackTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localVirtualPathTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localLockTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localNoteTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localAlbumTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localAlbumItemTimestamps) { it.addedAt }
+        trimMapByTimestamp(localAiTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localVaultAiTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localEncryptedThumbTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localContentHashTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localVaultContentHashTimestamps) { it.updatedAtMs }
+        trimMapByTimestamp(localChunkManifests) { it.updatedAtMs }
     }
 
     private suspend fun <T> downloadSnapshotIfChanged(
@@ -2000,5 +1987,23 @@ class CloudSyncManager private constructor(
 
         internal fun filterRenamedFilesForSync(files: List<FileCacheEntity>): List<FileCacheEntity> =
             files.filter { it.isRenamed }
+
+        internal fun <K : Any, V : Any> trimMapByTimestamp(
+            map: ConcurrentHashMap<K, V>,
+            maxSize: Int = MAX_LWW_ENTRIES,
+            timestampOf: (V) -> Long,
+        ) {
+            val excess = map.size - maxSize
+            if (excess <= 0) return
+            val oldest = map.entries
+                .asSequence()
+                .map { it.key to timestampOf(it.value) }
+                .sortedBy { it.second }
+                .take(excess)
+                .toList()
+            for ((key, _) in oldest) {
+                map.remove(key)
+            }
+        }
     }
 }

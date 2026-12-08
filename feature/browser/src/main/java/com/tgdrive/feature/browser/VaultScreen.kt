@@ -1,10 +1,8 @@
 package com.tgdrive.feature.browser
 
-import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -36,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
@@ -109,6 +109,7 @@ import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
@@ -145,6 +146,7 @@ fun VaultScreen(
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var showVaultLockDialog by remember { mutableStateOf(false) }
     var showRamGallery by remember { mutableStateOf(false) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
     var promptFired by remember { mutableStateOf(false) }
 
     val bioTitle = stringResource(R.string.vault_biometric_title)
@@ -180,18 +182,7 @@ fun VaultScreen(
         }
     }
 
-    DisposableEffect(context) {
-        val window = context.findActivity()?.window
-        val hadSecure = ((window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE) != 0
-        if (!hadSecure) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (!hadSecure) {
-                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
-        }
-    }
+    SecureWindowEffect(enabled = true)
 
     LaunchedEffect(state.ready, state.biometricRequired, state.isUnlocked, state.canUseBiometricLock) {
         if (state.ready && state.biometricRequired && !state.isUnlocked && state.canUseBiometricLock && !promptFired) {
@@ -219,8 +210,9 @@ fun VaultScreen(
         onNoAppFound = { snackbarHostState.showSnackbar(noAppMsg) },
     )
 
-    BackHandler(enabled = selectionMode || decryptedImageViewerPath != null) {
+    BackHandler(enabled = selectionMode || decryptedImageViewerPath != null || showRamGallery) {
         when {
+            showRamGallery -> showRamGallery = false
             decryptedImageViewerPath != null -> decryptedImageViewerPath = null
             selectionMode -> vm.clearSelection()
         }
@@ -300,6 +292,20 @@ fun VaultScreen(
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
+                            }
+                            IconButton(onClick = vm::downloadSelected) {
+                                Icon(
+                                    Icons.Filled.Download,
+                                    contentDescription = stringResource(R.string.vault_download_selected),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(onClick = { showDeleteSelectedConfirm = true }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = stringResource(R.string.vault_delete_selected),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
                             }
                         } else {
                             val galleryImages = remember(state.filteredItems) {
@@ -608,7 +614,7 @@ fun VaultScreen(
                             confirmInput = it
                             errMsg = null
                         },
-                        label = { Text("Confirm passphrase") },
+                        label = { Text(stringResource(R.string.vault_passphrase_confirm_label)) },
                         singleLine = true,
                         enabled = !state.passphraseBusy,
                         visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
@@ -629,8 +635,8 @@ fun VaultScreen(
                     onClick = {
                         val trimmed = passInput.trim()
                         when {
-                            trimmed.length < 8 -> errMsg = "Use at least 8 characters"
-                            trimmed != confirmInput.trim() -> errMsg = "Passphrases do not match"
+                            trimmed.length < 8 -> errMsg = shortPassErr
+                            trimmed != confirmInput.trim() -> errMsg = mismatchPassErr
                             else -> {
                                 scope.launch {
                                     vm.setAndVerifyVaultPassphrase(trimmed, forceReplace = false)
@@ -643,14 +649,14 @@ fun VaultScreen(
                                             }
                                         }
                                         .onFailure { t ->
-                                            errMsg = t.message ?: "Failed to save passphrase"
+                                            errMsg = t.message ?: savePassErr
                                         }
                                 }
                             }
                         }
                     },
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.vault_passphrase_save))
                 }
             },
             dismissButton = {
@@ -663,7 +669,7 @@ fun VaultScreen(
                                 scope.launch {
                                     vm.setAndVerifyVaultPassphrase(trimmed, forceReplace = true)
                                         .onSuccess { showPassphraseDialog = false }
-                                        .onFailure { t -> errMsg = t.message ?: "Failed to save passphrase" }
+                                        .onFailure { t -> errMsg = t.message ?: savePassErr }
                                 }
                             },
                         ) {
@@ -745,6 +751,9 @@ fun VaultScreen(
                 onDismiss = { showPasswordEditor = false },
             )
         } else {
+            val shortPassErr = stringResource(R.string.vault_passphrase_short_err)
+            val mismatchPassErr = stringResource(R.string.vault_passphrase_mismatch_err)
+            val savePassErr = stringResource(R.string.vault_passphrase_save_err)
             AlertDialog(
                 onDismissRequest = { showVaultLockDialog = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -812,6 +821,44 @@ fun VaultScreen(
                 },
             )
         }
+    }
+
+    if (showDeleteSelectedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    stringResource(R.string.vault_delete_selected_confirm_title, state.selectedIds.size),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.vault_delete_selected_confirm_msg),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteSelectedConfirm = false
+                        vm.deleteSelected()
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.vault_delete_selected),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedConfirm = false }) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+            },
+        )
     }
 
     if (showRamGallery) {
@@ -1195,12 +1242,6 @@ internal fun BatchDecryptPassphraseDialog(
             }
         },
     )
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {

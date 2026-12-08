@@ -728,6 +728,7 @@ class DownloadManager @Inject constructor(
         )
         var completedBytes = 0L
         var abortedByCancellation = false
+        var completedSuccessfully = false
         try {
             java.io.FileOutputStream(partTarget, false).use { out ->
                 val buf = ByteArray(64 * 1024)
@@ -836,6 +837,7 @@ class DownloadManager @Inject constructor(
                 partTarget.copyTo(finalFile, overwrite = true)
                 runCatching { partTarget.delete() }
             }
+            completedSuccessfully = true
             val latestItem = findItem(item.chatId, item.id) ?: item
             val finalPath = if (latestItem.pinOfflineWhenDone) {
                 offlinePinStore.pinFile(item.chatId, item.id, finalFile.absolutePath, item.fileName)
@@ -874,7 +876,7 @@ class DownloadManager @Inject constructor(
             }
             throw e
         } finally {
-            if (!abortedByCancellation && finalFile.isFile && partTarget.exists()) {
+            if (!abortedByCancellation && (!completedSuccessfully || finalFile.isFile) && partTarget.exists()) {
                 runCatching { partTarget.delete() }
             }
         }

@@ -1,9 +1,7 @@
 package com.tgdrive.app.nav
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +37,8 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +54,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -64,14 +66,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.tgdrive.designsystem.theme.TgTypography
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -110,6 +114,15 @@ private fun tabIcon(tab: Tab, selected: Boolean): ImageVector = when (tab) {
     Tab.TRANSFERS -> Icons.Filled.SwapVert
     Tab.BACKUP -> if (selected) Icons.Filled.CloudUpload else Icons.Outlined.CloudUpload
 }
+
+@Immutable
+private data class NavScaffoldArgs(
+    val hostModifier: Modifier,
+    val currentRoute: String,
+    val isTopLevelTab: Boolean,
+    val useNavRail: Boolean,
+    val activeTransferCount: Int,
+)
 
 private fun navigateToTab(nav: NavHostController, route: String) {
     nav.navigate(route) {
@@ -163,9 +176,9 @@ fun MainBottomNav(
                 val q = route.removePrefix("search:").trim()
                 if (q.isNotEmpty()) nav.navigate("search?q=${Uri.encode(q)}") else nav.navigate("search")
             }
-            route == "transfers" -> nav.navigate(Tab.TRANSFERS.route) { launchSingleTop = true }
-            route == "folders" -> nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
-            route == "backup" -> nav.navigate(Tab.BACKUP.route) { launchSingleTop = true }
+            route == "transfers" -> navigateToTab(nav, Tab.TRANSFERS.route)
+            route == "folders" -> navigateToTab(nav, Tab.FOLDERS.route)
+            route == "backup" -> navigateToTab(nav, Tab.BACKUP.route)
             route.startsWith("folder:") -> {
                 val rest = route.removePrefix("folder:")
                 val cid = rest.substringBefore(':').toLongOrNull()
@@ -173,7 +186,7 @@ fun MainBottomNav(
                 if (cid != null) {
                     nav.navigate("folder/$cid/${Uri.encode(title)}")
                 } else {
-                    nav.navigate(Tab.FOLDERS.route) { launchSingleTop = true }
+                    navigateToTab(nav, Tab.FOLDERS.route)
                 }
             }
             route == "scan" || route == "upload" -> {
@@ -181,31 +194,40 @@ fun MainBottomNav(
                 if (savedTarget != null) {
                     nav.navigate("folder/${savedTarget.chatId}/${Uri.encode(savedTarget.title)}")
                 } else {
-                    nav.navigate(Tab.HOME.route) { launchSingleTop = true }
+                    navigateToTab(nav, Tab.HOME.route)
                 }
             }
         }
     }
 
-    BackHandler(enabled = !isTopLevelTab) {
-        nav.popBackStack()
+    val haptic = LocalHapticFeedback.current
+    val openCategory: (FileFilter) -> Unit = { filter ->
+        if (filter == FileFilter.IMAGES) {
+            navigateToTab(nav, Tab.PHOTOS.route)
+        } else {
+            nav.navigate("category/${filter.name}")
+        }
     }
 
     val scaffoldContent = remember {
-        movableContentOf<Modifier> { hostModifier ->
+        movableContentOf<NavScaffoldArgs> { args ->
             Scaffold(
-            modifier = hostModifier,
+            modifier = args.hostModifier,
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (useNavRail) {
+                if (args.useNavRail) {
                     MiniAudioPlayerBar(includeNavBarPadding = true)
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        MiniAudioPlayerBar(includeNavBarPadding = !isTopLevelTab)
-                        if (isTopLevelTab) {
+                        MiniAudioPlayerBar(includeNavBarPadding = !args.isTopLevelTab)
+                        if (args.isTopLevelTab) {
                             CompactBottomBar(
-                                currentRoute = current,
-                                onSelectTab = { route -> navigateToTab(nav, route) },
+                                currentRoute = args.currentRoute,
+                                activeTransferCount = args.activeTransferCount,
+                                onSelectTab = { route ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    navigateToTab(nav, route)
+                                },
                             )
                         }
                     }
@@ -235,17 +257,7 @@ fun MainBottomNav(
                     onPlayLocalAudio = onPlayLocalAudio,
                     onOpenAnalytics = { nav.navigate("analytics") },
                     onOpenSearch = { nav.navigate("search") },
-                    onOpenCategory = { filter ->
-                        if (filter == FileFilter.IMAGES) {
-                            nav.navigate(Tab.PHOTOS.route) {
-                                popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        } else {
-                            nav.navigate("category/${filter.name}")
-                        }
-                    },
+                    onOpenCategory = openCategory,
                     onOpenCategoryFolder = { chatId, title, filter ->
                         nav.navigate("folder/$chatId/${Uri.encode(title)}?filter=${filter.name}")
                     },
@@ -298,17 +310,7 @@ fun MainBottomNav(
                     onOpenFolder = { chatId, title ->
                         nav.navigate("folder/$chatId/${Uri.encode(title)}")
                     },
-                    onOpenCategory = { filter ->
-                        if (filter == FileFilter.IMAGES) {
-                            nav.navigate(Tab.PHOTOS.route) {
-                                popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        } else {
-                            nav.navigate("category/${filter.name}")
-                        }
-                    },
+                    onOpenCategory = openCategory,
                 )
             }
 
@@ -442,11 +444,20 @@ fun MainBottomNav(
                     val label = stringResource(tab.labelRes)
                     NavigationRailItem(
                         selected = isSelected,
-                        onClick = { navigateToTab(nav, tab.route) },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navigateToTab(nav, tab.route)
+                        },
                         icon = {
-                            Icon(
-                                imageVector = tabIcon(tab, isSelected),
-                                contentDescription = null,
+                            TabBadgeIcon(
+                                tab = tab,
+                                selected = isSelected,
+                                activeTransferCount = rootState.activeTransferCount,
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         },
                         label = {
@@ -467,16 +478,68 @@ fun MainBottomNav(
                     )
                 }
             }
-            scaffoldContent(Modifier.weight(1f))
+            scaffoldContent(
+                NavScaffoldArgs(
+                    hostModifier = Modifier.weight(1f),
+                    currentRoute = current,
+                    isTopLevelTab = isTopLevelTab,
+                    useNavRail = useNavRail,
+                    activeTransferCount = rootState.activeTransferCount,
+                ),
+            )
         }
     } else {
-        scaffoldContent(Modifier.fillMaxSize())
+        scaffoldContent(
+            NavScaffoldArgs(
+                hostModifier = Modifier.fillMaxSize(),
+                currentRoute = current,
+                isTopLevelTab = isTopLevelTab,
+                useNavRail = useNavRail,
+                activeTransferCount = rootState.activeTransferCount,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun TabBadgeIcon(
+    tab: Tab,
+    selected: Boolean,
+    activeTransferCount: Int,
+    tint: Color,
+) {
+    if (tab == Tab.TRANSFERS && activeTransferCount > 0) {
+        BadgedBox(
+            badge = {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ) {
+                    Text(if (activeTransferCount > 99) "99+" else activeTransferCount.toString())
+                }
+            },
+        ) {
+            Icon(
+                imageVector = tabIcon(tab, selected),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    } else {
+        Icon(
+            imageVector = tabIcon(tab, selected),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
 @Composable
 private fun CompactBottomBar(
     currentRoute: String,
+    activeTransferCount: Int,
     onSelectTab: (String) -> Unit,
 ) {
     Column(
@@ -535,17 +598,17 @@ private fun CompactBottomBar(
                             .padding(horizontal = 14.dp, vertical = 3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = tabIcon(tab, isSelected),
-                            contentDescription = null,
+                        TabBadgeIcon(
+                            tab = tab,
+                            selected = isSelected,
+                            activeTransferCount = activeTransferCount,
                             tint = iconTint,
-                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = label,
-                        fontSize = 12.sp,
+                        style = TgTypography.Caption,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         color = labelColor,
                         maxLines = 1,
@@ -660,8 +723,14 @@ private fun ShareUploadDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !inProgress) { packAsZip = !packAsZip }
+                        .toggleable(
+                            value = packAsZip,
+                            enabled = !inProgress,
+                            role = Role.Checkbox,
+                            onValueChange = { packAsZip = it },
+                        )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -694,25 +763,31 @@ private fun ShareUploadDialog(
                         FilterChip(
                             selected = compressionMode == ZipCompressionMode.SMART,
                             onClick = { compressionMode = ZipCompressionMode.SMART },
-                            label = { Text("Smart") },
+                            label = { Text(stringResource(R.string.share_comp_smart)) },
                         )
                         FilterChip(
                             selected = compressionMode == ZipCompressionMode.STORE,
                             onClick = { compressionMode = ZipCompressionMode.STORE },
-                            label = { Text("Store") },
+                            label = { Text(stringResource(R.string.share_comp_store)) },
                         )
                         FilterChip(
                             selected = compressionMode == ZipCompressionMode.DEFLATE,
                             onClick = { compressionMode = ZipCompressionMode.DEFLATE },
-                            label = { Text("Deflate") },
+                            label = { Text(stringResource(R.string.share_comp_deflate)) },
                         )
                     }
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !inProgress) { encryptFiles = !encryptFiles }
+                        .toggleable(
+                            value = encryptFiles,
+                            enabled = !inProgress,
+                            role = Role.Checkbox,
+                            onValueChange = { encryptFiles = it },
+                        )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -758,10 +833,14 @@ private fun ShareUploadDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = !inProgress && zipPassword.trim().length >= 8) {
-                                        saveAsPassVault = !saveAsPassVault
-                                    }
+                                    .toggleable(
+                                        value = saveAsPassVault,
+                                        enabled = !inProgress && zipPassword.trim().length >= 8,
+                                        role = Role.Checkbox,
+                                        onValueChange = { saveAsPassVault = it },
+                                    )
                                     .padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -783,8 +862,14 @@ private fun ShareUploadDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !inProgress) { wifiOnly = !wifiOnly }
+                        .toggleable(
+                            value = wifiOnly,
+                            enabled = !inProgress,
+                            role = Role.Checkbox,
+                            onValueChange = { wifiOnly = it },
+                        )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

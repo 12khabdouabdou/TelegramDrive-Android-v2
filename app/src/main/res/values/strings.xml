@@ -50,6 +50,9 @@
     <string name="share_save_as_passvault">Save as my PassVault passphrase</string>
     <string name="share_wifi_only">Upload over Wi-Fi only</string>
     <string name="share_upload_action">Upload</string>
+    <string name="share_comp_smart">Smart</string>
+    <string name="share_comp_store">Store</string>
+    <string name="share_comp_deflate">Deflate</string>
 
     <!-- Onboarding -->
     <string name="onboarding_skip">Skip</string>

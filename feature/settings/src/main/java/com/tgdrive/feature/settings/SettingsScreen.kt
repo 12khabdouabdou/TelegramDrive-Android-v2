@@ -51,6 +51,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +64,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,11 +132,20 @@ fun SettingsScreen(
     var pendingEnableEncrypt by remember { mutableStateOf(false) }
     var passvaultNotice by remember { mutableStateOf<String?>(null) }
     var bioAvail by remember { mutableStateOf(vm.biometricAvailability()) }
-    var selectedCategory by remember { mutableStateOf(SettingsCategory.ALL) }
+    var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.ALL) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val openLinkFailedMsg = stringResource(R.string.settings_open_link_failed)
 
     LaunchedEffect(Unit) {
         vm.refreshTempStats()
         vm.refreshCloudVerifierStatus()
+    }
+
+    LaunchedEffect(passvaultNotice) {
+        passvaultNotice?.let { msg ->
+            passvaultNotice = null
+            snackbarHostState.showSnackbar(msg)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -274,7 +286,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLicensesDialog = false }) {
-                    Text("OK")
+                    Text(stringResource(R.string.settings_ok))
                 }
             },
         )
@@ -291,6 +303,7 @@ fun SettingsScreen(
         val cloudMismatchMsg = stringResource(R.string.settings_passvault_cloud_mismatch)
         val savedMsg = stringResource(R.string.settings_passvault_passphrase_saved)
         val resetMsg = stringResource(R.string.settings_passvault_passphrase_reset)
+        val saveFailedMsg = stringResource(R.string.settings_passvault_save_failed)
         AlertDialog(
             onDismissRequest = {
                 if (!state.passVaultBusy) {
@@ -328,7 +341,13 @@ fun SettingsScreen(
                             IconButton(onClick = { showPass = !showPass }) {
                                 Icon(
                                     if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (showPass) {
+                                            R.string.settings_hide_password
+                                        } else {
+                                            R.string.settings_show_password
+                                        },
+                                    ),
                                 )
                             }
                         },
@@ -388,7 +407,7 @@ fun SettingsScreen(
                                             }
                                         }
                                         .onFailure { t ->
-                                            passErr = t.message ?: "Failed to save passphrase"
+                                            passErr = t.message ?: saveFailedMsg
                                         }
                                 }
                             }
@@ -416,7 +435,7 @@ fun SettingsScreen(
                                             showPassphraseDialog = false
                                         }
                                         .onFailure { t ->
-                                            passErr = t.message ?: "Failed to save passphrase"
+                                            passErr = t.message ?: saveFailedMsg
                                         }
                                 }
                             },
@@ -488,7 +507,13 @@ fun SettingsScreen(
                             IconButton(onClick = { showPwd = !showPwd }) {
                                 Icon(
                                     if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (showPwd) {
+                                            R.string.settings_hide_password
+                                        } else {
+                                            R.string.settings_show_password
+                                        },
+                                    ),
                                 )
                             }
                         },
@@ -549,10 +574,14 @@ fun SettingsScreen(
         )
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -1409,15 +1438,6 @@ fun SettingsScreen(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_passvault_wipe_decrypted))
             }
-
-            passvaultNotice?.let { msg ->
-                Text(
-                    text = msg,
-                    style = TgTypography.Caption,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
         }
         }
 
@@ -1514,13 +1534,21 @@ fun SettingsScreen(
             AboutLink(
                 label = stringResource(R.string.settings_github),
                 onClick = {
-                    try { uriHandler.openUri("https://github.com/TelegramDrive") } catch (_: Throwable) {}
+                    try {
+                        uriHandler.openUri("https://github.com/TelegramDrive")
+                    } catch (_: Throwable) {
+                        scope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                    }
                 },
             )
             AboutLink(
                 label = stringResource(R.string.settings_donate),
                 onClick = {
-                    try { uriHandler.openUri("https://github.com/sponsors") } catch (_: Throwable) {}
+                    try {
+                        uriHandler.openUri("https://github.com/sponsors")
+                    } catch (_: Throwable) {
+                        scope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                    }
                 },
             )
             AboutLink(
@@ -1566,6 +1594,14 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding(),
+    )
     }
 }
 

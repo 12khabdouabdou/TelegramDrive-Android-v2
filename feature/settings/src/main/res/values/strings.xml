@@ -146,4 +146,9 @@
     <string name="settings_cache_thumbs_cleared">Thumbnail cache cleared</string>
     <string name="settings_allow_external_map_tiles">External map tiles (OpenStreetMap)</string>
     <string name="settings_allow_external_map_tiles_desc">Allow downloading OpenStreetMap map tiles in Places Map. Off by default to keep all traffic Telegram-only.</string>
+    <string name="settings_ok">OK</string>
+    <string name="settings_passvault_save_failed">Failed to save passphrase</string>
+    <string name="settings_show_password">Show password</string>
+    <string name="settings_hide_password">Hide password</string>
+    <string name="settings_open_link_failed">Could not open link</string>
 </resources>

@@ -95,6 +95,7 @@ data class RootState(
     val blockScreenshotsEverywhere: Boolean = false,
     val pendingShortcutRoute: String? = null,
     val queuedOfflineOps: Int = 0,
+    val activeTransferCount: Int = 0,
 )
 
 @HiltViewModel
@@ -146,17 +147,24 @@ class RootViewModel @Inject constructor(
             combine(
                 pendingUploadDao.observeCount(),
                 downloadManager.state,
-            ) { pendingUploads, dlState ->
+                uploadManager.uploads,
+            ) { pendingUploads, dlState, ulState ->
                 val activeDownloads = dlState.items.count {
                     it.status == DownloadStatus.QUEUED ||
-                        it.status == DownloadStatus.DOWNLOADING ||
-                        it.status == DownloadStatus.PAUSED
+                        it.status == DownloadStatus.DOWNLOADING
                 }
-                pendingUploads + activeDownloads
+                val pausedDownloads = dlState.items.count { it.status == DownloadStatus.PAUSED }
+                val activeUploads = ulState.items.count { it.status.isActive }
+                (pendingUploads + activeDownloads + pausedDownloads) to (activeDownloads + activeUploads)
             }
                 .distinctUntilChanged()
-                .collect { count ->
-                    _state.update { it.copy(queuedOfflineOps = count) }
+                .collect { (offlineOps, activeTransfers) ->
+                    _state.update {
+                        it.copy(
+                            queuedOfflineOps = offlineOps,
+                            activeTransferCount = activeTransfers,
+                        )
+                    }
                 }
         }
     }

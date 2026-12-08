@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -54,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,10 +65,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -86,9 +94,19 @@ fun TrashScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showEmptyConfirm by remember { mutableStateOf(false) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteEntry by remember { mutableStateOf<TrashEntryEntity?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val selectionMode = state.selectedKeys.isNotEmpty()
+
+    LaunchedEffect(showSearch) {
+        if (showSearch) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     BackHandler(enabled = selectionMode || showSearch) {
         when {
@@ -115,6 +133,8 @@ fun TrashScreen(
                             onValueChange = vm::setQuery,
                             placeholder = { Text(stringResource(R.string.trash_search_hint)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             trailingIcon = {
                                 if (state.query.isNotEmpty()) {
                                     IconButton(onClick = { vm.setQuery("") }) {
@@ -122,7 +142,9 @@ fun TrashScreen(
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester),
                         )
                         else -> Text(
                             text = stringResource(R.string.trash_title),
@@ -216,6 +238,7 @@ fun TrashScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -229,7 +252,7 @@ fun TrashScreen(
                             Text(stringResource(R.string.trash_restore_selected, state.selectedKeys.size))
                         }
                         TextButton(
-                            onClick = vm::deleteSelectedForever,
+                            onClick = { showDeleteSelectedConfirm = true },
                             enabled = !state.busy,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -352,7 +375,7 @@ fun TrashScreen(
                             selected = key in state.selectedKeys,
                             onToggleSelect = { vm.toggleSelect(entry.chatId, entry.messageId) },
                             onRestore = { vm.restore(entry) },
-                            onDeleteForever = { vm.deleteForever(entry) },
+                            onDeleteForever = { pendingDeleteEntry = entry },
                         )
                     }
                 }
@@ -397,6 +420,83 @@ fun TrashScreen(
             },
         )
     }
+
+    if (showDeleteSelectedConfirm) {
+        val count = state.selectedKeys.size
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    stringResource(R.string.trash_delete_selected_confirm_title, count),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.trash_delete_selected_confirm_msg, count),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteSelectedConfirm = false
+                        vm.deleteSelectedForever()
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.trash_delete_forever),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedConfirm = false }) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+            },
+        )
+    }
+
+    pendingDeleteEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntry = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    stringResource(R.string.trash_delete_forever),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.trash_delete_one_confirm_msg, entry.fileName),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteEntry = null
+                        vm.deleteForever(entry)
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.trash_delete_forever),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntry = null }) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -422,7 +522,7 @@ private fun TrashEntryRow(
             )
             .combinedClickable(
                 enabled = enabled,
-                onClick = { if (selectionMode) onToggleSelect() else onToggleSelect() },
+                onClick = onToggleSelect,
                 onLongClick = onToggleSelect,
             )
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),

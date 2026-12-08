@@ -9,6 +9,7 @@ import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.AppPreferencesData
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
+import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadQueueState
@@ -92,6 +93,7 @@ class VaultViewModelTest {
             val vm = VaultViewModel(
                 fileCacheDao = fileCacheDao,
                 folderDao = folderDao,
+                trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
                 preferences = prefs,
                 biometricHelper = biometricHelper,
                 accessLockManager = accessLockManager,

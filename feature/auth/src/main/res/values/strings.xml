@@ -68,4 +68,6 @@
     <string name="auth_email_code_title">Enter email code</string>
     <string name="auth_email_code_subtitle">Enter the verification code sent to %1$s</string>
     <string name="auth_step_progress">Step %1$d of %2$d</string>
+    <string name="auth_api_open_portal">Open my.telegram.org</string>
+    <string name="auth_qr_code_desc">Telegram login QR code</string>
 </resources>

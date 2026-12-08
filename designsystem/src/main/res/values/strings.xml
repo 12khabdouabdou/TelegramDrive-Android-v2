@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="placeholder">placeholder</string>
+    <string name="ds_offline_title">No internet connection</string>
+    <string name="ds_offline_queued_one">1 operation queued — will resume when back online</string>
+    <string name="ds_offline_queued_many">%1$d operations queued — will resume when back online</string>
+    <string name="ds_storage_no_data">No data</string>
+    <string name="ds_storage_total">total</string>
+    <string name="ds_storage_breakdown_desc">Storage breakdown: %1$s</string>
 </resources>
