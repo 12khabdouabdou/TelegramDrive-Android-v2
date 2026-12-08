@@ -669,4 +669,18 @@
     <string name="smart_rules_preview_none">No matching files in current library</string>
     <string name="smart_rules_run_now">Run on existing library</string>
     <string name="smart_rules_edit">Edit rule</string>
+    <string name="smart_rules_err_empty">Pattern cannot be empty</string>
+    <string name="smart_rules_err_ext">Add extensions after ext: (e.g. ext:pdf|docx)</string>
+    <string name="smart_rules_err_name">Add filename glob after name:</string>
+    <string name="smart_rules_err_mime">Add MIME pattern after mime:</string>
+    <string name="smart_rules_err_tag">Add tag text after tag:</string>
+    <string name="smart_rules_err_size_op">Use size:&gt; or size:&lt; (e.g. size:&gt;50mb)</string>
+    <string name="smart_rules_err_size_val">Invalid size filter (use e.g. size:&gt;50mb)</string>
+    <string name="smart_rules_run_applied">Applied \"%1$s\" to %2$d file(s)</string>
+    <string name="smart_rules_run_failed">Rule run failed: %1$s</string>
+    <string name="smart_rules_inbox_routed">Routed %1$d file(s) from Saved Messages #hashtags</string>
+    <string name="smart_rules_inbox_failed">Scan failed: %1$s</string>
+    <string name="smart_rules_unknown_error">Unknown error</string>
+    <string name="people_scan_indexed">Indexed %1$d photo(s) for People &amp; Hygiene</string>
+    <string name="people_scan_up_to_date">All local photos already indexed</string>
 </resources>

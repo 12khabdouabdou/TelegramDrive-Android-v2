@@ -34,6 +34,16 @@ class SmartRulesEngine @Inject constructor(
         val sampleNames: List<String>,
     )
 
+    enum class PatternValidationError {
+        EMPTY,
+        MISSING_EXT,
+        MISSING_NAME,
+        MISSING_MIME,
+        MISSING_TAG,
+        INVALID_SIZE_OPERATOR,
+        INVALID_SIZE_VALUE,
+    }
+
     suspend fun evaluateAndApply(
         file: FileCacheEntity,
         localSourcePath: String? = null,
@@ -61,7 +71,7 @@ class SmartRulesEngine @Inject constructor(
         conditionPattern: String,
         sampleLimit: Int = 5,
     ): RulePreviewResult {
-        if (validatePattern(conditionPattern) != null) return RulePreviewResult(0, emptyList())
+        if (validatePatternError(conditionPattern) != null) return RulePreviewResult(0, emptyList())
         val allFiles = withContext(dispatchers.io) { fileCacheDao.getAll() }
         return withContext(dispatchers.default) {
             val synthetic = SmartRuleEntity(
@@ -94,7 +104,7 @@ class SmartRulesEngine @Inject constructor(
      */
     suspend fun runRuleOnExistingLibrary(rule: SmartRuleEntity): Int =
         withContext(dispatchers.io) {
-            if (validatePattern(rule.conditionPattern) != null) return@withContext 0
+            if (validatePatternError(rule.conditionPattern) != null) return@withContext 0
             val allFiles = fileCacheDao.getAll()
             val activeRule = rule.copy(enabled = true)
             var applied = 0
@@ -201,12 +211,12 @@ class SmartRulesEngine @Inject constructor(
         const val ACTION_MOVE_TO_FOLDER = "MOVE_TO_FOLDER"
         const val ACTION_TAG = "TAG"
 
-        fun validatePattern(conditionPattern: String): String? {
+        fun validatePatternError(conditionPattern: String): PatternValidationError? {
             val tokens = conditionPattern
                 .split(',', ' ')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-            if (tokens.isEmpty()) return "Pattern cannot be empty"
+            if (tokens.isEmpty()) return PatternValidationError.EMPTY
             for (token in tokens) {
                 val lower = token.lowercase(Locale.US)
                 when {
@@ -215,29 +225,29 @@ class SmartRulesEngine @Inject constructor(
                             .split('|')
                             .map { it.trim().trimStart('.') }
                             .filter { it.isNotEmpty() }
-                        if (wants.isEmpty()) return "Add extensions after ext: (e.g. ext:pdf|docx)"
+                        if (wants.isEmpty()) return PatternValidationError.MISSING_EXT
                     }
                     lower.startsWith("name:") -> {
-                        if (lower.removePrefix("name:").isBlank()) return "Add filename glob after name:"
+                        if (lower.removePrefix("name:").isBlank()) return PatternValidationError.MISSING_NAME
                     }
                     lower.startsWith("mime:") -> {
-                        if (lower.removePrefix("mime:").isBlank()) return "Add MIME pattern after mime:"
+                        if (lower.removePrefix("mime:").isBlank()) return PatternValidationError.MISSING_MIME
                     }
                     lower.startsWith("tag:") -> {
-                        if (lower.removePrefix("tag:").isBlank()) return "Add tag text after tag:"
+                        if (lower.removePrefix("tag:").isBlank()) return PatternValidationError.MISSING_TAG
                     }
                     lower.startsWith("size:>") -> {
                         if (parseSizeBytes(lower.removePrefix("size:>")) == null) {
-                            return "Invalid size filter (use e.g. size:>50mb)"
+                            return PatternValidationError.INVALID_SIZE_VALUE
                         }
                     }
                     lower.startsWith("size:<") -> {
                         if (parseSizeBytes(lower.removePrefix("size:<")) == null) {
-                            return "Invalid size filter (use e.g. size:<5mb)"
+                            return PatternValidationError.INVALID_SIZE_VALUE
                         }
                     }
                     lower.startsWith("size:") -> {
-                        return "Use size:> or size:< (e.g. size:>50mb)"
+                        return PatternValidationError.INVALID_SIZE_OPERATOR
                     }
                 }
             }

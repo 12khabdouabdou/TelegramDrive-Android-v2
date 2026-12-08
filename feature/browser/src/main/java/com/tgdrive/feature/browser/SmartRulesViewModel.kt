@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
@@ -10,6 +11,7 @@ import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.SavedMessagesInboxService
 import com.tgdrive.core.download.SmartRulesEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +33,7 @@ class SmartRulesViewModel @Inject constructor(
     private val savedMessagesInboxService: SavedMessagesInboxService,
     private val smartRulesEngine: SmartRulesEngine,
     private val dispatchers: DispatchersProvider,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     val rules: StateFlow<List<SmartRuleEntity>> =
@@ -70,7 +73,7 @@ class SmartRulesViewModel @Inject constructor(
         val cleanName = name.trim()
         val cleanPattern = conditionPattern.trim()
         val cleanTarget = actionTarget.trim()
-        if (cleanName.isBlank() || SmartRulesEngine.validatePattern(cleanPattern) != null) return
+        if (cleanName.isBlank() || SmartRulesEngine.validatePatternError(cleanPattern) != null) return
         if (
             (actionKind == SmartRulesEngine.ACTION_TAG || actionKind == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) &&
             cleanTarget.isBlank()
@@ -102,11 +105,14 @@ class SmartRulesViewModel @Inject constructor(
             _runningRuleId.value = rule.id
             try {
                 val applied = smartRulesEngine.runRuleOnExistingLibrary(rule)
-                _inboxStatus.value = "Applied \"${rule.name}\" to $applied file(s)"
+                _inboxStatus.value = appContext.getString(R.string.smart_rules_run_applied, rule.name, applied)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _inboxStatus.value = "Rule run failed: ${t.message ?: "Unknown error"}"
+                _inboxStatus.value = appContext.getString(
+                    R.string.smart_rules_run_failed,
+                    t.message ?: appContext.getString(R.string.smart_rules_unknown_error),
+                )
             } finally {
                 _runningRuleId.value = null
             }
@@ -129,14 +135,17 @@ class SmartRulesViewModel @Inject constructor(
         if (_scanning.value) return
         viewModelScope.launch(dispatchers.io) {
             _scanning.value = true
-            _inboxStatus.value = "Scanning Saved Messages…"
+            _inboxStatus.value = appContext.getString(R.string.smart_rules_scanning)
             try {
                 val routed = savedMessagesInboxService.scanAndRouteSavedMessages()
-                _inboxStatus.value = "Routed $routed file(s) from Saved Messages #hashtags"
+                _inboxStatus.value = appContext.getString(R.string.smart_rules_inbox_routed, routed)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _inboxStatus.value = "Scan failed: ${t.message ?: "Unknown error"}"
+                _inboxStatus.value = appContext.getString(
+                    R.string.smart_rules_inbox_failed,
+                    t.message ?: appContext.getString(R.string.smart_rules_unknown_error),
+                )
             } finally {
                 _scanning.value = false
             }

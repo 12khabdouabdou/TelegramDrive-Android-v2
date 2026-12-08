@@ -483,17 +483,19 @@ fun AutoBackupScreen(
 
         if (prefs.backupEnabled) {
             // ---- Setup Checklist
-            val anyPermIssue = prefs.backupFolderUris.any { uriStr ->
+            val brokenPermUri = prefs.backupFolderUris.firstOrNull { uriStr ->
                 val perm = persistedPermissions[uriStr]
                 perm?.isReadPermission != true || state.folderStats[uriStr]?.permissionLost == true
             }
+            val hasDestinationReady = prefs.backupTargetFolderId <= 0L ||
+                state.folders.any { it.id == prefs.backupTargetFolderId }
             item {
                 BackupSetupChecklistCard(
                     hasFolders = prefs.backupFolderUris.isNotEmpty(),
-                    hasPermissionIssue = anyPermIssue,
-                    hasDestinationReady = true,
+                    hasPermissionIssue = brokenPermUri != null,
+                    hasDestinationReady = hasDestinationReady,
                     ignoringBatteryOpt = ignoringBatteryOpt,
-                    onAddFolder = { pickFolderLauncher.launch(null) },
+                    onAddFolder = { pickFolderLauncher.launch(brokenPermUri?.let(Uri::parse)) },
                     onFixBattery = {
                         val pkgUri = Uri.parse("package:${context.packageName}")
                         val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)

@@ -145,6 +145,15 @@ fun MiniAudioPlayerBar(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showExpandedSheet by remember { mutableStateOf(false) }
 
+    fun seekBy(deltaMs: Int) {
+        val maxDur = controller.duration().coerceAtLeast(1)
+        val target = (controller.currentPosition() + deltaMs).coerceIn(0, maxDur)
+        controller.seekTo(target)
+        durationMs = maxDur
+        positionMs = target
+        seekFraction = (target.toFloat() / maxDur.toFloat()).coerceIn(0f, 1f)
+    }
+
     LaunchedEffect(state.path, state.isPlaying) {
         if (state.path == null) return@LaunchedEffect
         val initPos = controller.currentPosition().coerceAtLeast(0)
@@ -467,7 +476,9 @@ fun MiniAudioPlayerBar(
                             seekFraction = it
                         },
                         onValueChangeFinished = {
-                            controller.seekTo((seekFraction * durationMs).toInt())
+                            val target = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
+                            controller.seekTo(target)
+                            positionMs = target
                             isSeeking = false
                         },
                     )
@@ -493,11 +504,7 @@ fun MiniAudioPlayerBar(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            controller.seekTo((controller.currentPosition() - 10_000).coerceAtLeast(0))
-                        },
-                    ) {
+                    IconButton(onClick = { seekBy(-10_000) }) {
                         Icon(
                             Icons.Filled.Replay10,
                             contentDescription = stringResource(R.string.player_audio_seek_back_10),
@@ -521,12 +528,7 @@ fun MiniAudioPlayerBar(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            val maxPos = controller.duration().coerceAtLeast(1)
-                            controller.seekTo((controller.currentPosition() + 10_000).coerceAtMost(maxPos))
-                        },
-                    ) {
+                    IconButton(onClick = { seekBy(10_000) }) {
                         Icon(
                             Icons.Filled.Forward10,
                             contentDescription = stringResource(R.string.player_audio_seek_forward_10),
@@ -649,23 +651,14 @@ fun MiniAudioPlayerBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = {
-                            controller.seekTo((controller.currentPosition() - 10_000).coerceAtLeast(0))
-                        },
-                    ) {
+                    IconButton(onClick = { seekBy(-10_000) }) {
                         Icon(
                             imageVector = Icons.Filled.Replay10,
                             contentDescription = stringResource(R.string.player_audio_seek_back_10),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            val maxPos = controller.duration().coerceAtLeast(1)
-                            controller.seekTo((controller.currentPosition() + 10_000).coerceAtMost(maxPos))
-                        },
-                    ) {
+                    IconButton(onClick = { seekBy(10_000) }) {
                         Icon(
                             imageVector = Icons.Filled.Forward10,
                             contentDescription = stringResource(R.string.player_audio_seek_forward_10),

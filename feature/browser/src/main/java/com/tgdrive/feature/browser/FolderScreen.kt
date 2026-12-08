@@ -156,7 +156,6 @@ import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
-import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadEncryptionSpec

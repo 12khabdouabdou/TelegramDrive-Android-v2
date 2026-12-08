@@ -791,9 +791,9 @@ class PhotosTimelineViewModel @Inject constructor(
                 val excluded = sysId?.let { setOf(it) } ?: emptySet()
                 val count = runCatching { mediaAiIndexer.indexUnindexedBatch(excluded, maxCount = 40) }.getOrDefault(0)
                 val msg = if (count > 0) {
-                    "Indexed $count photo(s) for People & Hygiene"
+                    appContext.getString(R.string.people_scan_indexed, count)
                 } else {
-                    "All local photos already indexed"
+                    appContext.getString(R.string.people_scan_up_to_date)
                 }
                 showMessage(msg)
             } finally {

@@ -288,13 +288,26 @@ private fun SmartRuleEditorSheet(
     var preview by remember { mutableStateOf<SmartRulesEngine.RulePreviewResult?>(null) }
 
     val nonVaultFolders = remember(folders) { folders.filter { !it.isVault } }
-    val patternError = remember(pattern) { SmartRulesEngine.validatePattern(pattern) }
+    val patternErrorCode = remember(pattern) { SmartRulesEngine.validatePatternError(pattern) }
+    val patternError = patternErrorCode?.let { err ->
+        stringResource(
+            when (err) {
+                SmartRulesEngine.PatternValidationError.EMPTY -> R.string.smart_rules_err_empty
+                SmartRulesEngine.PatternValidationError.MISSING_EXT -> R.string.smart_rules_err_ext
+                SmartRulesEngine.PatternValidationError.MISSING_NAME -> R.string.smart_rules_err_name
+                SmartRulesEngine.PatternValidationError.MISSING_MIME -> R.string.smart_rules_err_mime
+                SmartRulesEngine.PatternValidationError.MISSING_TAG -> R.string.smart_rules_err_tag
+                SmartRulesEngine.PatternValidationError.INVALID_SIZE_OPERATOR -> R.string.smart_rules_err_size_op
+                SmartRulesEngine.PatternValidationError.INVALID_SIZE_VALUE -> R.string.smart_rules_err_size_val
+            },
+        )
+    }
     val needsTarget = action == SmartRulesEngine.ACTION_TAG ||
         action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER
-    val canSave = patternError == null && (!needsTarget || target.isNotBlank())
+    val canSave = patternErrorCode == null && (!needsTarget || target.isNotBlank())
 
-    LaunchedEffect(pattern, patternError) {
-        if (patternError != null) {
+    LaunchedEffect(pattern, patternErrorCode) {
+        if (patternErrorCode != null) {
             preview = null
             return@LaunchedEffect
         }

@@ -199,15 +199,20 @@ class SmartRulesEngineTest {
     }
 
     @Test
-    fun `validatePattern accepts valid multi-token patterns and rejects malformed ones`() {
-        assertThat(SmartRulesEngine.validatePattern("ext:pdf|docx size:>5mb")).isNull()
-        assertThat(SmartRulesEngine.validatePattern("name:*invoice* mime:application/* tag:tax")).isNull()
+    fun `validatePatternError accepts valid multi-token patterns and returns typed errors`() {
+        assertThat(SmartRulesEngine.validatePatternError("ext:pdf|docx size:>5mb")).isNull()
+        assertThat(SmartRulesEngine.validatePatternError("name:*invoice* mime:application/* tag:tax")).isNull()
 
-        assertThat(SmartRulesEngine.validatePattern("   ")).isNotNull()
-        assertThat(SmartRulesEngine.validatePattern("ext:")).isNotNull()
-        assertThat(SmartRulesEngine.validatePattern("name:")).isNotNull()
-        assertThat(SmartRulesEngine.validatePattern("size:>abc")).isNotNull()
-        assertThat(SmartRulesEngine.validatePattern("size:10mb")).isNotNull()
+        assertThat(SmartRulesEngine.validatePatternError("   "))
+            .isEqualTo(SmartRulesEngine.PatternValidationError.EMPTY)
+        assertThat(SmartRulesEngine.validatePatternError("ext:"))
+            .isEqualTo(SmartRulesEngine.PatternValidationError.MISSING_EXT)
+        assertThat(SmartRulesEngine.validatePatternError("name:"))
+            .isEqualTo(SmartRulesEngine.PatternValidationError.MISSING_NAME)
+        assertThat(SmartRulesEngine.validatePatternError("size:>abc"))
+            .isEqualTo(SmartRulesEngine.PatternValidationError.INVALID_SIZE_VALUE)
+        assertThat(SmartRulesEngine.validatePatternError("size:10mb"))
+            .isEqualTo(SmartRulesEngine.PatternValidationError.INVALID_SIZE_OPERATOR)
     }
 
     @Test
