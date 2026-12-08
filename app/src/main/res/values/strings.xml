@@ -101,4 +101,9 @@
     <string name="biometric_password_label">Access Lock Password</string>
     <string name="biometric_unlock_with_password">Unlock</string>
     <string name="biometric_password_incorrect">Incorrect password</string>
+    <string name="biometric_password_show">Show password</string>
+    <string name="biometric_password_hide">Hide password</string>
+    <string name="share_zip_password_helper">Use 8+ characters to save as PassVault passphrase</string>
+    <string name="share_zip_password_show">Show password</string>
+    <string name="share_zip_password_hide">Hide password</string>
 </resources>

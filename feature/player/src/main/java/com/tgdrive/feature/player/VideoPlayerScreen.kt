@@ -29,13 +29,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -88,12 +91,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -125,6 +130,7 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.ui.TdLibVideoDataSource
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -774,12 +780,13 @@ private fun VideoPlayerBody(
                     ) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = TgShapes.Pill,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
                                 .padding(bottom = 28.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Pill)
                                 .clickable { touchLocked = false },
                         ) {
                             Row(
@@ -806,7 +813,7 @@ private fun VideoPlayerBody(
                 if (isStreamingBuffering && !inPip) {
                     Surface(
                         color = Color.Black.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = TgShapes.XLarge,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
@@ -856,7 +863,11 @@ private fun VideoPlayerBody(
                         style = TgTypography.Display.bodyMedium,
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } }) {
+                    Button(
+                        onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.player_retry))
                     }
                 }
@@ -876,6 +887,7 @@ private fun VideoPlayerBody(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Text(
                         text = stringResource(R.string.player_downloading_pct, (downloadProgress * 100).toInt()),
+                        style = TgTypography.Tabular,
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
                     )
@@ -883,7 +895,11 @@ private fun VideoPlayerBody(
                         progress = { downloadProgress },
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier.fillMaxWidth(0.7f).clip(RoundedCornerShape(4.dp)),
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth(0.7f)
+                            .height(6.dp)
+                            .clip(TgShapes.Pill),
                     )
                 }
             }
@@ -922,6 +938,7 @@ private fun VideoPlayerBody(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
@@ -956,9 +973,10 @@ private fun VideoPlayerBody(
                         }
                         Surface(
                             color = Color.Black.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = TgShapes.Pill,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Pill)
                                 .clickable {
                                     val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
                                     val idx = speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f }
@@ -967,13 +985,17 @@ private fun VideoPlayerBody(
                                     exo.setPlaybackSpeed(next)
                                 },
                         ) {
-                            Text(
-                                text = speedLabel,
-                                color = Color.White,
-                                style = TgTypography.Mono,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = speedLabel,
+                                    color = Color.White,
+                                    style = TgTypography.Mono,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         IconButton(
                             onClick = {
@@ -981,6 +1003,7 @@ private fun VideoPlayerBody(
                                 playerViewRef?.hideController()
                             },
                             modifier = Modifier
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f)),
                         ) {
@@ -995,6 +1018,7 @@ private fun VideoPlayerBody(
                         IconButton(
                             onClick = { vm.pipController.enterPip(activity) },
                             modifier = Modifier
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f)),
                         ) {
@@ -1008,6 +1032,7 @@ private fun VideoPlayerBody(
                     IconButton(
                         onClick = { showToolsSheet = true },
                         modifier = Modifier
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
@@ -1025,6 +1050,7 @@ private fun VideoPlayerBody(
     if (showToolsSheet) {
         VideoToolsSheet(
             hasActiveVideo = hasActiveVideo && exo != null,
+            canCaptureFrame = hasActiveVideo && exo != null && localPath != null,
             canDownloadFull = localPath == null && cachedEntry != null && !isDownloading,
             hasExternalSubtitle = externalSubtitle != null,
             backgroundAudioEnabled = backgroundAudioEnabled,
@@ -1116,11 +1142,13 @@ private fun VideoPlayerBody(
         ModalBottomSheet(
             onDismissRequest = { showAudioTrackSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1144,7 +1172,8 @@ private fun VideoPlayerBody(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
                                 .clickable {
                                     exo.trackSelectionParameters = exo.trackSelectionParameters
                                         .buildUpon()
@@ -1179,11 +1208,13 @@ private fun VideoPlayerBody(
         ModalBottomSheet(
             onDismissRequest = { showSubtitleSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1198,7 +1229,8 @@ private fun VideoPlayerBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Large)
                         .clickable {
                             exo.trackSelectionParameters = exo.trackSelectionParameters
                                 .buildUpon()
@@ -1233,7 +1265,8 @@ private fun VideoPlayerBody(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
                                 .clickable {
                                     exo.trackSelectionParameters = exo.trackSelectionParameters
                                         .buildUpon()
@@ -1259,11 +1292,14 @@ private fun VideoPlayerBody(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Button(
+                    shape = TgShapes.Large,
                     onClick = {
                         showSubtitleSheet = false
                         subPicker.launch(arrayOf("*/*"))
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.player_video_subtitles_load))
                 }
@@ -1302,7 +1338,7 @@ private fun VideoGestureHud(
 ) {
     Surface(
         color = Color.Black.copy(alpha = 0.78f),
-        shape = RoundedCornerShape(18.dp),
+        shape = TgShapes.XLarge,
         modifier = modifier,
     ) {
         Column(
@@ -1327,10 +1363,11 @@ private fun VideoGestureHud(
                     progress = { frac.coerceIn(0f, 1f) },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.White.copy(alpha = 0.25f),
+                    strokeCap = StrokeCap.Round,
                     modifier = Modifier
                         .width(120.dp)
                         .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
+                        .clip(TgShapes.Pill),
                 )
             }
         }
@@ -1344,7 +1381,7 @@ private fun VideoGestureHintOverlay(
 ) {
     Surface(
         color = Color.Black.copy(alpha = 0.85f),
-        shape = RoundedCornerShape(20.dp),
+        shape = TgShapes.XLarge,
         modifier = modifier,
     ) {
         Column(
@@ -1363,7 +1400,10 @@ private fun VideoGestureHintOverlay(
                 color = Color.White.copy(alpha = 0.82f),
                 style = TgTypography.Display.bodySmall,
             )
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.player_video_gesture_hint_got_it))
             }
         }
@@ -1374,6 +1414,7 @@ private fun VideoGestureHintOverlay(
 @Composable
 private fun VideoToolsSheet(
     hasActiveVideo: Boolean,
+    canCaptureFrame: Boolean,
     canDownloadFull: Boolean,
     hasExternalSubtitle: Boolean,
     backgroundAudioEnabled: Boolean,
@@ -1390,11 +1431,13 @@ private fun VideoToolsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TgShapes.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1444,11 +1487,13 @@ private fun VideoToolsSheet(
                     label = stringResource(R.string.player_video_resize),
                     onClick = onCycleAspectRatio,
                 )
-                VideoToolSheetRow(
-                    icon = Icons.Filled.PhotoCamera,
-                    label = stringResource(R.string.player_video_capture_frame),
-                    onClick = onCaptureFrame,
-                )
+                if (canCaptureFrame) {
+                    VideoToolSheetRow(
+                        icon = Icons.Filled.PhotoCamera,
+                        label = stringResource(R.string.player_video_capture_frame),
+                        onClick = onCaptureFrame,
+                    )
+                }
             }
             if (canDownloadFull) {
                 VideoToolSheetRow(
@@ -1460,8 +1505,13 @@ private fun VideoToolsSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onToggleBackgroundAudio(!backgroundAudioEnabled) }
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
+                    .toggleable(
+                        value = backgroundAudioEnabled,
+                        role = Role.Switch,
+                        onValueChange = onToggleBackgroundAudio,
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1485,7 +1535,7 @@ private fun VideoToolsSheet(
                 }
                 Switch(
                     checked = backgroundAudioEnabled,
-                    onCheckedChange = onToggleBackgroundAudio,
+                    onCheckedChange = null,
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -1503,7 +1553,8 @@ private fun VideoToolSheetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 48.dp)
+            .clip(TgShapes.Large)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

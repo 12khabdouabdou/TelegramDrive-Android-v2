@@ -2,6 +2,7 @@ package com.tgdrive.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.db.entity.FolderEntity
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
 @Composable
@@ -43,6 +45,7 @@ fun DeleteFolderDialog(
                 onDismiss()
             }
         },
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = {
             Text(
@@ -72,6 +75,8 @@ fun DeleteFolderDialog(
             Button(
                 onClick = { vm.delete(folder) },
                 enabled = !state.loading,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,
@@ -91,6 +96,8 @@ fun DeleteFolderDialog(
         dismissButton = {
             OutlinedButton(
                 enabled = !state.loading,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     vm.reset()
                     onDismiss()

@@ -50,4 +50,7 @@
     <string name="transfers_export_downloading">Downloading</string>
     <string name="transfers_export_decrypting">Decrypting</string>
     <string name="transfers_export_saving">Saving</string>
+    <string name="transfers_empty_filtered">No matching transfers</string>
+    <string name="transfers_empty_filtered_hint">Try clearing your search query or active filter</string>
+    <string name="transfers_clear_filters">Clear filters</string>
 </resources>

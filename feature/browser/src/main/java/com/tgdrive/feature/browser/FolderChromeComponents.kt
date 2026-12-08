@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -94,6 +94,7 @@ internal fun FilterChipsRow(
             FilterChip(
                 selected = current == filter,
                 onClick = { onPick(filter) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 label = {
                     Text(
                         stringResource(
@@ -115,7 +116,14 @@ internal fun FilterChipsRow(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                border = null,
+                border = BorderStroke(
+                    1.dp,
+                    if (current == filter) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
             )
         }
     }
@@ -151,6 +159,7 @@ internal fun VirtualBreadcrumbBar(
             TextButton(
                 onClick = { onNavigate("") },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.browser_root_folder), fontWeight = FontWeight.SemiBold)
             }
@@ -168,6 +177,7 @@ internal fun VirtualBreadcrumbBar(
                 TextButton(
                     onClick = { if (!isLast) onNavigate(targetPath) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = seg,
@@ -357,16 +367,20 @@ internal fun VirtualSubfoldersRow(
             val target = if (currentVirtualPath.isEmpty()) name else "$currentVirtualPath/$name"
             val thumbItems = thumbItemsByFolder[name].orEmpty()
             var menuOpen by remember { mutableStateOf(false) }
-            Box {
+            Surface(
+                shape = TgShapes.Large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Large)
                         .combinedClickable(
                             onClick = { onOpenSubfolder(target) },
                             onLongClick = { menuOpen = true },
                         )
-                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -374,7 +388,7 @@ internal fun VirtualSubfoldersRow(
                         Column(
                             modifier = Modifier
                                 .size(36.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(TgShapes.Medium)
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow),
                             verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
@@ -441,7 +455,7 @@ internal fun VirtualSubfoldersRow(
                             onRetryThumb = onRetryThumb,
                             modifier = Modifier
                                 .size(36.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                                .clip(TgShapes.Medium),
                         )
                     } else {
                         Icon(
@@ -462,7 +476,7 @@ internal fun VirtualSubfoldersRow(
                         )
                         Text(
                             text = stringResource(R.string.browser_subfolder_items, count),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -699,24 +713,29 @@ private fun MultiSelectSheetRow(
     tint: Color,
     onClick: () -> Unit,
 ) {
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 52.dp)
+            .clip(TgShapes.Large)
+            .clickable(onClick = onClick),
+        shape = TgShapes.Large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = TgTypography.Display.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
@@ -733,7 +752,7 @@ internal fun MultiSelectBarAction(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(TgShapes.Large)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
     ) {

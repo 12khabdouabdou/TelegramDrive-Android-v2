@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,8 +23,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -39,15 +42,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.core.telegram.TelegramMessage
+import com.tgdrive.designsystem.theme.TgShapes
+import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -111,10 +118,23 @@ fun ForwardToDriveSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = TgShapes.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -125,7 +145,7 @@ fun ForwardToDriveSheet(
                 Icon(Icons.Filled.ForwardToInbox, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
                     text = stringResource(R.string.forward_sheet_title, activeTargetTitle),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = TgTypography.Display.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -135,15 +155,26 @@ fun ForwardToDriveSheet(
             if (destinationFolders.size > 1) {
                 Text(
                     text = stringResource(R.string.forward_dest_folder),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = TgTypography.Display.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(destinationFolders, key = { it.channelId }) { dest ->
+                        val selected = activeTargetChatId == dest.channelId
                         FilterChip(
-                            selected = activeTargetChatId == dest.channelId,
+                            selected = selected,
                             onClick = { activeTargetChatId = dest.channelId },
                             label = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = if (selected) null else {
+                                FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = false,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -158,7 +189,10 @@ fun ForwardToDriveSheet(
                         loading = false
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null)
                 Spacer(Modifier.padding(horizontal = 4.dp))
@@ -168,7 +202,7 @@ fun ForwardToDriveSheet(
             if (!statusText.isNullOrBlank()) {
                 Text(
                     text = statusText.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = TgTypography.Tabular,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -176,8 +210,9 @@ fun ForwardToDriveSheet(
             if (filteredSourceChats.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(filteredSourceChats, key = { it.chatId }) { chat ->
+                        val selected = selectedChat?.chatId == chat.chatId
                         FilterChip(
-                            selected = selectedChat?.chatId == chat.chatId,
+                            selected = selected,
                             onClick = {
                                 selectedChat = chat
                                 selectedMessageIds = emptySet()
@@ -194,6 +229,16 @@ fun ForwardToDriveSheet(
                                 }
                             },
                             label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = if (selected) null else {
+                                FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = false,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -201,13 +246,14 @@ fun ForwardToDriveSheet(
 
             if (loading) {
                 Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
                     items(messages, key = { it.id }) { msg ->
                         val picked = msg.id in selectedMessageIds
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable {
                                 selectedMessageIds = if (picked) {
                                     selectedMessageIds - msg.id
@@ -220,7 +266,8 @@ fun ForwardToDriveSheet(
                             },
                             supportingContent = {
                                 Text(
-                                    msg.caption.takeIf { it.isNotBlank() } ?: "${msg.fileSize / 1024} KB",
+                                    msg.caption.takeIf { it.isNotBlank() } ?: msg.fileSize.toHumanSize(),
+                                    style = TgTypography.Tabular,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -270,7 +317,10 @@ fun ForwardToDriveSheet(
                     }
                 },
                 enabled = selectedMessageIds.isNotEmpty() && selectedChat != null && !loading,
-                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp),
             ) {
                 Text(stringResource(R.string.forward_copy_count, selectedMessageIds.size))
             }

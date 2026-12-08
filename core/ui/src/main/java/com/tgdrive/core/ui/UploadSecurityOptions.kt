@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadEncryptionSpec
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
 /**
@@ -151,16 +153,19 @@ fun ConflictStrategyRow(
                 selected = selected == UploadConflictStrategy.SKIP,
                 onClick = { onSelect(UploadConflictStrategy.SKIP) },
                 label = { Text(stringResource(R.string.upload_conflict_skip)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = selected == UploadConflictStrategy.KEEP_BOTH,
                 onClick = { onSelect(UploadConflictStrategy.KEEP_BOTH) },
                 label = { Text(stringResource(R.string.upload_conflict_keep_both)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = selected == UploadConflictStrategy.REPLACE,
                 onClick = { onSelect(UploadConflictStrategy.REPLACE) },
                 label = { Text(stringResource(R.string.upload_conflict_replace)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
     }
@@ -178,7 +183,8 @@ fun UploadSecuritySection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 48.dp)
+            .clip(TgShapes.Large)
             .toggleable(
                 value = state.encrypt,
                 role = Role.Switch,
@@ -219,7 +225,9 @@ fun UploadSecuritySection(
 
     if (state.encrypt) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(
@@ -232,6 +240,7 @@ fun UploadSecuritySection(
                     }
                 },
                 label = { Text(stringResource(R.string.upload_encrypt_vault_key)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = !state.useSavedPassphrase,
@@ -240,6 +249,7 @@ fun UploadSecuritySection(
                     state.error = null
                 },
                 label = { Text(stringResource(R.string.upload_encrypt_custom_password)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
         if (state.useSavedPassphrase) {
@@ -265,9 +275,13 @@ fun UploadSecuritySection(
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Next,
+                    autoCorrectEnabled = false,
                 ),
                 trailingIcon = {
-                    IconButton(onClick = { state.showPassword = !state.showPassword }) {
+                    IconButton(
+                        onClick = { state.showPassword = !state.showPassword },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             if (state.showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                             contentDescription = stringResource(
@@ -282,7 +296,7 @@ fun UploadSecuritySection(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = TgShapes.Large,
             )
             if (state.password.isNotEmpty()) {
                 PasswordStrengthMeter(password = state.password)
@@ -303,16 +317,18 @@ fun UploadSecuritySection(
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
+                    autoCorrectEnabled = false,
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = TgShapes.Large,
             )
             if (!hasSavedPassphrase && canSavePassphrase) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Medium)
                         .toggleable(
                             value = state.saveAsPassVault,
                             role = Role.Checkbox,
@@ -337,7 +353,8 @@ fun UploadSecuritySection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .heightIn(min = 48.dp)
+                .clip(TgShapes.Large)
                 .toggleable(
                     value = state.wifiOnly,
                     role = Role.Switch,
@@ -349,7 +366,7 @@ fun UploadSecuritySection(
             Icon(
                 Icons.Filled.Wifi,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
             Column(
@@ -386,17 +403,18 @@ fun PasswordStrengthMeter(password: String) {
     val score = remember(password) { computePasswordStrength(password) }
     val (labelRes, color) = when {
         score < 0.4f -> R.string.upload_pwd_weak to MaterialTheme.colorScheme.error
-        score < 0.75f -> R.string.upload_pwd_medium to MaterialTheme.colorScheme.tertiary
-        else -> R.string.upload_pwd_strong to MaterialTheme.colorScheme.primary
+        score < 0.75f -> R.string.upload_pwd_medium to MaterialTheme.colorScheme.primary
+        else -> R.string.upload_pwd_strong to MaterialTheme.colorScheme.tertiary
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LinearProgressIndicator(
             progress = { score },
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            strokeCap = StrokeCap.Round,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp)),
+                .clip(TgShapes.Pill),
         )
         Text(
             text = stringResource(labelRes),

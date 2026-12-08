@@ -2,6 +2,7 @@ package com.tgdrive.feature.browser
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -65,6 +66,7 @@ import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
 
@@ -94,158 +96,163 @@ internal fun UploadsStrip(
             val tint = when (u.status) {
                 UploadStatus.DONE -> MaterialTheme.colorScheme.tertiary
                 UploadStatus.FAILED -> MaterialTheme.colorScheme.error
-                UploadStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.secondary
+                UploadStatus.PAUSED, UploadStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.primary
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = TgShapes.Large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                if (u.status.isActive) {
-                    if (u.status == UploadStatus.QUEUED) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = tint,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            progress = { u.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.size(20.dp),
-                            color = tint,
-                            strokeWidth = 2.dp,
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(tint.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            when (u.status) {
-                                UploadStatus.DONE -> Icons.Filled.CheckCircle
-                                UploadStatus.FAILED -> Icons.Filled.Warning
-                                UploadStatus.CANCELLED -> Icons.Filled.Close
-                                else -> Icons.Filled.Upload
-                            },
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-                Column(
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = u.fileName,
-                            style = TgTypography.Display.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (u.isEncrypted) {
+                    if (u.status.isActive) {
+                        if (u.status == UploadStatus.QUEUED) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = tint,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                progress = { u.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.size(20.dp),
+                                color = tint,
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(tint.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
-                                Icons.Filled.Lock,
-                                contentDescription = stringResource(R.string.browser_encrypted_badge),
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(12.dp),
+                                when (u.status) {
+                                    UploadStatus.DONE -> Icons.Filled.CheckCircle
+                                    UploadStatus.FAILED -> Icons.Filled.Warning
+                                    UploadStatus.CANCELLED -> Icons.Filled.Close
+                                    else -> Icons.Filled.Upload
+                                },
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(14.dp),
                             )
                         }
                     }
-                    val sub = u.errorMessage ?: u.statusDetail ?: if (u.speedBytesPerSec > 0L) {
-                        val eta = u.etaSeconds?.takeIf { it > 0L }?.let { " · ETA ${formatUploadEta(it)}" }.orEmpty()
-                        "${u.speedBytesPerSec.toHumanSize()}/s$eta"
-                    } else {
-                        null
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = u.fileName,
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (u.isEncrypted) {
+                                Icon(
+                                    Icons.Filled.Lock,
+                                    contentDescription = stringResource(R.string.browser_encrypted_badge),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                        val sub = u.errorMessage ?: u.statusDetail ?: if (u.speedBytesPerSec > 0L) {
+                            val eta = u.etaSeconds?.takeIf { it > 0L }?.let { " · ETA ${formatUploadEta(it)}" }.orEmpty()
+                            "${u.speedBytesPerSec.toHumanSize()}/s$eta"
+                        } else {
+                            null
+                        }
+                        sub?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
+                                color = if (u.status == UploadStatus.FAILED) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    sub?.let { msg ->
-                        Text(
-                            text = msg,
-                            style = TgTypography.Caption,
-                            color = if (u.status == UploadStatus.FAILED) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Text(
-                    text = when (u.status) {
-                        UploadStatus.QUEUED -> stringResource(R.string.browser_upload_queued)
-                        UploadStatus.PREPARING -> stringResource(R.string.browser_upload_preparing)
-                        UploadStatus.PACKING -> stringResource(R.string.browser_upload_packing)
-                        UploadStatus.ENCRYPTING -> stringResource(R.string.browser_upload_encrypting)
-                        UploadStatus.UPLOADING -> "${(u.progress * 100).toInt()}%"
-                        UploadStatus.PAUSED -> stringResource(R.string.browser_upload_paused)
-                        UploadStatus.DONE -> stringResource(R.string.browser_upload_done)
-                        UploadStatus.FAILED -> stringResource(R.string.browser_upload_failed)
-                        UploadStatus.CANCELLED -> stringResource(R.string.browser_upload_cancelled)
-                    },
-                    style = TgTypography.Mono,
-                    color = tint,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (u.status.isActive) {
-                    IconButton(onClick = { onPause(u.id) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Filled.Pause,
-                            contentDescription = stringResource(R.string.browser_upload_pause),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.browser_upload_stop),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else if (u.status == UploadStatus.PAUSED) {
-                    IconButton(onClick = { onResume(u.id) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.browser_upload_resume),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.browser_upload_stop),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else if ((u.status == UploadStatus.FAILED || u.status == UploadStatus.CANCELLED) && u.canRetry) {
-                    IconButton(onClick = { onRetry(u.id) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = stringResource(R.string.browser_upload_retry),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    Text(
+                        text = when (u.status) {
+                            UploadStatus.QUEUED -> stringResource(R.string.browser_upload_queued)
+                            UploadStatus.PREPARING -> stringResource(R.string.browser_upload_preparing)
+                            UploadStatus.PACKING -> stringResource(R.string.browser_upload_packing)
+                            UploadStatus.ENCRYPTING -> stringResource(R.string.browser_upload_encrypting)
+                            UploadStatus.UPLOADING -> "${(u.progress * 100).toInt()}%"
+                            UploadStatus.PAUSED -> stringResource(R.string.browser_upload_paused)
+                            UploadStatus.DONE -> stringResource(R.string.browser_upload_done)
+                            UploadStatus.FAILED -> stringResource(R.string.browser_upload_failed)
+                            UploadStatus.CANCELLED -> stringResource(R.string.browser_upload_cancelled)
+                        },
+                        style = TgTypography.Mono,
+                        color = tint,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (u.status.isActive) {
+                        IconButton(onClick = { onPause(u.id) }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Filled.Pause,
+                                contentDescription = stringResource(R.string.browser_upload_pause),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.browser_upload_stop),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else if (u.status == UploadStatus.PAUSED) {
+                        IconButton(onClick = { onResume(u.id) }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.browser_upload_resume),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = { onCancel(u.id) }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.browser_upload_stop),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else if ((u.status == UploadStatus.FAILED || u.status == UploadStatus.CANCELLED) && u.canRetry) {
+                        IconButton(onClick = { onRetry(u.id) }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.browser_upload_retry),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -254,8 +261,8 @@ internal fun UploadsStrip(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(TgShapes.Large)
                     .clickable(onClick = onOpenTransfers)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -270,7 +277,10 @@ internal fun UploadsStrip(
         }
         if (hasFinished) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onClear) {
+                TextButton(
+                    onClick = onClear,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_clear), style = TgTypography.Display.labelLarge)
                 }
             }
@@ -354,11 +364,16 @@ internal fun FolderNormalUploadDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         if (security.validate(errEmpty, errMismatch, errShort, errPassvaultShort)) {
                             val custom = security.effectiveCustomPassphrase()

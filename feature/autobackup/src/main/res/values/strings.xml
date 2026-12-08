@@ -179,4 +179,24 @@
     <string name="backup_view_full_log">View log</string>
     <string name="backup_smart_rules_title">Smart Automation Rules</string>
     <string name="backup_smart_rules_desc">Auto-star, tag, or route uploaded &amp; backed-up files</string>
+    <string name="free_up_clear_filters">Clear filters</string>
+    <string name="free_up_filtered_empty_title">No matching files</string>
+    <string name="free_up_filtered_empty_desc">Adjust date or media filters to view backed-up files.</string>
+    <string name="backup_failed_suffix">%1$d failed</string>
+    <string name="backup_show_passphrase">Show passphrase</string>
+    <string name="backup_hide_passphrase">Hide passphrase</string>
+    <string name="backup_preset_camera">Camera</string>
+    <string name="backup_preset_screenshots">Screenshots</string>
+    <string name="backup_preset_downloads">Downloads</string>
+    <string name="backup_preset_documents">Documents</string>
+    <string name="backup_order_newest">Newest</string>
+    <string name="backup_order_oldest">Oldest</string>
+    <string name="backup_order_smallest">Smallest</string>
+    <string name="backup_filter_all">All files</string>
+    <string name="backup_filter_media">Photos + Video</string>
+    <string name="backup_filter_photos">Photos only</string>
+    <string name="backup_quality_original">Original</string>
+    <string name="backup_quality_saver">Storage Saver (16MP)</string>
+    <string name="backup_max_size_account">Account max</string>
+    <string name="backup_max_size_1gb">1 GB</string>
 </resources>

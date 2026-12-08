@@ -14,6 +14,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,17 +32,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -183,6 +187,7 @@ fun DocumentScannerDialog(
             ) {
                 OutlinedButton(
                     enabled = !generating,
+                    shape = TgShapes.Large,
                     onClick = {
                         runCatching {
                             val scanDir = File(context.cacheDir, "scan_tmp").apply { mkdirs() }
@@ -198,7 +203,7 @@ fun DocumentScannerDialog(
                             errorMsg = noCameraMsg
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -206,8 +211,9 @@ fun DocumentScannerDialog(
                 }
                 OutlinedButton(
                     enabled = !generating,
+                    shape = TgShapes.Large,
                     onClick = { galleryLauncher.launch("image/*") },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -226,58 +232,63 @@ fun DocumentScannerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(vertical = 4.dp),
+                Surface(
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    pages.forEachIndexed { idx, pageUri ->
-                        key("${idx}_$pageUri") {
-                            ScannerPageRow(
-                                context = context,
-                                idx = idx,
-                                lastIndex = pages.lastIndex,
-                                pageUri = pageUri,
-                                generating = generating,
-                                onRotate = {
-                                    pageRotations = pageRotations.toMutableList().apply {
-                                        while (size <= idx) add(0)
-                                        this[idx] = (this[idx] + 90) % 360
-                                    }
-                                },
-                                onMoveUp = {
-                                    pageUriStrings = pageUriStrings.toMutableList().apply {
-                                        val moved = removeAt(idx)
-                                        add(idx - 1, moved)
-                                    }
-                                    pageRotations = pageRotations.toMutableList().apply {
-                                        if (idx < size) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                    ) {
+                        pages.forEachIndexed { idx, pageUri ->
+                            key("${idx}_$pageUri") {
+                                ScannerPageRow(
+                                    context = context,
+                                    idx = idx,
+                                    lastIndex = pages.lastIndex,
+                                    pageUri = pageUri,
+                                    generating = generating,
+                                    onRotate = {
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            while (size <= idx) add(0)
+                                            this[idx] = (this[idx] + 90) % 360
+                                        }
+                                    },
+                                    onMoveUp = {
+                                        pageUriStrings = pageUriStrings.toMutableList().apply {
                                             val moved = removeAt(idx)
                                             add(idx - 1, moved)
                                         }
-                                    }
-                                },
-                                onMoveDown = {
-                                    pageUriStrings = pageUriStrings.toMutableList().apply {
-                                        val moved = removeAt(idx)
-                                        add(idx + 1, moved)
-                                    }
-                                    pageRotations = pageRotations.toMutableList().apply {
-                                        if (idx + 1 < size) {
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx < size) {
+                                                val moved = removeAt(idx)
+                                                add(idx - 1, moved)
+                                            }
+                                        }
+                                    },
+                                    onMoveDown = {
+                                        pageUriStrings = pageUriStrings.toMutableList().apply {
                                             val moved = removeAt(idx)
                                             add(idx + 1, moved)
                                         }
-                                    }
-                                },
-                                onRemove = {
-                                    pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
-                                    pageRotations = pageRotations.toMutableList().apply {
-                                        if (idx < size) removeAt(idx)
-                                    }
-                                },
-                            )
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx + 1 < size) {
+                                                val moved = removeAt(idx)
+                                                add(idx + 1, moved)
+                                            }
+                                        }
+                                    },
+                                    onRemove = {
+                                        pageUriStrings = pageUriStrings.toMutableList().apply { removeAt(idx) }
+                                        pageRotations = pageRotations.toMutableList().apply {
+                                            if (idx < size) removeAt(idx)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -289,6 +300,8 @@ fun DocumentScannerDialog(
                 label = { Text(stringResource(R.string.upload_scan_name_label)) },
                 suffix = { Text(".pdf") },
                 singleLine = true,
+                shape = TgShapes.Large,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -310,6 +323,7 @@ fun DocumentScannerDialog(
                         enabled = !generating,
                         onClick = { filterMode = mode },
                         label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
             }
@@ -317,7 +331,7 @@ fun DocumentScannerDialog(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.upload_scan_crop_margin, cropMarginPct),
-                    style = TgTypography.Caption,
+                    style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Slider(
@@ -331,13 +345,14 @@ fun DocumentScannerDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(TgShapes.Large)
                     .toggleable(
                         value = embedOcrLayer,
                         role = Role.Switch,
                         onValueChange = { embedOcrLayer = it },
                     )
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -370,12 +385,18 @@ fun DocumentScannerDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(enabled = !generating, onClick = onDismiss) {
+                TextButton(
+                    enabled = !generating,
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.upload_zip_cancel))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     enabled = pages.isNotEmpty() && !generating,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         generating = true
                         errorMsg = null
@@ -430,16 +451,18 @@ private fun ScannerPageRow(
             decodeBoundedScanBitmap(context, pageUri, 120)
         }
     }
+    var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 52.dp)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(TgShapes.Medium)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
@@ -463,49 +486,63 @@ private fun ScannerPageRow(
         Spacer(Modifier.width(10.dp))
         Text(
             text = stringResource(R.string.upload_scan_page_label, idx + 1),
-            style = TgTypography.Display.bodySmall,
+            style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         IconButton(
             enabled = !generating,
             onClick = onRotate,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 Icons.Filled.RotateRight,
                 contentDescription = stringResource(R.string.upload_scan_rotate_page),
             )
         }
-        IconButton(
-            enabled = idx > 0 && !generating,
-            onClick = onMoveUp,
-            modifier = Modifier.size(38.dp),
-        ) {
-            Icon(
-                Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.upload_scan_move_up),
-            )
-        }
-        IconButton(
-            enabled = idx < lastIndex && !generating,
-            onClick = onMoveDown,
-            modifier = Modifier.size(38.dp),
-        ) {
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.upload_scan_move_down),
-            )
-        }
-        IconButton(
-            enabled = !generating,
-            onClick = onRemove,
-            modifier = Modifier.size(38.dp),
-        ) {
-            Icon(
-                Icons.Filled.Close,
-                contentDescription = stringResource(R.string.upload_scan_remove),
-            )
+        Box {
+            IconButton(
+                enabled = !generating,
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = null,
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                if (idx > 0) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.upload_scan_move_up)) },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveUp()
+                        },
+                    )
+                }
+                if (idx < lastIndex) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.upload_scan_move_down)) },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveDown()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.upload_scan_remove), color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menuExpanded = false
+                        onRemove()
+                    },
+                )
+            }
         }
     }
 }

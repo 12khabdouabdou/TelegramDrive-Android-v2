@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,25 +24,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -75,8 +83,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -86,6 +95,7 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -303,19 +313,29 @@ fun TextViewerScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding(),
         ) {
+            var showOverflowMenu by remember { mutableStateOf(false) }
+            val resolvedHeaderTitle = initialTitle?.takeIf { it.isNotBlank() }
+                ?: cachedEntry?.fileName
+                ?: downloadItem?.fileName
+                ?: localPath?.let { File(it).name }
+                ?: "Document"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = {
-                    if (hasUnsavedEdits) {
-                        showDiscardEditDialog = true
-                    } else {
-                        onBack()
-                    }
-                }) {
+                IconButton(
+                    onClick = {
+                        if (hasUnsavedEdits) {
+                            showDiscardEditDialog = true
+                        } else {
+                            onBack()
+                        }
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.player_back),
@@ -323,42 +343,35 @@ fun TextViewerScreen(
                     )
                 }
                 Text(
-                    text = initialTitle?.takeIf { it.isNotBlank() }
-                        ?: cachedEntry?.fileName
-                        ?: downloadItem?.fileName
-                        ?: localPath?.let { File(it).name }
-                        ?: "Document",
+                    text = resolvedHeaderTitle,
                     style = TgTypography.Display.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp),
                 )
-                IconButton(onClick = { showSearch = !showSearch; if (!showSearch) query = "" }) {
+                IconButton(
+                    onClick = {
+                        showSearch = !showSearch
+                        if (!showSearch) query = ""
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
-                        if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
+                        imageVector = if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
                         contentDescription = stringResource(R.string.player_text_search_hint),
+                        tint = if (showSearch) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
                     )
                 }
-                if (content != null) {
-                    IconButton(onClick = { fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(11f) }) {
-                        Text(
-                            text = "A-",
-                            style = TgTypography.Caption,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    IconButton(onClick = { fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f) }) {
-                        Text(
-                            text = "A+",
-                            style = TgTypography.Caption,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    if (!content!!.truncated) {
-                        IconButton(onClick = {
+                if (content != null && !content!!.truncated) {
+                    IconButton(
+                        onClick = {
                             if (!editMode) {
                                 editDraft = content!!.fullText
                                 editMode = true
@@ -367,49 +380,115 @@ fun TextViewerScreen(
                             } else {
                                 editMode = false
                             }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = stringResource(R.string.player_text_edit),
-                                tint = if (editMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                    }
-                    IconButton(onClick = {
-                        val copyText = if (editMode) editDraft else content!!.fullText
-                        clipboard.setText(AnnotatedString(copyText))
-                        scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
-                    }) {
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
-                            Icons.Filled.ContentCopy,
-                            contentDescription = stringResource(R.string.player_text_copy),
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.player_text_edit),
+                            tint = if (editMode) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
                         )
                     }
                 }
-                if (localPath != null) {
-                    IconButton(onClick = {
-                        val file = File(localPath!!)
-                        if (file.exists()) {
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = cachedEntry?.mimeType ?: "text/plain"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                ctx.startActivity(
-                                    Intent.createChooser(
-                                        intent,
-                                        initialTitle?.takeIf { it.isNotBlank() } ?: cachedEntry?.fileName ?: file.name,
-                                    ),
+                if (content != null || localPath != null) {
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.player_more_actions),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            if (content != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_text_smaller)) },
+                                    leadingIcon = {
+                                        Text(
+                                            text = "A-",
+                                            style = TgTypography.Caption,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    },
+                                    onClick = {
+                                        fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(11f)
+                                        showOverflowMenu = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_text_larger)) },
+                                    leadingIcon = {
+                                        Text(
+                                            text = "A+",
+                                            style = TgTypography.Caption,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    },
+                                    onClick = {
+                                        fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f)
+                                        showOverflowMenu = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_text_copy)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val copyText = if (editMode) editDraft else content!!.fullText
+                                        clipboard.setText(AnnotatedString(copyText))
+                                        scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+                                    },
+                                )
+                            }
+                            if (content != null && localPath != null) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                            if (localPath != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_text_share)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Share,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val file = File(localPath!!)
+                                        if (file.exists()) {
+                                            runCatching {
+                                                val auth = "${ctx.packageName}.fileprovider"
+                                                val uri = FileProvider.getUriForFile(ctx, auth, file)
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = cachedEntry?.mimeType ?: "text/plain"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                ctx.startActivity(
+                                                    Intent.createChooser(intent, resolvedHeaderTitle),
+                                                )
+                                            }
+                                        }
+                                    },
                                 )
                             }
                         }
-                    }) {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.player_text_share),
-                        )
                     }
                 }
             }
@@ -420,6 +499,8 @@ fun TextViewerScreen(
                     onValueChange = { query = it },
                     placeholder = { Text(stringResource(R.string.player_text_search_hint)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             Row(
@@ -436,16 +517,22 @@ fun TextViewerScreen(
                                     } else {
                                         stringResource(R.string.player_text_matches, 0)
                                     },
-                                    style = TgTypography.Caption,
+                                    style = TgTypography.Caption.copy(
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
                                 IconButton(
                                     enabled = matchIndices.size > 1,
+                                    modifier = Modifier.size(48.dp),
                                     onClick = {
-                                        val next = (activeMatchCursor - 1 + matchIndices.size) % matchIndices.size
-                                        activeMatchCursor = next
-                                        scope.launch { listState.animateScrollToItem(matchIndices[next]) }
+                                        val prev = (activeMatchCursor - 1 + matchIndices.size) %
+                                            matchIndices.size
+                                        activeMatchCursor = prev
+                                        scope.launch {
+                                            listState.animateScrollToItem(matchIndices[prev])
+                                        }
                                     },
                                 ) {
                                     Icon(
@@ -455,10 +542,13 @@ fun TextViewerScreen(
                                 }
                                 IconButton(
                                     enabled = matchIndices.size > 1,
+                                    modifier = Modifier.size(48.dp),
                                     onClick = {
                                         val next = (activeMatchCursor + 1) % matchIndices.size
                                         activeMatchCursor = next
-                                        scope.launch { listState.animateScrollToItem(matchIndices[next]) }
+                                        scope.launch {
+                                            listState.animateScrollToItem(matchIndices[next])
+                                        }
                                     },
                                 ) {
                                     Icon(
@@ -471,11 +561,17 @@ fun TextViewerScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
 
             if (content != null) {
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -488,17 +584,44 @@ fun TextViewerScreen(
                         FilterChip(
                             selected = showLineNumbers,
                             onClick = { showLineNumbers = !showLineNumbers },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = showLineNumbers,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             label = { Text(stringResource(R.string.player_text_line_numbers)) },
                         )
                         FilterChip(
                             selected = wrapLines,
                             onClick = { wrapLines = !wrapLines },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = wrapLines,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             label = { Text(stringResource(R.string.player_text_wrap)) },
                         )
                         if (isMarkdown) {
                             FilterChip(
                                 selected = markdownMode,
                                 onClick = { markdownMode = !markdownMode },
+                                shape = TgShapes.Pill,
+                                colors = chipColors,
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = markdownMode,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 label = { Text(stringResource(R.string.player_text_markdown)) },
                             )
                         }
@@ -506,42 +629,67 @@ fun TextViewerScreen(
                             FilterChip(
                                 selected = jsonPrettyMode,
                                 onClick = { jsonPrettyMode = !jsonPrettyMode },
+                                shape = TgShapes.Pill,
+                                colors = chipColors,
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = jsonPrettyMode,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 label = { Text(stringResource(R.string.player_text_json_pretty)) },
                             )
                         }
                     } else {
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                val ok = vm.saveEditedTextToDownloads(resolvedTitle, editDraft)
-                                snackbarHostState.showSnackbar(if (ok) savedMsg else saveFailMsg)
-                            }
-                        }) {
-                            Icon(Icons.Filled.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        OutlinedButton(
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                scope.launch {
+                                    val ok = vm.saveEditedTextToDownloads(resolvedTitle, editDraft)
+                                    snackbarHostState.showSnackbar(if (ok) savedMsg else saveFailMsg)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                Icons.Filled.SaveAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
                             Spacer(Modifier.size(6.dp))
                             Text(stringResource(R.string.player_text_save_copy))
                         }
                         val targetChatId = cachedEntry?.chatId ?: chatId
                         if (targetChatId != 0L) {
-                            Button(onClick = {
-                                vm.reuploadEditedText(
-                                    chatId = targetChatId,
-                                    fileName = resolvedTitle,
-                                    text = editDraft,
-                                    virtualPath = cachedEntry?.virtualPath.orEmpty(),
-                                    mimeType = cachedEntry?.mimeType,
-                                    encryptWithPassVault = isEncryptedSource,
-                                )
-                                val updatedText = editDraft
-                                content = content?.let { cur ->
-                                    cur.copy(
-                                        lines = updatedText.split('\n'),
-                                        fullText = updatedText,
+                            Button(
+                                shape = TgShapes.Large,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = {
+                                    vm.reuploadEditedText(
+                                        chatId = targetChatId,
+                                        fileName = resolvedTitle,
+                                        text = editDraft,
+                                        virtualPath = cachedEntry?.virtualPath.orEmpty(),
+                                        mimeType = cachedEntry?.mimeType,
+                                        encryptWithPassVault = isEncryptedSource,
                                     )
-                                }
-                                editMode = false
-                                scope.launch { snackbarHostState.showSnackbar(uploadQueuedMsg) }
-                            }) {
-                                Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    val updatedText = editDraft
+                                    content = content?.let { cur ->
+                                        cur.copy(
+                                            lines = updatedText.split('\n'),
+                                            fullText = updatedText,
+                                        )
+                                    }
+                                    editMode = false
+                                    scope.launch { snackbarHostState.showSnackbar(uploadQueuedMsg) }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.CloudUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Spacer(Modifier.size(6.dp))
                                 Text(stringResource(R.string.player_text_reupload))
                             }
@@ -570,6 +718,7 @@ fun TextViewerScreen(
                         OutlinedTextField(
                             value = editDraft,
                             onValueChange = { editDraft = it },
+                            shape = TgShapes.Large,
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = fontSizeSp.sp,
@@ -577,7 +726,13 @@ fun TextViewerScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = navPad + 12.dp),
+                                .imePadding()
+                                .padding(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 6.dp,
+                                    bottom = navPad + 12.dp,
+                                ),
                         )
                     }
                     loaded != null && isMarkdown && markdownMode -> {
@@ -763,7 +918,11 @@ fun TextViewerScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Spacer(Modifier.height(16.dp))
-                            Button(onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } }) {
+                            Button(
+                                onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                                shape = TgShapes.Large,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(R.string.player_retry))
                             }
                         }
@@ -782,13 +941,22 @@ fun TextViewerScreen(
                             )
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = stringResource(R.string.player_downloading_pct, (downloadProgress * 100).toInt()),
+                                text = stringResource(
+                                    R.string.player_downloading_pct,
+                                    (downloadProgress * 100).toInt(),
+                                ),
+                                style = TgTypography.Tabular,
                                 fontWeight = FontWeight.Medium,
                             )
                             LinearProgressIndicator(
                                 progress = { downloadProgress },
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.fillMaxWidth(0.7f).clip(RoundedCornerShape(4.dp)),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.7f)
+                                    .height(6.dp)
+                                    .clip(TgShapes.Pill),
                             )
                         }
                     }
@@ -806,20 +974,30 @@ fun TextViewerScreen(
     if (showDiscardEditDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardEditDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.player_text_discard_title)) },
             text = { Text(stringResource(R.string.player_text_discard_message)) },
             confirmButton = {
-                TextButton(onClick = {
-                    showDiscardEditDialog = false
-                    editDraft = content?.fullText.orEmpty()
-                    editMode = false
-                }) {
-                    Text(stringResource(R.string.player_text_discard_confirm), color = MaterialTheme.colorScheme.error)
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        showDiscardEditDialog = false
+                        editDraft = content?.fullText.orEmpty()
+                        editMode = false
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.player_text_discard_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardEditDialog = false }) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showDiscardEditDialog = false },
+                ) {
                     Text(stringResource(R.string.player_text_keep_editing))
                 }
             },

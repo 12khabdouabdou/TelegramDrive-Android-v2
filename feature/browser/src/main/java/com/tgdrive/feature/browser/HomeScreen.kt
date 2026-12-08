@@ -3,6 +3,7 @@ package com.tgdrive.feature.browser
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +30,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.Image
@@ -76,12 +76,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.tgdrive.core.ui.CreateFolderSheet
-import com.tgdrive.core.ui.DecryptFileDialog
-import com.tgdrive.core.ui.DocumentScannerDialog
-import com.tgdrive.core.ui.FileUploadReviewDialog
-import com.tgdrive.core.ui.ImageViewer
-import com.tgdrive.core.ui.ZipUploadOptionsDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,10 +116,15 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.ui.CreateFolderSheet
+import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.core.ui.DocumentScannerDialog
+import com.tgdrive.core.ui.FileUploadReviewDialog
+import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.core.ui.ZipUploadOptionsDialog
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.components.GlassPanel
-import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -373,6 +372,7 @@ fun HomeScreen(
                         },
                         icon = Icons.Filled.Lock,
                         tint = MaterialTheme.colorScheme.primary,
+                        isPrimary = true,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onOpenVault,
                     )
@@ -383,7 +383,7 @@ fun HomeScreen(
                         QuickActionPill(
                             label = stringResource(R.string.home_free_up_space),
                             icon = Icons.Filled.CleaningServices,
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                             onClick = onOpenFreeUpSpace,
                         )
@@ -394,7 +394,7 @@ fun HomeScreen(
                                 stringResource(R.string.home_trash)
                             },
                             icon = Icons.Filled.DeleteOutline,
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                             onClick = onOpenTrash,
                         )
@@ -406,7 +406,7 @@ fun HomeScreen(
                         QuickActionPill(
                             label = stringResource(R.string.home_import_from_chat),
                             icon = Icons.Filled.ForwardToInbox,
-                            tint = MaterialTheme.colorScheme.secondary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 val readyForImport = state.folders.any { !it.isVault } ||
@@ -513,6 +513,7 @@ fun HomeScreen(
                                 selectedTab = tab
                             },
                             label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -780,12 +781,14 @@ fun HomeScreen(
         ModalBottomSheet(
             onDismissRequest = { showQuickCreate = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -998,20 +1001,22 @@ private fun QuickSheetActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 52.dp)
+            .clip(TgShapes.Large)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(TgShapes.Large)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
+        Surface(
+            modifier = Modifier.size(40.dp),
+            shape = TgShapes.Large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1057,7 +1062,7 @@ private fun StorageStatusBento(state: HomeUiState) {
                         } else {
                             stringResource(R.string.browser_unlimited_storage)
                         },
-                        style = TgTypography.Display.headlineSmall,
+                        style = TgTypography.Display.headlineMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 4.dp),
@@ -1067,7 +1072,7 @@ private fun StorageStatusBento(state: HomeUiState) {
                     Icons.Filled.VerifiedUser,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(26.dp),
                 )
             }
             Text(
@@ -1104,7 +1109,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_photos),
             count = (counts[FileFilter.IMAGES] ?: 0).toString(),
             icon = Icons.Filled.Image,
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.IMAGES) },
         )
@@ -1112,7 +1117,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_videos),
             count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
             icon = Icons.Filled.Movie,
-            tint = MaterialTheme.colorScheme.tertiary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.VIDEOS) },
         )
@@ -1120,7 +1125,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_docs),
             count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
             icon = Icons.Filled.Description,
-            tint = MaterialTheme.colorScheme.error,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.DOCUMENTS) },
         )
@@ -1128,7 +1133,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_audio),
             count = (counts[FileFilter.AUDIO] ?: 0).toString(),
             icon = Icons.Filled.AudioFile,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.AUDIO) },
         )
@@ -1136,7 +1141,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_archives),
             count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
             icon = Icons.Filled.FolderZip,
-            tint = MaterialTheme.colorScheme.tertiary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.ARCHIVES) },
         )
@@ -1152,8 +1157,7 @@ private fun CategoryCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    TintedGlassPanel(
-        tint = tint,
+    GlassPanel(
         modifier = modifier
             .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
@@ -1162,14 +1166,15 @@ private fun CategoryCard(
             modifier = Modifier.padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(TgShapes.Large)
-                    .background(tint.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
+            Surface(
+                modifier = Modifier.size(36.dp),
+                shape = TgShapes.Large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                }
             }
             Text(
                 count,
@@ -1358,7 +1363,10 @@ private fun FileRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onMore) {
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = stringResource(R.string.browser_action_more),
@@ -1444,13 +1452,13 @@ private fun FolderRow(
 @Composable
 private fun fileTypeVisual(file: FileCacheEntity): Pair<ImageVector, Color> =
     when (classifyFile(file.mimeType, file.fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
+        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.onSurfaceVariant
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.onSurfaceVariant
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.onSurfaceVariant
         FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
 @Composable
@@ -1459,32 +1467,40 @@ private fun QuickActionPill(
     icon: ImageVector,
     tint: Color,
     modifier: Modifier = Modifier,
+    isPrimary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    TintedGlassPanel(
-        tint = tint,
+    Surface(
+        shape = TgShapes.Large,
+        color = if (isPrimary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isPrimary) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = modifier
-            .clip(TgShapes.XLarge)
+            .heightIn(min = 48.dp)
+            .clip(TgShapes.Large)
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(TgShapes.Large)
-                    .background(tint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
+            Surface(
+                modifier = Modifier.size(32.dp),
+                shape = TgShapes.Medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                }
             }
             Text(
                 text = label,
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = if (isPrimary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1500,9 +1516,9 @@ private fun HomeSearchBar(
     onOpenSettings: () -> Unit,
 ) {
     Surface(
-        shape = CircleShape,
+        shape = TgShapes.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)

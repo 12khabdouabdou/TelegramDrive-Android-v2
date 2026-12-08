@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
@@ -26,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.telegram.TelegramFolder
@@ -123,14 +126,20 @@ fun MoveToFolderSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (selectedChat != null) {
-                    IconButton(onClick = {
-                        if (currentVirtualPath.isNotEmpty()) {
-                            currentVirtualPath = currentVirtualPath.substringBeforeLast('/', "")
-                        } else {
-                            selectedChat = null
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    IconButton(
+                        onClick = {
+                            if (currentVirtualPath.isNotEmpty()) {
+                                currentVirtualPath = currentVirtualPath.substringBeforeLast('/', "")
+                            } else {
+                                selectedChat = null
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.browser_back),
+                        )
                     }
                 }
                 Text(
@@ -141,7 +150,10 @@ fun MoveToFolderSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (selectedChat != null && onCreateSubfolder != null) {
-                    IconButton(onClick = { showCreateSubfolder = true }) {
+                    IconButton(
+                        onClick = { showCreateSubfolder = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.CreateNewFolder,
                             contentDescription = stringResource(R.string.browser_new_subfolder),
@@ -155,6 +167,12 @@ fun MoveToFolderSheet(
                 val segs = remember(currentVirtualPath) {
                     currentVirtualPath.trim('/').split('/').filter { it.isNotEmpty() }
                 }
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -162,17 +180,39 @@ fun MoveToFolderSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val rootSelected = currentVirtualPath.isEmpty()
                     FilterChip(
-                        selected = currentVirtualPath.isEmpty(),
+                        selected = rootSelected,
                         onClick = { currentVirtualPath = "" },
                         label = { Text(selectedChat?.title ?: "") },
+                        shape = TgShapes.Pill,
+                        colors = chipColors,
+                        border = if (rootSelected) null else {
+                            FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = false,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                     segs.forEachIndexed { idx, seg ->
                         val pathUpTo = segs.take(idx + 1).joinToString("/")
+                        val segSelected = idx == segs.lastIndex
                         FilterChip(
-                            selected = idx == segs.lastIndex,
+                            selected = segSelected,
                             onClick = { currentVirtualPath = pathUpTo },
                             label = { Text(seg) },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = if (segSelected) null else {
+                                FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = false,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -190,7 +230,8 @@ fun MoveToFolderSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
                                 .clickable { selectedChat = folder }
                                 .padding(horizontal = 10.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -238,7 +279,8 @@ fun MoveToFolderSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Large)
                                     .clickable { currentVirtualPath = nextPath }
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +315,10 @@ fun MoveToFolderSheet(
                         onConfirm(chat.chatId, currentVirtualPath)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = TgShapes.Large,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp),
                 ) {
                     Text(
                         stringResource(
@@ -290,13 +335,32 @@ fun MoveToFolderSheet(
         var newName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreateSubfolder = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.browser_new_subfolder)) },
             text = {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
+                    label = { Text(stringResource(R.string.browser_new_subfolder)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (newName.trim().isNotEmpty()) {
+                                val cleanSeg = newName.trim().replace('/', '_').replace('\\', '_')
+                                val nextPath = if (currentVirtualPath.isEmpty()) cleanSeg else "$currentVirtualPath/$cleanSeg"
+                                val cid = selectedChat?.chatId
+                                if (cid != null && cleanSeg.isNotEmpty()) {
+                                    onCreateSubfolder?.invoke(cid, nextPath)
+                                    allSubfolders = (allSubfolders + nextPath).distinct()
+                                    currentVirtualPath = nextPath
+                                }
+                                showCreateSubfolder = false
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -314,12 +378,16 @@ fun MoveToFolderSheet(
                         }
                         showCreateSubfolder = false
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.folders_create_action))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateSubfolder = false }) {
+                TextButton(
+                    onClick = { showCreateSubfolder = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },

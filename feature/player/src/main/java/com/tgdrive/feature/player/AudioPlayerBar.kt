@@ -3,19 +3,20 @@ package com.tgdrive.feature.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +78,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.audio.AudioQueueLogic
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -200,19 +205,20 @@ fun MiniAudioPlayerBar(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Large)
                         .semantics {
                             role = Role.Button
                             contentDescription = expandDesc
                         }
                         .clickable { showExpandedSheet = true }
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(TgShapes.Large)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -415,11 +421,13 @@ fun MiniAudioPlayerBar(
         ModalBottomSheet(
             onDismissRequest = { showExpandedSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -436,10 +444,13 @@ fun MiniAudioPlayerBar(
                         } else {
                             stringResource(R.string.player_audio_now_playing)
                         },
-                        style = TgTypography.Caption,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    IconButton(onClick = { showExpandedSheet = false }) {
+                    IconButton(
+                        onClick = { showExpandedSheet = false },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
                             contentDescription = stringResource(R.string.player_audio_collapse),
@@ -449,7 +460,7 @@ fun MiniAudioPlayerBar(
                 Box(
                     modifier = Modifier
                         .size(112.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(TgShapes.XXLarge)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -497,21 +508,27 @@ fun MiniAudioPlayerBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (hasQueue) {
-                        IconButton(onClick = { controller.playPrevious() }) {
+                        IconButton(
+                            onClick = { controller.playPrevious() },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.SkipPrevious,
                                 contentDescription = stringResource(R.string.player_audio_prev),
                             )
                         }
                     }
-                    IconButton(onClick = { seekBy(-10_000) }) {
+                    IconButton(
+                        onClick = { seekBy(-10_000) },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.Replay10,
                             contentDescription = stringResource(R.string.player_audio_seek_back_10),
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = TgShapes.XLarge,
                         color = MaterialTheme.colorScheme.primary,
                     ) {
                         IconButton(
@@ -528,14 +545,20 @@ fun MiniAudioPlayerBar(
                             )
                         }
                     }
-                    IconButton(onClick = { seekBy(10_000) }) {
+                    IconButton(
+                        onClick = { seekBy(10_000) },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.Forward10,
                             contentDescription = stringResource(R.string.player_audio_seek_forward_10),
                         )
                     }
                     if (hasQueue) {
-                        IconButton(onClick = { controller.playNext() }) {
+                        IconButton(
+                            onClick = { controller.playNext() },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.SkipNext,
                                 contentDescription = stringResource(R.string.player_audio_next),
@@ -553,7 +576,10 @@ fun MiniAudioPlayerBar(
                         onClick = { controller.cyclePlaybackSpeed() },
                     )
                     if (hasQueue) {
-                        IconButton(onClick = { controller.toggleRepeatAll() }) {
+                        IconButton(
+                            onClick = { controller.toggleRepeatAll() },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.Repeat,
                                 contentDescription = stringResource(R.string.player_audio_repeat),
@@ -566,6 +592,7 @@ fun MiniAudioPlayerBar(
                         }
                     }
                     IconButton(
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         onClick = {
                             showExpandedSheet = false
                             showQueueSheet = true
@@ -582,9 +609,16 @@ fun MiniAudioPlayerBar(
     }
 
     if (showQueueSheet && isVisible) {
+        val sleepChipColors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+        )
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
@@ -618,16 +652,36 @@ fun MiniAudioPlayerBar(
                         )
                     }
                 }
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    val offSelected = state.sleepTimerRemainingMs == 0L && !state.sleepTimerEndOfTrack
                     FilterChip(
-                        selected = state.sleepTimerRemainingMs == 0L && !state.sleepTimerEndOfTrack,
+                        selected = offSelected,
+                        shape = TgShapes.Pill,
+                        colors = sleepChipColors,
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = offSelected,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { controller.cancelSleepTimer() },
                         label = { Text(stringResource(R.string.player_audio_sleep_off)) },
                     )
                     FilterChip(
                         selected = state.sleepTimerEndOfTrack,
+                        shape = TgShapes.Pill,
+                        colors = sleepChipColors,
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = state.sleepTimerEndOfTrack,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { controller.setSleepTimerEndOfTrack() },
                         label = { Text(stringResource(R.string.player_audio_sleep_end_track)) },
                     )
@@ -636,10 +690,20 @@ fun MiniAudioPlayerBar(
                         30 to R.string.player_audio_sleep_30m,
                         60 to R.string.player_audio_sleep_60m,
                     )) {
-                        val selectedMins = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L).toInt() == mins &&
+                        val selectedMins = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L)
+                            .toInt() == mins &&
                             !state.sleepTimerEndOfTrack && state.sleepTimerRemainingMs > 0L
                         FilterChip(
                             selected = selectedMins,
+                            shape = TgShapes.Pill,
+                            colors = sleepChipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selectedMins,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = { controller.setSleepTimerMinutes(mins) },
                             label = { Text(stringResource(strId)) },
                         )
@@ -651,14 +715,20 @@ fun MiniAudioPlayerBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { seekBy(-10_000) }) {
+                    IconButton(
+                        onClick = { seekBy(-10_000) },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Replay10,
                             contentDescription = stringResource(R.string.player_audio_seek_back_10),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    IconButton(onClick = { seekBy(10_000) }) {
+                    IconButton(
+                        onClick = { seekBy(10_000) },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Forward10,
                             contentDescription = stringResource(R.string.player_audio_seek_forward_10),
@@ -670,57 +740,72 @@ fun MiniAudioPlayerBar(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     text = "${stringResource(R.string.player_audio_queue_title)} (${state.queue.size})",
-                    style = TgTypography.Display.titleMedium,
+                    style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                androidx.compose.foundation.lazy.LazyColumn(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(state.queue.size) { idx ->
                         val track = state.queue[idx]
                         val isCurrent = idx == state.currentIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isCurrent) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                )
-                                .clickable { controller.playQueueIndex(idx) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${idx + 1}. ${track.title}",
-                                style = TgTypography.Display.bodyMedium,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        Surface(
+                            shape = TgShapes.Large,
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
                                 color = if (isCurrent) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurface
+                                    MaterialTheme.colorScheme.outlineVariant
                                 },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { controller.removeQueueTrack(idx) },
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
+                                .clickable { controller.playQueueIndex(idx) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.player_audio_remove_track),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
+                                Text(
+                                    text = "${idx + 1}. ${track.title}",
+                                    style = TgTypography.Display.bodyMedium.copy(
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                IconButton(
+                                    onClick = { controller.removeQueueTrack(idx) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.player_audio_remove_track),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -738,11 +823,11 @@ private fun AudioSpeedChip(
     val speedLabel = AudioQueueLogic.formatSpeedLabel(speed)
     val speedDesc = "${stringResource(R.string.player_audio_speed)} $speedLabel"
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = TgShapes.Medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .clip(TgShapes.Medium)
             .semantics {
                 role = Role.Button
                 contentDescription = speedDesc

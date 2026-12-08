@@ -1,19 +1,20 @@
 package com.tgdrive.core.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderZip
@@ -26,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -36,9 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.zip.ZipCompressionMode
@@ -131,61 +133,67 @@ fun ZipUploadOptionsDialog(
             }
 
             if (summaryLoading) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(
-                        stringResource(R.string.upload_zip_scanning_summary),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            stringResource(R.string.upload_zip_scanning_summary),
+                            style = TgTypography.Display.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             } else if (summary != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Surface(
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        stringResource(
-                            R.string.upload_zip_preview_summary,
-                            summary.fileCount,
-                            summary.totalBytes.toHumanSize(),
-                            summary.estimatedParts.coerceAtLeast(1),
-                        ),
-                        style = TgTypography.Display.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (!summary.hasEnoughSpace) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                stringResource(
-                                    R.string.upload_zip_low_space_warning,
-                                    summary.freeCacheBytes.toHumanSize(),
-                                ),
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.upload_zip_preview_summary,
+                                summary.fileCount,
+                                summary.totalBytes.toHumanSize(),
+                                summary.estimatedParts.coerceAtLeast(1),
+                            ),
+                            style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (!summary.hasEnoughSpace) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.upload_zip_low_space_warning,
+                                        summary.freeCacheBytes.toHumanSize(),
+                                    ),
+                                    style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
@@ -198,16 +206,13 @@ fun ZipUploadOptionsDialog(
                     security.error = null
                 },
                 label = { Text(stringResource(R.string.upload_zip_name_label)) },
+                suffix = { Text(stringResource(R.string.upload_zip_suffix)) },
                 singleLine = true,
-                trailingIcon = {
-                    Text(
-                        stringResource(R.string.upload_zip_suffix),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 12.dp),
-                    )
-                },
+                keyboardOptions = KeyboardOptions(
+                    imeAction = if (showExcludePatterns) ImeAction.Next else ImeAction.Done,
+                ),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = TgShapes.Large,
             )
 
             Text(
@@ -226,16 +231,19 @@ fun ZipUploadOptionsDialog(
                     selected = compressionMode == ZipCompressionMode.SMART,
                     onClick = { compressionMode = ZipCompressionMode.SMART },
                     label = { Text(stringResource(R.string.upload_zip_comp_smart)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 )
                 FilterChip(
                     selected = compressionMode == ZipCompressionMode.STORE,
                     onClick = { compressionMode = ZipCompressionMode.STORE },
                     label = { Text(stringResource(R.string.upload_zip_comp_store)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 )
                 FilterChip(
                     selected = compressionMode == ZipCompressionMode.DEFLATE,
                     onClick = { compressionMode = ZipCompressionMode.DEFLATE },
                     label = { Text(stringResource(R.string.upload_zip_comp_deflate)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
 
@@ -264,6 +272,7 @@ fun ZipUploadOptionsDialog(
                             onMaxPartSizeChanged?.invoke(cap)
                         },
                         label = { Text(label) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
             }
@@ -278,8 +287,12 @@ fun ZipUploadOptionsDialog(
                     label = { Text(stringResource(R.string.upload_zip_excludes_label)) },
                     placeholder = { Text("*.tmp, .thumbnails/, cache/") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Done,
+                        autoCorrectEnabled = false,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TgShapes.Large,
                 )
             }
 
@@ -298,7 +311,10 @@ fun ZipUploadOptionsDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         stringResource(R.string.upload_zip_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -306,6 +322,8 @@ fun ZipUploadOptionsDialog(
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val trimmedName = zipName.trim().removeSuffix(".zip")
                         when {

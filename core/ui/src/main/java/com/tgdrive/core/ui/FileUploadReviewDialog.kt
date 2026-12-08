@@ -1,5 +1,6 @@
 package com.tgdrive.core.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -16,17 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -34,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -154,141 +160,184 @@ fun FileUploadReviewDialog(
                     color = MaterialTheme.colorScheme.error,
                 )
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(vertical = 4.dp),
+                Surface(
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    files.forEachIndexed { idx, item ->
-                        if (editingIndex == idx) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedTextField(
-                                    value = renameDraft,
-                                    onValueChange = { renameDraft = it },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(onClick = {
-                                    val clean = renameDraft.trim()
-                                    if (clean.isNotEmpty() && idx in files.indices) {
-                                        files[idx] = files[idx].copy(displayName = clean)
-                                    }
-                                    editingIndex = -1
-                                }) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = stringResource(R.string.upload_review_save_name),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        } else {
-                            val ext = item.displayName.substringAfterLast('.', "").lowercase()
-                            val isImageItem = item.mimeType.startsWith("image/", ignoreCase = true) ||
-                                ext in setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif")
-                            val isVideoItem = item.mimeType.startsWith("video/", ignoreCase = true) ||
-                                ext in setOf("mp4", "mkv", "mov", "webm", "avi")
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                    ) {
+                        files.forEachIndexed { idx, item ->
+                            if (editingIndex == idx) {
+                                Row(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (isImageItem || isVideoItem) {
-                                        AsyncImage(
-                                            model = item.uri,
-                                            contentDescription = item.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Filled.InsertDriveFile,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    if (isVideoItem) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Movie,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.displayName,
-                                        style = TgTypography.Display.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    OutlinedTextField(
+                                        value = renameDraft,
+                                        onValueChange = { renameDraft = it },
+                                        singleLine = true,
+                                        shape = TgShapes.Large,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                val clean = renameDraft.trim()
+                                                if (clean.isNotEmpty() && idx in files.indices) {
+                                                    files[idx] = files[idx].copy(displayName = clean)
+                                                }
+                                                editingIndex = -1
+                                            },
+                                        ),
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Text(
-                                        text = item.sizeBytes.toHumanSize(),
-                                        style = TgTypography.Caption,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (isImageItem) {
                                     IconButton(
-                                        onClick = { cropTargetIndex = idx },
-                                        modifier = Modifier.size(36.dp),
+                                        onClick = {
+                                            val clean = renameDraft.trim()
+                                            if (clean.isNotEmpty() && idx in files.indices) {
+                                                files[idx] = files[idx].copy(displayName = clean)
+                                            }
+                                            editingIndex = -1
+                                        },
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
-                                            Icons.Filled.Crop,
-                                            contentDescription = stringResource(R.string.upload_crop_action),
-                                            modifier = Modifier.size(16.dp),
+                                            Icons.Filled.Check,
+                                            contentDescription = stringResource(R.string.upload_review_save_name),
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        editingIndex = idx
-                                        renameDraft = item.displayName
-                                    },
-                                    modifier = Modifier.size(36.dp),
+                            } else {
+                                val ext = item.displayName.substringAfterLast('.', "").lowercase()
+                                val isImageItem = item.mimeType.startsWith("image/", ignoreCase = true) ||
+                                    ext in setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif")
+                                val isVideoItem = item.mimeType.startsWith("video/", ignoreCase = true) ||
+                                    ext in setOf("mp4", "mkv", "mov", "webm", "avi")
+                                var rowMenuOpen by remember(item.uri, idx) { mutableStateOf(false) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Edit,
-                                        contentDescription = stringResource(R.string.upload_review_rename),
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (idx in files.indices) {
-                                            files.removeAt(idx)
-                                            editingIndex = -1
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(TgShapes.Medium)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isImageItem || isVideoItem) {
+                                            AsyncImage(
+                                                model = item.uri,
+                                                contentDescription = item.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.InsertDriveFile,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.upload_review_remove),
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                        if (isVideoItem) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Movie,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.displayName,
+                                            style = TgTypography.Display.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = item.sizeBytes.toHumanSize(),
+                                            style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Box {
+                                        IconButton(
+                                            onClick = { rowMenuOpen = true },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.MoreVert,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = rowMenuOpen,
+                                            onDismissRequest = { rowMenuOpen = false },
+                                        ) {
+                                            if (isImageItem) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.upload_crop_action)) },
+                                                    onClick = {
+                                                        rowMenuOpen = false
+                                                        cropTargetIndex = idx
+                                                    },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.upload_review_rename)) },
+                                                onClick = {
+                                                    rowMenuOpen = false
+                                                    editingIndex = idx
+                                                    renameDraft = item.displayName
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(R.string.upload_review_remove),
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rowMenuOpen = false
+                                                    if (idx in files.indices) {
+                                                        files.removeAt(idx)
+                                                        editingIndex = -1
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (idx in files.indices) {
+                                                files.removeAt(idx)
+                                                editingIndex = -1
+                                            }
+                                        },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.upload_review_remove),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -300,7 +349,8 @@ fun FileUploadReviewDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(TgShapes.Large)
                     .toggleable(
                         value = packAsZip,
                         role = Role.Switch,
@@ -332,16 +382,11 @@ fun FileUploadReviewDialog(
                         security.error = null
                     },
                     label = { Text(stringResource(R.string.upload_zip_name_label)) },
+                    suffix = { Text(stringResource(R.string.upload_zip_suffix)) },
                     singleLine = true,
-                    trailingIcon = {
-                        Text(
-                            stringResource(R.string.upload_zip_suffix),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
-                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TgShapes.Large,
                 )
                 Row(
                     modifier = Modifier
@@ -353,16 +398,19 @@ fun FileUploadReviewDialog(
                         selected = compressionMode == ZipCompressionMode.SMART,
                         onClick = { compressionMode = ZipCompressionMode.SMART },
                         label = { Text(stringResource(R.string.upload_zip_comp_smart)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = compressionMode == ZipCompressionMode.STORE,
                         onClick = { compressionMode = ZipCompressionMode.STORE },
                         label = { Text(stringResource(R.string.upload_zip_comp_store)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = compressionMode == ZipCompressionMode.DEFLATE,
                         onClick = { compressionMode = ZipCompressionMode.DEFLATE },
                         label = { Text(stringResource(R.string.upload_zip_comp_deflate)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
             } else {
@@ -374,7 +422,8 @@ fun FileUploadReviewDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Large)
                         .toggleable(
                             value = autoSplitOversized,
                             role = Role.Switch,
@@ -418,7 +467,10 @@ fun FileUploadReviewDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         stringResource(R.string.upload_zip_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -427,6 +479,8 @@ fun FileUploadReviewDialog(
                 Spacer(Modifier.width(8.dp))
                 Button(
                     enabled = files.isNotEmpty(),
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val cleanZip = zipName.trim().removeSuffix(".zip")
                         when {

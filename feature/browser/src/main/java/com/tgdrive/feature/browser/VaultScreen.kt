@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,9 +31,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -87,11 +92,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -146,6 +155,7 @@ fun VaultScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val selectionMode = state.selectedIds.isNotEmpty()
@@ -156,6 +166,8 @@ fun VaultScreen(
     var showRamGallery by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showSelectionMenu by remember { mutableStateOf(false) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var promptFired by remember { mutableStateOf(false) }
 
@@ -272,45 +284,83 @@ fun VaultScreen(
                 actions = {
                     if (state.isUnlocked) {
                         if (selectionMode) {
-                            IconButton(onClick = vm::selectAll) {
+                            IconButton(
+                                onClick = vm::selectAll,
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.SelectAll,
                                     contentDescription = stringResource(R.string.browser_action_select_all),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            val hasLocked = state.items.any {
-                                (it.chatId to it.messageId) in state.selectedIds && it.isLocked
-                            }
-                            if (hasLocked) {
-                                IconButton(onClick = vm::unhideSelected) {
-                                    Icon(
-                                        Icons.Filled.Visibility,
-                                        contentDescription = stringResource(R.string.vault_unhide_selected),
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { batchExportDraft = vm.prepareExportForSelection() }) {
+                            IconButton(
+                                onClick = { batchExportDraft = vm.prepareExportForSelection() },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.LockOpen,
                                     contentDescription = stringResource(R.string.browser_export_decrypt_save_selected),
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
-                            IconButton(onClick = vm::downloadSelected) {
-                                Icon(
-                                    Icons.Filled.Download,
-                                    contentDescription = stringResource(R.string.vault_download_selected),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
+                            val hasLocked = state.items.any {
+                                (it.chatId to it.messageId) in state.selectedIds && it.isLocked
                             }
-                            IconButton(onClick = { showDeleteSelectedConfirm = true }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = stringResource(R.string.vault_delete_selected),
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
+                            Box {
+                                IconButton(
+                                    onClick = { showSelectionMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.browser_action_more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showSelectionMenu,
+                                    onDismissRequest = { showSelectionMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    if (hasLocked) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vault_unhide_selected)) },
+                                            leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) },
+                                            onClick = {
+                                                showSelectionMenu = false
+                                                vm.unhideSelected()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vault_download_selected)) },
+                                        leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            vm.downloadSelected()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.vault_delete_selected),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            showSelectionMenu = false
+                                            showDeleteSelectedConfirm = true
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             val galleryImages = remember(state.filteredItems) {
@@ -321,17 +371,11 @@ fun VaultScreen(
                                     ) == FileBucket.IMAGES
                                 }
                             }
-                            if (galleryImages.isNotEmpty()) {
-                                IconButton(onClick = { showRamGallery = true }) {
-                                    Icon(
-                                        Icons.Filled.Image,
-                                        contentDescription = "RAM-only Secure Gallery",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
                             Box {
-                                IconButton(onClick = { showSortMenu = true }) {
+                                IconButton(
+                                    onClick = { showSortMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Sort,
                                         contentDescription = stringResource(R.string.browser_action_sort),
@@ -341,6 +385,7 @@ fun VaultScreen(
                                 DropdownMenu(
                                     expanded = showSortMenu,
                                     onDismissRequest = { showSortMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 ) {
                                     listOf(
                                         FileSort.DATE_DESC to R.string.browser_sort_date_desc,
@@ -365,7 +410,10 @@ fun VaultScreen(
                                     }
                                 }
                             }
-                            IconButton(onClick = vm::toggleViewMode) {
+                            IconButton(
+                                onClick = vm::toggleViewMode,
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     imageVector = if (state.viewMode == FileViewMode.GRID) {
                                         Icons.AutoMirrored.Filled.ViewList
@@ -382,33 +430,82 @@ fun VaultScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (state.items.isNotEmpty()) {
-                                IconButton(onClick = { batchExportDraft = vm.prepareExportAllVault() }) {
+                            Box {
+                                IconButton(
+                                    onClick = { showOverflowMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
-                                        Icons.Filled.Download,
-                                        contentDescription = stringResource(R.string.vault_export_all),
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.browser_action_more),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            }
-                            IconButton(onClick = { showVaultLockDialog = true }) {
-                                Icon(
-                                    Icons.Filled.Security,
-                                    contentDescription = stringResource(R.string.vault_lock_settings),
-                                    tint = if (state.vaultAccessLockEnabled || state.biometricRequired) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                            if (state.biometricRequired) {
-                                IconButton(onClick = { vm.lock() }) {
-                                    Icon(
-                                        Icons.Filled.Lock,
-                                        contentDescription = stringResource(R.string.vault_lock),
-                                        tint = MaterialTheme.colorScheme.primary,
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    if (galleryImages.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vault_ram_gallery_open)) },
+                                            leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showRamGallery = true
+                                            },
+                                        )
+                                    }
+                                    if (state.items.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vault_export_all)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Filled.Download,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                batchExportDraft = vm.prepareExportAllVault()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vault_lock_settings)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Security,
+                                                contentDescription = null,
+                                                tint = if (state.vaultAccessLockEnabled || state.biometricRequired) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showVaultLockDialog = true
+                                        },
                                     )
+                                    if (state.biometricRequired) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vault_lock)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Filled.Lock,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                vm.lock()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -434,12 +531,13 @@ fun VaultScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.browser_batch_decrypt_progress, done, total),
-                        style = TgTypography.Caption,
+                        style = TgTypography.Tabular,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     LinearProgressIndicator(
                         progress = { if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f },
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier.fillMaxWidth().clip(TgShapes.Small),
                     )
                 }
             }
@@ -505,13 +603,18 @@ fun VaultScreen(
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { vm.setSearchQuery("") }) {
+                                IconButton(
+                                    onClick = { vm.setSearchQuery("") },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_clear))
                                 }
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -538,13 +641,14 @@ fun VaultScreen(
                             )
                             state.interpretedChips.forEach { chipLabel ->
                                 Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = TgShapes.Medium,
                                 ) {
                                     Text(
                                         text = chipLabel,
                                         style = TgTypography.Mono,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -683,6 +787,7 @@ fun VaultScreen(
 
         AlertDialog(
             onDismissRequest = { if (!state.passphraseBusy) showPassphraseDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -692,7 +797,12 @@ fun VaultScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
                         stringResource(R.string.vault_passphrase_dialog_desc),
                         style = TgTypography.Display.bodySmall,
@@ -707,17 +817,28 @@ fun VaultScreen(
                         },
                         label = { Text(stringResource(R.string.vault_passphrase_dialog_title)) },
                         singleLine = true,
+                        shape = TgShapes.Large,
                         enabled = !state.passphraseBusy,
                         visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
-                            IconButton(onClick = { showPass = !showPass }) {
+                            IconButton(
+                                onClick = { showPass = !showPass },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (showPass) R.string.zip_browser_hide_password
+                                        else R.string.zip_browser_show_password,
+                                    ),
                                 )
                             }
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -728,13 +849,21 @@ fun VaultScreen(
                         },
                         label = { Text(stringResource(R.string.vault_passphrase_confirm_label)) },
                         singleLine = true,
+                        shape = TgShapes.Large,
                         enabled = !state.passphraseBusy,
                         visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (state.passphraseBusy) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     errMsg?.let { msg ->
                         Text(msg, style = TgTypography.Caption, color = MaterialTheme.colorScheme.error)
@@ -767,6 +896,8 @@ fun VaultScreen(
                             }
                         }
                     },
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.vault_passphrase_save))
                 }
@@ -784,6 +915,7 @@ fun VaultScreen(
                                         .onFailure { t -> errMsg = t.message ?: savePassErr }
                                 }
                             },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(
                                 stringResource(R.string.vault_passphrase_replace_action),
@@ -794,6 +926,7 @@ fun VaultScreen(
                     TextButton(
                         enabled = !state.passphraseBusy,
                         onClick = { showPassphraseDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.browser_cancel))
                     }
@@ -858,6 +991,7 @@ fun VaultScreen(
         } else {
             AlertDialog(
                 onDismissRequest = { showVaultLockDialog = false },
+                shape = TgShapes.XXLarge,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 title = {
                     Text(
@@ -869,7 +1003,22 @@ fun VaultScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Medium)
+                                .toggleable(
+                                    value = enableVaultLock,
+                                    role = Role.Switch,
+                                    onValueChange = { next ->
+                                        if (next && !state.hasAccessPassword && !(state.accessLockBiometricEnabled && state.biometricAvailable)) {
+                                            showPasswordEditor = true
+                                        } else {
+                                            enableVaultLock = next
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -881,18 +1030,15 @@ fun VaultScreen(
                             )
                             androidx.compose.material3.Switch(
                                 checked = enableVaultLock,
-                                onCheckedChange = { next ->
-                                    if (next && !state.hasAccessPassword && !(state.accessLockBiometricEnabled && state.biometricAvailable)) {
-                                        showPasswordEditor = true
-                                    } else {
-                                        enableVaultLock = next
-                                    }
-                                },
+                                onCheckedChange = null,
                             )
                         }
                         OutlinedButton(
                             onClick = { showPasswordEditor = true },
-                            modifier = Modifier.fillMaxWidth(),
+                            shape = TgShapes.Large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                         ) {
                             Text(stringResource(R.string.access_lock_setup_title))
                         }
@@ -912,12 +1058,17 @@ fun VaultScreen(
                                 showVaultLockDialog = false
                             }
                         },
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.access_lock_save))
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showVaultLockDialog = false }) {
+                    TextButton(
+                        onClick = { showVaultLockDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.browser_cancel))
                     }
                 },
@@ -928,7 +1079,8 @@ fun VaultScreen(
     if (showDeleteSelectedConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteSelectedConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     stringResource(R.string.vault_delete_selected_confirm_title, state.selectedIds.size),
@@ -947,6 +1099,7 @@ fun VaultScreen(
                         showDeleteSelectedConfirm = false
                         vm.deleteSelected()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         stringResource(R.string.vault_delete_selected),
@@ -956,7 +1109,10 @@ fun VaultScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteSelectedConfirm = false }) {
+                TextButton(
+                    onClick = { showDeleteSelectedConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -1022,37 +1178,33 @@ private fun VaultGridCard(
     val bucket = remember(innerName) { classifyFile(null, innerName) }
     val (icon, tint) = when (bucket) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
-        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
-        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.secondary
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
+        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Box(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = Modifier
-            .aspectRatio(0.78f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
-                } else {
-                    Modifier
-                },
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
+            .fillMaxWidth()
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Column {
+        Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                    .aspectRatio(1f)
+                    .clip(TgShapes.Large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), TgShapes.Large),
                 contentAlignment = Alignment.Center,
             ) {
                 FileThumbnail(
@@ -1079,35 +1231,38 @@ private fun VaultGridCard(
                     )
                 }
                 if (isSelected) {
-                    Box(
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-                            .padding(4.dp),
+                            .padding(6.dp),
                     ) {
                         Icon(
                             Icons.Filled.CheckCircle,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(16.dp),
                         )
                     }
                 } else {
-                    Box(
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-                            .padding(4.dp),
+                            .padding(6.dp),
                     ) {
                         Icon(
                             Icons.Filled.Lock,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(13.dp),
                         )
                     }
                     if (onMore != null) {
@@ -1115,14 +1270,23 @@ private fun VaultGridCard(
                             onClick = onMore,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .size(38.dp),
+                                .size(48.dp),
                         ) {
-                            Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = stringResource(R.string.browser_action_more),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.browser_action_more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1138,21 +1302,22 @@ private fun VaultGridCard(
             )
             if (!matchHint.isNullOrBlank()) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.padding(top = 3.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = TgShapes.Small,
+                    modifier = Modifier.padding(top = 4.dp),
                 ) {
                     Text(
                         text = matchHint,
                         style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = item.fileSize.toHumanSize(),
                 style = TgTypography.Mono,
@@ -1181,92 +1346,96 @@ private fun VaultListRow(
     val bucket = remember(innerName) { classifyFile(null, innerName) }
     val (icon, tint) = when (bucket) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.tertiary
-        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
-        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
+        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.secondary
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
+        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                },
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(TgShapes.Large)
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isSelected) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    FileThumbnail(
+                        item = item,
+                        fallbackIcon = icon,
+                        fallbackTint = tint,
+                        sizePx = 160,
+                        encryptedPreviewFingerprint = passphraseFingerprint,
+                        thumbRefreshNonce = thumbRefreshNonce,
+                        thumbVersion = thumbVersion,
+                        fallbackIconSize = 20.dp,
+                        contentDescription = innerName,
+                        onRequestThumbnail = onRequestThumbnail,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    text = innerName,
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                FileThumbnail(
-                    item = item,
-                    fallbackIcon = icon,
-                    fallbackTint = tint,
-                    sizePx = 160,
-                    encryptedPreviewFingerprint = passphraseFingerprint,
-                    thumbRefreshNonce = thumbRefreshNonce,
-                    thumbVersion = thumbVersion,
-                    fallbackIconSize = 20.dp,
-                    contentDescription = innerName,
-                    onRequestThumbnail = onRequestThumbnail,
+                val meta = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()}"
+                Text(
+                    text = if (!matchHint.isNullOrBlank()) "$meta · $matchHint" else meta,
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Text(
-                text = innerName,
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()}"
-            Text(
-                text = if (!matchHint.isNullOrBlank()) "$meta · $matchHint" else meta,
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onMore) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.browser_action_more),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.browser_action_more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -1278,8 +1447,9 @@ private fun VaultAiIndexBanner(
     onIndexClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1293,7 +1463,7 @@ private fun VaultAiIndexBanner(
                 Icon(
                     Icons.Filled.AutoAwesome,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1303,12 +1473,15 @@ private fun VaultAiIndexBanner(
                     } else {
                         stringResource(R.string.vault_index_ai_banner, unindexedCount)
                     },
-                    style = TgTypography.Display.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    style = TgTypography.Tabular,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 if (progress == null) {
-                    TextButton(onClick = onIndexClick) {
+                    TextButton(
+                        onClick = onIndexClick,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.search_index_ai_action), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1316,9 +1489,10 @@ private fun VaultAiIndexBanner(
             if (progress != null && progress.second > 0) {
                 LinearProgressIndicator(
                     progress = { progress.first.toFloat() / progress.second.toFloat() },
+                    strokeCap = StrokeCap.Round,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = 6.dp),
                 )
             }
         }
@@ -1330,8 +1504,9 @@ private fun VaultNoPassphraseBanner(
     onConfigureClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1343,15 +1518,19 @@ private fun VaultNoPassphraseBanner(
             Text(
                 text = stringResource(R.string.vault_no_passphrase_title),
                 style = TgTypography.Display.titleSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
             Text(
                 text = stringResource(R.string.vault_no_passphrase_desc),
                 style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = onConfigureClick) {
+            OutlinedButton(
+                onClick = onConfigureClick,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Icon(Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.vault_enter_passphrase_action))

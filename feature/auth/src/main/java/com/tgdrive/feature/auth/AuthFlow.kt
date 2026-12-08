@@ -12,7 +12,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,11 +35,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.QrCode2
@@ -45,13 +48,14 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,12 +84,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tgdrive.core.telegram.AuthCodeChannel
 import com.tgdrive.designsystem.components.ErrorBanner
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
 internal fun authStepProgress(step: AuthStep): Pair<Int, Int> = when (step) {
@@ -105,6 +111,13 @@ fun AuthFlow(
     vm: AuthViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val canStepBack = state.step != AuthStep.ApiCreds &&
+        state.step != AuthStep.Phone &&
+        state.step != AuthStep.Done
+
+    BackHandler(enabled = canStepBack && !state.loading) {
+        vm.goToPhone()
+    }
 
     Box(
         modifier = Modifier
@@ -113,92 +126,148 @@ fun AuthFlow(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Cloud,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = stringResource(R.string.auth_title),
-                style = TgTypography.Display.displayMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(R.string.auth_subtitle),
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            Column(
+            // Top bar: Back action + segmented step indicator
+            val (stepNum, stepTotal) = authStepProgress(state.step)
+            val progressDesc = stringResource(R.string.auth_step_progress, stepNum, stepTotal)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.CenterStart) {
+                    if (canStepBack) {
+                        IconButton(
+                            onClick = vm::goToPhone,
+                            enabled = !state.loading,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.auth_back),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 if (state.step != AuthStep.Done) {
-                    val (stepNum, stepTotal) = authStepProgress(state.step)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.auth_step_progress, stepNum, stepTotal),
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        LinearProgressIndicator(
-                            progress = { stepNum.toFloat() / stepTotal.toFloat() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 16.dp)
+                            .semantics { contentDescription = progressDesc },
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (idx in 1..stepTotal) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(4.dp)
+                                    .clip(TgShapes.Pill)
+                                    .background(
+                                        if (idx <= stepNum) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.size(48.dp))
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // Left-aligned header emblem + title block (matches Target Comp 1)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Surface(
+                    modifier = Modifier.size(52.dp),
+                    shape = TgShapes.XLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 }
-                AnimatedContent(targetState = state.step, label = "auth_step") { currentStep ->
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        when (currentStep) {
-                            AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
-                            AuthStep.Phone -> PhoneForm(state = state, vm = vm)
-                            AuthStep.Code -> CodeForm(state = state, vm = vm)
-                            AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
-                            AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
-                            AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
-                            AuthStep.Password -> PasswordForm(state = state, vm = vm)
-                            AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
-                            AuthStep.Done -> DoneScreen()
+
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    text = stringResource(R.string.auth_title),
+                    style = TgTypography.Display.displayMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(R.string.auth_subtitle),
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.XLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    AnimatedContent(targetState = state.step, label = "auth_step") { currentStep ->
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            when (currentStep) {
+                                AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
+                                AuthStep.Phone -> PhoneForm(state = state, vm = vm)
+                                AuthStep.Code -> CodeForm(state = state, vm = vm)
+                                AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
+                                AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
+                                AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
+                                AuthStep.Password -> PasswordForm(state = state, vm = vm)
+                                AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
+                                AuthStep.Done -> DoneScreen()
+                            }
                         }
                     }
                 }
             }
+
+            Spacer(Modifier.weight(1f, fill = false))
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.auth_e2ee_footer),
+                style = TgTypography.Caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -215,6 +284,8 @@ private fun AuthField(
     isPassword: Boolean = false,
     revealPassword: Boolean = false,
     onToggleReveal: (() -> Unit)? = null,
+    autoCorrectEnabled: Boolean = false,
+    textStyle: androidx.compose.ui.text.TextStyle = TgTypography.Display.bodyLarge,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -227,6 +298,7 @@ private fun AuthField(
         } else {
             null
         },
+        textStyle = textStyle,
         singleLine = true,
         enabled = enabled,
         visualTransformation = if (isPassword && !revealPassword) {
@@ -236,7 +308,10 @@ private fun AuthField(
         },
         trailingIcon = if (isPassword && onToggleReveal != null) {
             {
-                IconButton(onClick = onToggleReveal) {
+                IconButton(
+                    onClick = onToggleReveal,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         imageVector = if (revealPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                         contentDescription = stringResource(
@@ -251,12 +326,13 @@ private fun AuthField(
         keyboardOptions = KeyboardOptions(
             keyboardType = keyboardType,
             imeAction = imeAction,
+            autoCorrectEnabled = autoCorrectEnabled,
         ),
         keyboardActions = KeyboardActions(
             onDone = onImeAction?.let { fn -> { fn() } },
             onNext = onImeAction?.let { fn -> { fn() } },
         ),
-        shape = RoundedCornerShape(14.dp),
+        shape = TgShapes.Large,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
@@ -283,7 +359,7 @@ private fun AuthButton(
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = RoundedCornerShape(14.dp),
+        shape = TgShapes.Large,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -312,18 +388,19 @@ private fun AuthButton(
 private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
     val uriHandler = LocalUriHandler.current
     val hashFocus = remember { FocusRequester() }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_api_help),
             style = TgTypography.Display.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { runCatching { uriHandler.openUri("https://my.telegram.org") } }) {
+        TextButton(
+            onClick = { runCatching { uriHandler.openUri("https://my.telegram.org") } },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
             Text(stringResource(R.string.auth_api_open_portal))
         }
     }
@@ -334,15 +411,17 @@ private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
         keyboardType = KeyboardType.Number,
         imeAction = ImeAction.Next,
         onImeAction = { runCatching { hashFocus.requestFocus() } },
+        textStyle = TgTypography.Mono,
         enabled = !state.loading,
     )
     AuthField(
         value = state.apiHash,
         onValueChange = vm::onApiHashChanged,
         label = stringResource(R.string.auth_api_hash),
-        keyboardType = KeyboardType.Text,
+        keyboardType = KeyboardType.Ascii,
         imeAction = ImeAction.Done,
         onImeAction = vm::submitApiCreds,
+        textStyle = TgTypography.Mono,
         enabled = !state.loading,
         modifier = Modifier.focusRequester(hashFocus),
     )
@@ -370,6 +449,7 @@ private fun ColumnScope.PhoneForm(state: AuthState, vm: AuthViewModel) {
         keyboardType = KeyboardType.Phone,
         imeAction = ImeAction.Done,
         onImeAction = vm::submitPhone,
+        textStyle = TgTypography.Tabular.copy(fontSize = 16.sp),
         enabled = !state.loading,
     )
     ErrorBanner(error = state.error, onDismiss = vm::clearError)
@@ -378,11 +458,35 @@ private fun ColumnScope.PhoneForm(state: AuthState, vm: AuthViewModel) {
         loading = state.loading,
         onClick = vm::submitPhone,
     )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+        Text(
+            text = stringResource(R.string.auth_or),
+            style = TgTypography.Caption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+    }
     OutlinedButton(
         onClick = vm::startQrLogin,
         enabled = !state.loading,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp),
+        shape = TgShapes.Large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp),
     ) {
         Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -400,7 +504,9 @@ private fun ColumnScope.PhoneForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::goToApiCreds,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_change_api_creds),
@@ -451,19 +557,20 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
         keyboardType = KeyboardType.Number,
         imeAction = ImeAction.Done,
         onImeAction = vm::submitCode,
+        textStyle = TgTypography.Mono.copy(fontSize = 18.sp, letterSpacing = 4.sp),
         enabled = !state.loading && state.cooldownSeconds == 0,
     )
     if (state.attemptsRemaining < 3) {
         Text(
             text = stringResource(R.string.auth_code_attempts_remaining, state.attemptsRemaining),
-            style = TgTypography.Caption,
+            style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     if (state.cooldownSeconds > 0) {
         Text(
             text = stringResource(R.string.auth_code_cooldown, state.cooldownSeconds),
-            style = TgTypography.Caption,
+            style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.error,
         )
     }
@@ -481,6 +588,7 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
         TextButton(
             onClick = vm::goToPhone,
             enabled = !state.loading,
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(
                 text = stringResource(R.string.auth_change_phone),
@@ -490,11 +598,12 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
         TextButton(
             onClick = vm::resendCode,
             enabled = canResend,
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(
                 text = resendLabel,
                 color = if (canResend) {
-                    MaterialTheme.colorScheme.tertiary
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -504,7 +613,9 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::startQrLogin,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_code_no_code_qr),
@@ -541,60 +652,75 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
         style = TgTypography.Display.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (qrMatrix != null) {
+    Surface(
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .size(208.dp),
+        shape = TgShapes.XLarge,
+        color = if (qrMatrix != null) Color.White else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Box(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White)
+                .fillMaxSize()
                 .padding(14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(
-                modifier = Modifier
-                    .size(180.dp)
-                    .semantics { contentDescription = qrCodeDesc },
-            ) {
-                val w = qrMatrix.width
-                val h = qrMatrix.height
-                val cellW = size.width / w
-                val cellH = size.height / h
-                for (y in 0 until h) {
-                    for (x in 0 until w) {
-                        if (qrMatrix.get(x, y)) {
-                            drawRect(
-                                color = Color.Black,
-                                topLeft = Offset(x * cellW, y * cellH),
-                                size = Size(cellW + 0.5f, cellH + 0.5f),
-                            )
+            if (qrMatrix != null) {
+                Canvas(
+                    modifier = Modifier
+                        .size(180.dp)
+                        .semantics { contentDescription = qrCodeDesc },
+                ) {
+                    val w = qrMatrix.width
+                    val h = qrMatrix.height
+                    val cellW = size.width / w
+                    val cellH = size.height / h
+                    for (y in 0 until h) {
+                        for (x in 0 until w) {
+                            if (qrMatrix.get(x, y)) {
+                                drawRect(
+                                    color = Color.Black,
+                                    topLeft = Offset(x * cellW, y * cellH),
+                                    size = Size(cellW + 0.5f, cellH + 0.5f),
+                                )
+                            }
                         }
                     }
                 }
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
     localInfo?.let { info ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = TgShapes.Large,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
         ) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = info,
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = info,
+                    style = TgTypography.Display.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
     ErrorBanner(error = state.error ?: localNotice, onDismiss = {
@@ -640,6 +766,7 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
                 localInfo = copiedMsg
             },
             enabled = state.qrLink.isNotBlank(),
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(
                 text = stringResource(R.string.auth_qr_copy_link),
@@ -649,6 +776,7 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
         TextButton(
             onClick = vm::goToPhone,
             enabled = !state.loading,
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(
                 text = stringResource(R.string.auth_qr_use_phone),
@@ -689,7 +817,9 @@ private fun ColumnScope.EmailAddressForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::goToPhone,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_change_phone),
@@ -718,6 +848,7 @@ private fun ColumnScope.EmailCodeForm(state: AuthState, vm: AuthViewModel) {
         keyboardType = KeyboardType.Number,
         imeAction = ImeAction.Done,
         onImeAction = vm::submitEmailCode,
+        textStyle = TgTypography.Mono.copy(fontSize = 18.sp, letterSpacing = 4.sp),
         enabled = !state.loading,
     )
     ErrorBanner(error = state.error, onDismiss = vm::clearError)
@@ -729,7 +860,9 @@ private fun ColumnScope.EmailCodeForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::goToPhone,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_change_phone),
@@ -788,7 +921,9 @@ private fun ColumnScope.PasswordForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::goToPhone,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_change_phone),
@@ -839,7 +974,9 @@ private fun ColumnScope.RegistrationForm(state: AuthState, vm: AuthViewModel) {
     TextButton(
         onClick = vm::goToPhone,
         enabled = !state.loading,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.auth_change_phone),
@@ -860,7 +997,7 @@ private fun DoneScreen() {
         Icon(
             Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.tertiary,
             modifier = Modifier.size(56.dp),
         )
         Text(

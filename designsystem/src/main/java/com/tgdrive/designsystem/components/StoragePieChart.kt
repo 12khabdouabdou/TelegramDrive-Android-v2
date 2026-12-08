@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,18 +21,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.designsystem.R
 import com.tgdrive.designsystem.theme.TgTypography
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * Pie chart + legend for storage breakdown by file type.
+ * Segmented donut chart + tabular legend for storage breakdown by file type.
  */
 @Composable
 fun StoragePieChart(
@@ -54,12 +57,16 @@ fun StoragePieChart(
             if (active.isEmpty() || totalBytes == 0L) {
                 Box(
                     modifier = Modifier
-                        .size(180.dp)
-                        .clip(RoundedCornerShape(50))
+                        .size(168.dp)
+                        .clip(CircleShape)
                         .background(trackColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(stringResource(R.string.ds_storage_no_data), style = TgTypography.Mono, color = mutedColor)
+                    Text(
+                        stringResource(R.string.ds_storage_no_data),
+                        style = TgTypography.Mono,
+                        color = mutedColor,
+                    )
                 }
             } else {
                 val chartDesc = stringResource(
@@ -68,10 +75,10 @@ fun StoragePieChart(
                 )
                 Canvas(
                     modifier = Modifier
-                        .size(180.dp)
+                        .size(168.dp)
                         .semantics { contentDescription = chartDesc },
                 ) {
-                    val stroke = Stroke(width = 32.dp.toPx())
+                    val stroke = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt)
                     val diameter = minOf(size.width, size.height) - stroke.width
                     val topLeft = Offset(
                         (size.width - diameter) / 2f,
@@ -89,13 +96,15 @@ fun StoragePieChart(
                         style = stroke,
                     )
 
+                    val gapDeg = if (active.size > 1) 2.5f else 0f
                     var start = -90f
                     for (seg in active) {
                         val sweep = (seg.bytes.toFloat() / total.toFloat()) * 360f
+                        val drawSweep = (sweep - gapDeg).coerceAtLeast(1f)
                         drawArc(
                             color = seg.color,
                             startAngle = start,
-                            sweepAngle = sweep,
+                            sweepAngle = drawSweep,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
@@ -107,7 +116,7 @@ fun StoragePieChart(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         totalBytes.toHumanSize(),
-                        style = TgTypography.Display.titleMedium,
+                        style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = primaryText,
                     )
@@ -124,9 +133,10 @@ fun StoragePieChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             active.forEach { seg ->
+                val pct = ((seg.bytes.toDouble() / total.toDouble()) * 100.0).roundToInt()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
@@ -134,13 +144,21 @@ fun StoragePieChart(
                     Box(
                         modifier = Modifier
                             .size(10.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(CircleShape)
                             .background(seg.color),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${seg.label}: ${seg.bytes.toHumanSize()}",
+                        seg.label,
                         style = TgTypography.Display.bodySmall,
+                        color = primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${seg.bytes.toHumanSize()} · $pct%",
+                        style = TgTypography.Mono,
                         color = mutedColor,
                     )
                 }

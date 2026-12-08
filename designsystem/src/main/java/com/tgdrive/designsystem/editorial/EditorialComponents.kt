@@ -1,32 +1,41 @@
 package com.tgdrive.designsystem.editorial
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
 @Composable
 fun HeroNumber(
     value: String,
     label: String,
-    tint: Color = MaterialTheme.colorScheme.tertiary,
+    tint: Color = MaterialTheme.colorScheme.primary,
     sizeSp: Int = 56,
     modifier: Modifier = Modifier,
 ) {
@@ -43,7 +52,9 @@ fun HeroNumber(
             value,
             fontSize = sizeSp.sp,
             lineHeight = (sizeSp + 6).sp,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            style = TgTypography.Tabular,
             color = tint,
             textAlign = TextAlign.Center,
         )
@@ -55,34 +66,36 @@ fun CalloutCard(
     label: String,
     value: String,
     subtitle: String,
-    tint: Color = MaterialTheme.colorScheme.tertiary,
+    tint: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(tint.copy(alpha = 0.12f))
-            .padding(24.dp),
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = lerp(MaterialTheme.colorScheme.surfaceContainer, tint, 0.08f),
+        border = BorderStroke(1.dp, lerp(MaterialTheme.colorScheme.outlineVariant, tint, 0.35f)),
     ) {
-        Text(
-            label,
-            style = TgTypography.Display.labelLarge,
-            color = tint,
-        )
-        Text(
-            value,
-            fontSize = 40.sp,
-            lineHeight = 46.sp,
-            fontWeight = FontWeight.Black,
-            color = tint,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-        Text(
-            subtitle,
-            style = TgTypography.Mono,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(modifier = Modifier.padding(20.dp)) {
+            Text(
+                label,
+                style = TgTypography.Display.labelLarge,
+                color = tint,
+            )
+            Text(
+                value,
+                fontSize = 36.sp,
+                lineHeight = 42.sp,
+                fontWeight = FontWeight.Bold,
+                style = TgTypography.Tabular,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            Text(
+                subtitle,
+                style = TgTypography.Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -92,20 +105,33 @@ fun SuccessCallout(
     modifier: Modifier = Modifier,
 ) {
     val tint = MaterialTheme.colorScheme.tertiary
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(tint.copy(alpha = 0.12f))
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = lerp(MaterialTheme.colorScheme.surfaceContainer, tint, 0.10f),
+        border = BorderStroke(1.dp, lerp(MaterialTheme.colorScheme.outlineVariant, tint, 0.35f)),
     ) {
-        Text(
-            "✓ $message",
-            style = TgTypography.Display.bodyMedium,
-            color = tint,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                message,
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
@@ -124,14 +150,13 @@ fun EditorialCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        content()
-    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        content = content,
+    )
 }
 
 @Composable
@@ -145,10 +170,10 @@ fun MiniStat(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .padding(end = 8.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(iconTint.copy(alpha = 0.15f))
-                .padding(6.dp),
+                .padding(end = 10.dp)
+                .clip(TgShapes.Medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(7.dp),
             contentAlignment = Alignment.Center,
         ) {
             icon()
@@ -156,7 +181,7 @@ fun MiniStat(
         Column {
             Text(
                 value,
-                style = TgTypography.Display.titleMedium,
+                style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )

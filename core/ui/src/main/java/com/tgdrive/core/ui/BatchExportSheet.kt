@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +16,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
@@ -36,7 +39,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,10 +63,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,6 +205,32 @@ fun BatchExportConfigSheet(
     val canStart = (!useSafDestination || pickedSafFolder != null) &&
         (!decryptEncrypted || draft.encryptedFileCount == 0 || hasSavedPassphrase || passphrase.isNotBlank())
 
+    fun submitExport() {
+        if (!canStart) return
+        val dest = if (useSafDestination && pickedSafFolder != null) {
+            val rootSub = if (createRootSubInSaf) {
+                PublicDownloadsExporter.sanitizeSubDirectory(draft.defaultSubfolderName)
+            } else {
+                ""
+            }
+            ExportDestination.SafTree(
+                treeUri = pickedSafFolder.first,
+                displayName = pickedSafFolder.second,
+                rootSubfolder = rootSub,
+            )
+        } else {
+            ExportDestination.PublicDownloadsSubfolder(
+                subDirectory = PublicDownloadsExporter.sanitizeSubDirectory(subfolderInput),
+            )
+        }
+        onConfirm(
+            dest,
+            decryptEncrypted && draft.encryptedFileCount > 0,
+            passphrase.takeIf { it.isNotBlank() },
+            preserveSubfolders,
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -207,6 +240,7 @@ fun BatchExportConfigSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -216,22 +250,24 @@ fun BatchExportConfigSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = if (draft.encryptedFileCount > 0) {
-                            Icons.Filled.LockOpen
-                        } else {
-                            Icons.Filled.Download
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (draft.encryptedFileCount > 0) {
+                                Icons.Filled.LockOpen
+                            } else {
+                                Icons.Filled.Download
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -285,6 +321,8 @@ fun BatchExportConfigSheet(
                         onValueChange = { subfolderInput = it },
                         label = { Text(stringResource(R.string.batch_export_subfolder_label)) },
                         singleLine = true,
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
                 }
@@ -304,7 +342,8 @@ fun BatchExportConfigSheet(
                     ) {
                         OutlinedButton(
                             onClick = onPickSafFolder,
-                            modifier = Modifier.fillMaxWidth(),
+                            shape = TgShapes.Large,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 Icons.Filled.CreateNewFolder,
@@ -327,16 +366,25 @@ fun BatchExportConfigSheet(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Medium)
+                                    .toggleable(
+                                        value = createRootSubInSaf,
+                                        role = Role.Switch,
+                                        onValueChange = { createRootSubInSaf = it },
+                                    )
+                                    .padding(horizontal = 4.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.batch_export_saf_wrap_folder, cleanRoot),
                                     style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 Switch(
                                     checked = createRootSubInSaf,
-                                    onCheckedChange = { createRootSubInSaf = it },
+                                    onCheckedChange = null,
                                 )
                             }
                         }
@@ -346,8 +394,9 @@ fun BatchExportConfigSheet(
 
             if (draft.encryptedFileCount > 0) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = TgShapes.XLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -357,17 +406,25 @@ fun BatchExportConfigSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Medium)
+                                .toggleable(
+                                    value = decryptEncrypted,
+                                    role = Role.Switch,
+                                    onValueChange = { decryptEncrypted = it },
+                                ),
                         ) {
                             Text(
                                 text = stringResource(R.string.batch_export_decrypt_title),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
                             Switch(
                                 checked = decryptEncrypted,
-                                onCheckedChange = { decryptEncrypted = it },
+                                onCheckedChange = null,
                             )
                         }
                         if (decryptEncrypted) {
@@ -381,9 +438,9 @@ fun BatchExportConfigSheet(
                                 ),
                                 style = TgTypography.Caption,
                                 color = if (hasSavedPassphrase) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
                                     MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
                                 },
                             )
                             OutlinedTextField(
@@ -400,13 +457,23 @@ fun BatchExportConfigSheet(
                                         ),
                                     )
                                 },
+                                shape = TgShapes.Large,
                                 visualTransformation = if (showPass) {
                                     VisualTransformation.None
                                 } else {
                                     PasswordVisualTransformation()
                                 },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitExport() }),
                                 trailingIcon = {
-                                    IconButton(onClick = { showPass = !showPass }) {
+                                    IconButton(
+                                        onClick = { showPass = !showPass },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
                                         val visIcon = if (showPass) {
                                             Icons.Filled.VisibilityOff
                                         } else {
@@ -414,7 +481,13 @@ fun BatchExportConfigSheet(
                                         }
                                         Icon(
                                             imageVector = visIcon,
-                                            contentDescription = null,
+                                            contentDescription = stringResource(
+                                                if (showPass) {
+                                                    R.string.upload_zip_hide_password
+                                                } else {
+                                                    R.string.upload_zip_show_password
+                                                },
+                                            ),
                                         )
                                     }
                                 },
@@ -428,8 +501,9 @@ fun BatchExportConfigSheet(
 
             if (draft.subfolderCount > 0) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = TgShapes.XLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -439,12 +513,20 @@ fun BatchExportConfigSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Medium)
+                                .toggleable(
+                                    value = preserveSubfolders,
+                                    role = Role.Switch,
+                                    onValueChange = { preserveSubfolders = it },
+                                ),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.AccountTree,
@@ -460,7 +542,7 @@ fun BatchExportConfigSheet(
                             }
                             Switch(
                                 checked = preserveSubfolders,
-                                onCheckedChange = { preserveSubfolders = it },
+                                onCheckedChange = null,
                             )
                         }
                         val previewPaths = remember(draft, preserveSubfolders, decryptEncrypted) {
@@ -480,7 +562,7 @@ fun BatchExportConfigSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(TgShapes.Medium)
                                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -501,32 +583,9 @@ fun BatchExportConfigSheet(
             }
 
             Button(
-                onClick = {
-                    val dest = if (useSafDestination && pickedSafFolder != null) {
-                        val rootSub = if (createRootSubInSaf) {
-                            PublicDownloadsExporter.sanitizeSubDirectory(draft.defaultSubfolderName)
-                        } else {
-                            ""
-                        }
-                        ExportDestination.SafTree(
-                            treeUri = pickedSafFolder.first,
-                            displayName = pickedSafFolder.second,
-                            rootSubfolder = rootSub,
-                        )
-                    } else {
-                        ExportDestination.PublicDownloadsSubfolder(
-                            subDirectory = PublicDownloadsExporter.sanitizeSubDirectory(subfolderInput),
-                        )
-                    }
-                    onConfirm(
-                        dest,
-                        decryptEncrypted && draft.encryptedFileCount > 0,
-                        passphrase.takeIf { it.isNotBlank() },
-                        preserveSubfolders,
-                    )
-                },
+                onClick = { submitExport() },
                 enabled = canStart,
-                shape = RoundedCornerShape(14.dp),
+                shape = TgShapes.Large,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 Icon(
@@ -558,15 +617,16 @@ fun BatchExportConfigSheet(
 @Composable
 private fun SummaryBadge(text: String) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = TgShapes.Pill,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Text(
             text = text,
-            style = TgTypography.Caption,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
 }
@@ -580,28 +640,29 @@ private fun DestinationOptionCard(
     subtitle: String,
     extraContent: @Composable () -> Unit = {},
 ) {
+    val base = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
+        shape = TgShapes.Large,
+        color = if (selected) lerp(base, MaterialTheme.colorScheme.primary, 0.08f) else base,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .clip(TgShapes.Large)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                RadioButton(selected = selected, onClick = onClick)
+                RadioButton(selected = selected, onClick = null)
                 val iconTint = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -648,6 +709,8 @@ fun BatchExportProgressDialog(
     }
     AlertDialog(
         onDismissRequest = onRunInBackground,
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = {
             val exportTitle = state.title.ifBlank { state.destinationLabel }
             Text(
@@ -662,14 +725,26 @@ fun BatchExportProgressDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(onClick = {}, label = { Text(phaseLabel) })
+                    Surface(
+                        shape = TgShapes.Medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            text = phaseLabel,
+                            style = TgTypography.Caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     Text(
                         text = stringResource(
                             R.string.batch_export_count_of,
                             (state.completedCount + 1).coerceAtMost(state.totalCount),
                             state.totalCount,
                         ),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = TgTypography.Mono,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -684,7 +759,9 @@ fun BatchExportProgressDialog(
                 }
                 LinearProgressIndicator(
                     progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(TgShapes.Pill),
                 )
                 Text(
                     text = state.destinationLabel,
@@ -696,12 +773,18 @@ fun BatchExportProgressDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onRunInBackground) {
+            TextButton(
+                onClick = onRunInBackground,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.batch_export_run_background))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.batch_export_cancel), color = MaterialTheme.colorScheme.error)
             }
         },
@@ -716,14 +799,17 @@ fun BatchExportResultDialog(
 ) {
     val hasWrongPass = state.failures.any { it.kind == BatchExportErrorKind.WRONG_PASSPHRASE }
     var retryPass by remember(state.jobId) { mutableStateOf("") }
+    var showRetryPass by remember(state.jobId) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         icon = {
             Icon(
                 imageVector = if (state.failedCount == 0) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
                 contentDescription = null,
                 tint = if (state.failedCount == 0) {
-                    MaterialTheme.colorScheme.secondary
+                    MaterialTheme.colorScheme.tertiary
                 } else {
                     MaterialTheme.colorScheme.error
                 },
@@ -741,7 +827,10 @@ fun BatchExportResultDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = stringResource(
                         R.string.batch_export_result_summary,
@@ -749,12 +838,13 @@ fun BatchExportResultDialog(
                         state.totalCount,
                         state.destinationLabel,
                     ),
+                    style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 )
                 if (state.decryptedCount > 0) {
                     Text(
                         text = stringResource(R.string.batch_export_result_decrypted_note, state.decryptedCount),
-                        style = TgTypography.Caption,
-                        color = MaterialTheme.colorScheme.secondary,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
                 if (state.failures.isNotEmpty()) {
@@ -766,9 +856,9 @@ fun BatchExportResultDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
-                                    .padding(8.dp),
+                                    .clip(TgShapes.Medium)
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .padding(10.dp),
                             ) {
                                 Text(
                                     text = failure.relativePath.ifBlank { failure.fileName },
@@ -780,7 +870,7 @@ fun BatchExportResultDialog(
                                 Text(
                                     text = failure.detail,
                                     style = TgTypography.Caption,
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
                         }
@@ -791,7 +881,41 @@ fun BatchExportResultDialog(
                         value = retryPass,
                         onValueChange = { retryPass = it },
                         label = { Text(stringResource(R.string.batch_export_retry_passphrase_hint)) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        shape = TgShapes.Large,
+                        visualTransformation = if (showRetryPass) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showRetryPass = !showRetryPass },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (showRetryPass) {
+                                        Icons.Filled.VisibilityOff
+                                    } else {
+                                        Icons.Filled.Visibility
+                                    },
+                                    contentDescription = stringResource(
+                                        if (showRetryPass) {
+                                            R.string.upload_zip_hide_password
+                                        } else {
+                                            R.string.upload_zip_show_password
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                            autoCorrectEnabled = false,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onRetryFailed(retryPass.takeIf { it.isNotBlank() }) },
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -800,18 +924,29 @@ fun BatchExportResultDialog(
         },
         confirmButton = {
             if (state.failedItems.isNotEmpty()) {
-                Button(onClick = { onRetryFailed(retryPass.takeIf { it.isNotBlank() }) }) {
+                Button(
+                    onClick = { onRetryFailed(retryPass.takeIf { it.isNotBlank() }) },
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.batch_export_retry_failed, state.failedItems.size))
                 }
             } else {
-                Button(onClick = onDismiss) {
+                Button(
+                    onClick = onDismiss,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.batch_export_done))
                 }
             }
         },
         dismissButton = {
             if (state.failedItems.isNotEmpty()) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.batch_export_done))
                 }
             }

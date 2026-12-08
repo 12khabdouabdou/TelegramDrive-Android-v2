@@ -1,8 +1,8 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadDone
@@ -43,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +73,7 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -140,7 +141,7 @@ internal fun FileGrid(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(24.dp),
                     )
@@ -224,34 +225,29 @@ internal fun FileGridCell(
     val partBadge = remember(item.fileName) {
         PART_ZIP_REGEX.find(item.fileName)?.groupValues?.getOrNull(1)?.let { "P$it" }
     }
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
-                } else {
-                    Modifier
-                },
-            )
+            .clip(TgShapes.XLarge)
             .semantics { selected = isSelected }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = TgShapes.XLarge,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Column {
+        Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.15f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(TgShapes.Large)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center,
             ) {
@@ -269,19 +265,20 @@ internal fun FileGridCell(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(tint.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        modifier = Modifier.size(48.dp),
+                        shape = TgShapes.Large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        Icon(
-                            imageVector = iconFor(item.mimeType, item.fileName),
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = iconFor(item.mimeType, item.fileName),
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
                 if (item.isStarred) {
@@ -370,7 +367,7 @@ internal fun FileGridCell(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(TgShapes.Small)
                             .background(Color.Black.copy(alpha = 0.65f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -490,7 +487,7 @@ internal fun FileList(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(24.dp),
                     )
@@ -568,145 +565,150 @@ internal fun FileListRow(
     val partBadge = remember(item.fileName) {
         PART_ZIP_REGEX.find(item.fileName)?.groupValues?.getOrNull(1)?.let { "P$it" }
     }
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                },
-            )
+            .clip(TgShapes.XLarge)
             .semantics { selected = isSelected }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = TgShapes.XLarge,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val rowThumbModel: Any? = if (loadFailed) null else rowThumbRequest
-            if (isSelected) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = TgShapes.Large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val rowThumbModel: Any? = if (loadFailed) null else rowThumbRequest
+                    if (isSelected) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    } else if (rowThumbModel != null) {
+                        AsyncImage(
+                            model = rowThumbModel,
+                            contentDescription = item.fileName,
+                            contentScale = ContentScale.Crop,
+                            onError = {
+                                loadFailed = true
+                                onRequestThumbnail(true)
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(TgShapes.Large),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = iconFor(item.mimeType, item.fileName),
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = item.fileName,
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else if (rowThumbModel != null) {
-                AsyncImage(
-                    model = rowThumbModel,
-                    contentDescription = item.fileName,
-                    contentScale = ContentScale.Crop,
-                    onError = {
-                        loadFailed = true
-                        onRequestThumbnail(true)
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp)),
-                )
-            } else {
-                Icon(
-                    imageVector = iconFor(item.mimeType, item.fileName),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp),
+                Text(
+                    text = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()}",
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-        ) {
-            Text(
-                text = item.fileName,
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()}",
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (partBadge != null) {
-            Text(
-                text = partBadge,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier
-                    .padding(end = 6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-        if (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)) {
-            Icon(
-                Icons.Filled.Lock,
-                contentDescription = stringResource(R.string.browser_encrypted_badge),
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(16.dp),
-            )
-        }
-        if (item.isPinnedOffline) {
-            Icon(
-                Icons.Filled.OfflinePin,
-                contentDescription = stringResource(R.string.details_pin_offline),
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(16.dp),
-            )
-        } else if (isCached) {
-            Icon(
-                Icons.Filled.DownloadDone,
-                contentDescription = stringResource(R.string.browser_cached_badge),
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(16.dp),
-            )
-        }
-        if (item.isStarred) {
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = stringResource(R.string.browser_starred_badge),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = stringResource(R.string.browser_more),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+            if (partBadge != null) {
+                Text(
+                    text = partBadge,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clip(TgShapes.Small)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            }
+            if (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.browser_encrypted_badge),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .size(16.dp),
+                )
+            }
+            if (item.isPinnedOffline) {
+                Icon(
+                    Icons.Filled.OfflinePin,
+                    contentDescription = stringResource(R.string.details_pin_offline),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .size(16.dp),
+                )
+            } else if (isCached) {
+                Icon(
+                    Icons.Filled.DownloadDone,
+                    contentDescription = stringResource(R.string.browser_cached_badge),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .size(16.dp),
+                )
+            }
+            if (item.isStarred) {
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = stringResource(R.string.browser_starred_badge),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            if (onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.browser_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -725,10 +727,7 @@ internal fun iconFor(mime: String?, fileName: String): ImageVector =
 @Composable
 internal fun tintFor(mime: String?, fileName: String): Color =
     when (classifyFile(mime, fileName)) {
-        FileBucket.IMAGES -> MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> MaterialTheme.colorScheme.tertiary
-        FileBucket.AUDIO -> MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> MaterialTheme.colorScheme.tertiary
+        FileBucket.IMAGES -> MaterialTheme.colorScheme.primary
+        FileBucket.VIDEOS -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

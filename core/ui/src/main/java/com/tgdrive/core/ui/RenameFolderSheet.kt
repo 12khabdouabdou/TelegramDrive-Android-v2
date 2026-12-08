@@ -4,12 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +74,7 @@ fun RenameFolderSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -87,6 +91,7 @@ fun RenameFolderSheet(
                 },
                 label = { Text(stringResource(R.string.folders_name_label)) },
                 singleLine = true,
+                shape = TgShapes.Large,
                 enabled = !state.loading,
                 isError = state.error != null,
                 supportingText = state.error?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -110,16 +115,18 @@ fun RenameFolderSheet(
                         onDismiss()
                     },
                     enabled = !state.loading,
-                    modifier = Modifier.weight(1f),
+                    shape = TgShapes.Large,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.folders_cancel)) }
                 Button(
                     onClick = { vm.rename(folder, trimmed) },
                     enabled = !state.loading && trimmed.isNotEmpty() && trimmed != folder.title,
+                    shape = TgShapes.Large,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     if (state.loading) {
                         CircularProgressIndicator(

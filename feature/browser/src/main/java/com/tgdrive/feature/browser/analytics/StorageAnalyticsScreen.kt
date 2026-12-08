@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser.analytics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,16 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
@@ -36,8 +38,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +69,7 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.feature.browser.R
 
@@ -81,34 +89,46 @@ fun StorageAnalyticsScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val dupDialog by vm.duplicateDialog.collectAsStateWithLifecycle()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        when (val s = state) {
-            is StorageAnalyticsViewModel.UiState.Loading -> LoadingState(onBack = onBack)
-            is StorageAnalyticsViewModel.UiState.Error ->
-                ErrorState(
-                    message = s.message,
-                    onBack = onBack,
-                    onRetry = { vm.refresh() },
-                )
-            is StorageAnalyticsViewModel.UiState.Ready ->
-                PullToRefreshBox(
-                    isRefreshing = false,
-                    onRefresh = { vm.refresh() },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    EditorialDashboard(
-                        report = s.report,
-                        onBack = onBack,
-                        onRefresh = { vm.refresh() },
-                        onOpenFolder = onOpenFolder,
-                        onOpenCategory = onOpenCategory,
-                        onInspectDuplicate = { fileName, fileSize -> vm.inspectDuplicate(fileName, fileSize) },
+    val showRefresh = state is StorageAnalyticsViewModel.UiState.Ready ||
+        state is StorageAnalyticsViewModel.UiState.Error
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            AnalyticsHeader(
+                onBack = onBack,
+                onRefresh = if (showRefresh) ({ vm.refresh() }) else null,
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when (val s = state) {
+                is StorageAnalyticsViewModel.UiState.Loading -> LoadingState()
+                is StorageAnalyticsViewModel.UiState.Error ->
+                    ErrorState(
+                        message = s.message,
+                        onRetry = { vm.refresh() },
                     )
-                }
+                is StorageAnalyticsViewModel.UiState.Ready ->
+                    PullToRefreshBox(
+                        isRefreshing = false,
+                        onRefresh = { vm.refresh() },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        EditorialDashboard(
+                            report = s.report,
+                            onOpenFolder = onOpenFolder,
+                            onOpenCategory = onOpenCategory,
+                            onInspectDuplicate = { fileName, fileSize ->
+                                vm.inspectDuplicate(fileName, fileSize)
+                            },
+                        )
+                    }
+            }
         }
     }
 
@@ -122,91 +142,92 @@ fun StorageAnalyticsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AnalyticsHeader(
     onBack: () -> Unit,
     onRefresh: (() -> Unit)?,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.analytics_back),
-                tint = MaterialTheme.colorScheme.onBackground,
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        title = {
+            Text(
+                text = stringResource(R.string.analytics_title),
+                style = TgTypography.Display.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-        Text(
-            text = stringResource(R.string.analytics_title),
-            style = TgTypography.Display.displayMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
-        )
-        if (onRefresh != null) {
-            IconButton(onClick = onRefresh) {
+        },
+        navigationIcon = {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.analytics_refresh),
-                    tint = MaterialTheme.colorScheme.primary,
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.analytics_back),
                 )
             }
-        }
-    }
+        },
+        actions = {
+            if (onRefresh != null) {
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.analytics_refresh),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable
-private fun LoadingState(onBack: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        AnalyticsHeader(onBack = onBack, onRefresh = null)
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        }
+private fun LoadingState() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
 private fun ErrorState(
     message: String,
-    onBack: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        AnalyticsHeader(onBack = onBack, onRefresh = onRetry)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(R.string.analytics_error_title),
-                    style = TgTypography.Display.headlineMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = message,
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                IconButton(onClick = onRetry) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.analytics_retry),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.analytics_error_title),
+                style = TgTypography.Display.headlineMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onRetry,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.analytics_retry))
             }
         }
     }
@@ -215,20 +236,15 @@ private fun ErrorState(
 @Composable
 private fun EditorialDashboard(
     report: StorageAnalytics.Report,
-    onBack: () -> Unit,
-    onRefresh: () -> Unit,
     onOpenFolder: (Long, String) -> Unit,
     onOpenCategory: (FileFilter) -> Unit,
     onInspectDuplicate: (String, Long) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp),
+        contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        item {
-            AnalyticsHeader(onBack = onBack, onRefresh = onRefresh)
-        }
 
         if (report.totalFiles == 0) {
             item {
@@ -253,15 +269,18 @@ private fun EditorialDashboard(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = report.totalBytes.toHumanSize(),
-                        fontSize = 48.sp,
-                        fontWeight = FontWeight.Black,
+                        style = TgTypography.Display.displayLarge.copy(
+                            fontSize = 44.sp,
+                            lineHeight = 48.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = MaterialTheme.colorScheme.onBackground,
-                        lineHeight = 52.sp,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "${report.totalFiles} files · ${report.totalStarred} starred · ${report.perFolder.size} folders",
-                        style = TgTypography.Display.bodyMedium,
+                        style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -295,9 +314,10 @@ private fun EditorialDashboard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Large)
                                     .clickable { onOpenCategory(targetFilter) }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
@@ -327,7 +347,7 @@ private fun EditorialDashboard(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.analytics_files_bytes, t.fileCount, t.totalBytes.toHumanSize()),
-                                        style = TgTypography.Display.bodyMedium,
+                                        style = TgTypography.Tabular,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
@@ -440,7 +460,7 @@ private fun DonutRing(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = Stroke(width = 28.dp.toPx(), cap = StrokeCap.Butt)
+            val stroke = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt)
             val diameter = minOf(size.width, size.height) - stroke.width
             val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
             val arcSize = Size(diameter, diameter)
@@ -455,19 +475,21 @@ private fun DonutRing(
                 style = stroke,
             )
 
+            val gapDeg = if (active.size > 1) 2.5f else 0f
             var start = -90f
             for (i in active.indices) {
-                val sweep = sweepFractions[i] * 360f
+                val fullSweep = sweepFractions[i] * 360f
+                val drawSweep = (fullSweep - gapDeg).coerceAtLeast(1f)
                 drawArc(
                     color = segmentColors[i],
-                    startAngle = start,
-                    sweepAngle = sweep,
+                    startAngle = start + gapDeg / 2f,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = stroke,
                 )
-                start += sweep
+                start += fullSweep
             }
         }
     }
@@ -483,44 +505,50 @@ private fun FolderPagerCard(
     } else {
         MaterialTheme.colorScheme.primary
     }
-    Column(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(20.dp),
+            .clip(TgShapes.XLarge)
+            .clickable(onClick = onClick),
     ) {
-        Text(
-            text = stat.label,
-            style = TgTypography.Display.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = stat.totalBytes.toHumanSize(),
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Black,
-            color = tint,
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "${stat.fileCount} files",
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stat.label,
+                style = TgTypography.Display.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (stat.lastActivityMs > 0L) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stat.totalBytes.toHumanSize(),
+                style = TgTypography.Display.headlineLarge.copy(
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = tint,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    text = stat.lastActivityMs.toLocalShort(),
-                    style = TgTypography.Display.bodySmall,
+                    text = "${stat.fileCount} files",
+                    style = TgTypography.Tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (stat.lastActivityMs > 0L) {
+                    Text(
+                        text = stat.lastActivityMs.toLocalShort(),
+                        style = TgTypography.Tabular,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -533,8 +561,15 @@ private fun DedupCallout(
 ) {
     if (dedup.duplicateGroups == 0) {
         EditorialCalloutCard(
-            title = "✓ ${stringResource(R.string.analytics_dedup_none_title)}",
-            accent = MaterialTheme.colorScheme.secondary,
+            title = stringResource(R.string.analytics_dedup_none_title),
+            accent = MaterialTheme.colorScheme.tertiary,
+            icon = {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                )
+            },
         ) {
             Text(
                 text = stringResource(R.string.analytics_dedup_title),
@@ -547,25 +582,28 @@ private fun DedupCallout(
 
     EditorialCalloutCard(
         title = stringResource(R.string.analytics_dedup_title),
-        accent = Color(0xFFF5A623),
+        accent = MaterialTheme.colorScheme.primary,
         icon = {
             Icon(
                 Icons.Filled.ContentCopy,
                 contentDescription = null,
-                tint = Color(0xFFF5A623),
+                tint = MaterialTheme.colorScheme.primary,
             )
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = dedup.wastedBytes.toHumanSize(),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
+                style = TgTypography.Display.headlineMedium.copy(
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = stringResource(R.string.analytics_dedup_summary, dedup.duplicateGroups, dedup.duplicateCopies),
-                style = TgTypography.Display.bodyMedium,
+                style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (dedup.topOffenders.isNotEmpty()) {
@@ -584,15 +622,16 @@ private fun DedupCallout(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(TgShapes.Large)
                             .clickable { onInspectDuplicate(o.fileName, o.fileSize) }
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                            .padding(vertical = 4.dp, horizontal = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "${o.fileName} (×${o.copies})",
-                            style = TgTypography.Display.bodyMedium,
+                            style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -620,11 +659,14 @@ private fun DuplicateCleanupDialog(
     val deleteCount = (state.copies.size - 1).coerceAtLeast(0)
     AlertDialog(
         onDismissRequest = { if (!state.deleting) onDismiss() },
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(stringResource(R.string.analytics_dedup_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "${state.fileName} (${state.fileSize.toHumanSize()})",
+                    style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -636,19 +678,23 @@ private fun DuplicateCleanupDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !state.deleting) {
-                                onSelectKeep(copy.entity.chatId, copy.entity.messageId)
-                            }
-                            .padding(vertical = 4.dp),
+                            .heightIn(min = 48.dp)
+                            .clip(TgShapes.Large)
+                            .selectable(
+                                selected = selected,
+                                enabled = !state.deleting,
+                                role = Role.RadioButton,
+                                onClick = { onSelectKeep(copy.entity.chatId, copy.entity.messageId) },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = selected,
                             enabled = !state.deleting,
-                            onClick = { onSelectKeep(copy.entity.chatId, copy.entity.messageId) },
+                            onClick = null,
                         )
-                        Column(modifier = Modifier.weight(1f).padding(start = 6.dp)) {
+                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(
                                 text = copy.folderName,
                                 fontWeight = FontWeight.Medium,
@@ -657,7 +703,7 @@ private fun DuplicateCleanupDialog(
                             )
                             Text(
                                 text = copy.entity.date.toLocalShort(),
-                                style = TgTypography.Caption,
+                                style = TgTypography.Tabular,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -665,7 +711,8 @@ private fun DuplicateCleanupDialog(
                             Text(
                                 text = stringResource(R.string.analytics_dedup_dialog_keep),
                                 style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
@@ -673,7 +720,11 @@ private fun DuplicateCleanupDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !state.deleting, onClick = onDismiss) {
+            TextButton(
+                enabled = !state.deleting,
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.analytics_dedup_cancel))
             }
         },
@@ -682,6 +733,8 @@ private fun DuplicateCleanupDialog(
                 enabled = !state.deleting && deleteCount > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 onClick = onDeleteDuplicates,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.analytics_dedup_dialog_delete_n, deleteCount))
             }
@@ -710,13 +763,16 @@ private fun BackupCoverageCallout(backup: StorageAnalytics.BackupStat) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = backup.syncedBytes.toHumanSize(),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
+                style = TgTypography.Display.headlineMedium.copy(
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = stringResource(R.string.analytics_backup_summary, backup.syncedFiles) + lastSyncSuffix,
-                style = TgTypography.Display.bodyMedium,
+                style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -730,27 +786,32 @@ private fun EditorialCalloutCard(
     icon: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(accent.copy(alpha = 0.12f))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (icon != null) icon()
-            Text(
-                text = title,
-                style = TgTypography.Display.labelLarge,
-                color = accent,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (icon != null) icon()
+                Text(
+                    text = title,
+                    style = TgTypography.Display.labelLarge,
+                    color = accent,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            content()
         }
-        content()
     }
 }
 
@@ -760,8 +821,8 @@ private fun StorageAnalytics.FileBucket.tint(): Color =
         StorageAnalytics.FileBucket.IMAGES -> MaterialTheme.colorScheme.primary
         StorageAnalytics.FileBucket.VIDEOS -> MaterialTheme.colorScheme.tertiary
         StorageAnalytics.FileBucket.AUDIO -> MaterialTheme.colorScheme.secondary
-        StorageAnalytics.FileBucket.PDF -> MaterialTheme.colorScheme.error
-        StorageAnalytics.FileBucket.DOCUMENTS -> Color(0xFF9C7CF4)
-        StorageAnalytics.FileBucket.ARCHIVES -> MaterialTheme.colorScheme.onSurfaceVariant
+        StorageAnalytics.FileBucket.PDF -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        StorageAnalytics.FileBucket.DOCUMENTS -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
+        StorageAnalytics.FileBucket.ARCHIVES -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
         StorageAnalytics.FileBucket.OTHER -> MaterialTheme.colorScheme.outline
     }

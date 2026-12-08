@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,14 +41,16 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -56,8 +60,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -109,6 +113,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -124,10 +129,10 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -498,74 +503,101 @@ fun PhotosTimelineScreen(
                     )
                 }
                 else -> {
+                    var showOverflowMenu by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+                            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.photos_title),
-                            fontSize = 22.sp,
+                            style = TgTypography.Display.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { showHygieneSheet = true }) {
-                            Icon(
-                                Icons.Filled.CleaningServices,
-                                contentDescription = "Library Hygiene",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = vm::scanSimilarShots) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = stringResource(R.string.photos_similar_title),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                         IconButton(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                vm.cycleColumns()
-                            },
+                            onClick = onOpenSearch,
+                            modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(
-                                Icons.Filled.GridView,
-                                contentDescription = stringResource(R.string.photos_density),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = onOpenSearch) {
                             Icon(
                                 Icons.Filled.Search,
                                 contentDescription = stringResource(R.string.browser_search),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = onOpenSettings) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center,
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(34.dp),
                             ) {
-                                if (state.cloudSyncing) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Filled.CloudDone,
-                                        contentDescription = stringResource(R.string.home_sync_settings),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (state.cloudSyncing) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Filled.CloudDone,
+                                            contentDescription = stringResource(R.string.home_sync_settings),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.browser_action_more),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.photos_library_hygiene)) },
+                                    leadingIcon = { Icon(Icons.Filled.CleaningServices, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showHygieneSheet = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.photos_similar_title)) },
+                                    leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.scanSimilarShots()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.photos_density)) },
+                                    leadingIcon = { Icon(Icons.Filled.GridView, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        vm.cycleColumns()
+                                    },
+                                )
                             }
                         }
                     }
@@ -765,12 +797,19 @@ fun PhotosTimelineScreen(
                                 label = { Text(stringResource(R.string.photos_device_media)) },
                                 shape = TgShapes.Pill,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     labelColor = MaterialTheme.colorScheme.onSurface,
                                 ),
-                                border = null,
+                                border = if (state.showLocalDeviceMedia) null else {
+                                    FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = false,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         items(TimelineZoomLevel.entries, key = { "z_${it.name}" }) { zLevel ->
@@ -779,18 +818,26 @@ fun PhotosTimelineScreen(
                                 TimelineZoomLevel.MONTH -> R.string.photos_zoom_month
                                 TimelineZoomLevel.YEAR -> R.string.photos_zoom_year
                             }
+                            val zSelected = state.zoomLevel == zLevel
                             FilterChip(
-                                selected = state.zoomLevel == zLevel,
+                                selected = zSelected,
                                 onClick = { vm.setZoomLevel(zLevel) },
                                 label = { Text(stringResource(zLabelRes)) },
                                 shape = TgShapes.Pill,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
-                                border = null,
+                                border = if (zSelected) null else {
+                                    FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = false,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         if (state.sections.size >= 2) {
@@ -811,7 +858,12 @@ fun PhotosTimelineScreen(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         labelColor = MaterialTheme.colorScheme.onSurface,
                                     ),
-                                    border = null,
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = false,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                             }
                         }
@@ -823,8 +875,9 @@ fun PhotosTimelineScreen(
                                 MediaFilter.FAVORITES -> R.string.photos_filter_favorites
                                 MediaFilter.OFFLINE -> R.string.photos_filter_offline
                             }
+                            val selected = state.filter == filter
                             FilterChip(
-                                selected = state.filter == filter,
+                                selected = selected,
                                 onClick = { vm.setFilter(filter) },
                                 label = { Text(stringResource(labelRes)) },
                                 shape = TgShapes.Pill,
@@ -834,7 +887,14 @@ fun PhotosTimelineScreen(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
-                                border = null,
+                                border = if (selected) null else {
+                                    FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = false,
+                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }
@@ -1224,7 +1284,8 @@ fun PhotosTimelineScreen(
     confirmDeleteAlbum?.let { alb ->
         AlertDialog(
             onDismissRequest = { confirmDeleteAlbum = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.photos_delete_album_title)) },
             text = { Text(stringResource(R.string.photos_delete_album_msg, alb.title)) },
             confirmButton = {
@@ -1233,12 +1294,16 @@ fun PhotosTimelineScreen(
                         vm.deleteCustomAlbum(alb.id)
                         confirmDeleteAlbum = null
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.browser_action_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteAlbum = null }) { Text(stringResource(R.string.browser_cancel)) }
+                TextButton(
+                    onClick = { confirmDeleteAlbum = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.browser_cancel)) }
             },
         )
     }
@@ -1247,7 +1312,8 @@ fun PhotosTimelineScreen(
         var nameDraft by remember(alb) { mutableStateOf(alb.title) }
         AlertDialog(
             onDismissRequest = { renameAlbumTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.photos_rename_album)) },
             text = {
                 OutlinedTextField(
@@ -1255,6 +1321,16 @@ fun PhotosTimelineScreen(
                     onValueChange = { nameDraft = it },
                     placeholder = { Text(stringResource(R.string.photos_rename_album_hint)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (nameDraft.trim().isNotEmpty()) {
+                                vm.renameCustomAlbum(alb.id, nameDraft)
+                                renameAlbumTarget = null
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -1265,10 +1341,14 @@ fun PhotosTimelineScreen(
                         vm.renameCustomAlbum(alb.id, nameDraft)
                         renameAlbumTarget = null
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.photos_action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameAlbumTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+                TextButton(
+                    onClick = { renameAlbumTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.browser_cancel)) }
             },
         )
     }
@@ -1276,7 +1356,8 @@ fun PhotosTimelineScreen(
     pickCoverAlbumTarget?.let { alb ->
         AlertDialog(
             onDismissRequest = { pickCoverAlbumTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.photos_album_pick_cover)) },
             text = {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1287,8 +1368,9 @@ fun PhotosTimelineScreen(
                         Box(
                             modifier = Modifier
                                 .size(68.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clip(TgShapes.Medium)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.Medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
                                 .clickable {
                                     vm.setAlbumCover(alb.id, candidate.chatId, candidate.messageId)
                                     pickCoverAlbumTarget = null
@@ -1311,7 +1393,10 @@ fun PhotosTimelineScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { pickCoverAlbumTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
+                TextButton(
+                    onClick = { pickCoverAlbumTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.browser_cancel)) }
             },
         )
     }
@@ -1339,13 +1424,15 @@ private fun PhotosLiveBackupPill(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             },
+            border = if (backupProgress.active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clip(TgShapes.Pill)
                 .semantics { contentDescription = openBackupCd }
                 .clickable(role = Role.Button, onClick = onOpenAutoBackup),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1357,7 +1444,7 @@ private fun PhotosLiveBackupPill(
                     )
                     Text(
                         text = backupProgress.label.ifBlank { stringResource(R.string.photos_backup_synced_pill) },
-                        style = TgTypography.Caption,
+                        style = TgTypography.Tabular,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1368,11 +1455,11 @@ private fun PhotosLiveBackupPill(
                         Icons.Filled.CloudDone,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.tertiary,
                     )
                     Text(
                         text = "${stringResource(R.string.photos_backup_synced_pill)} · $totalCount",
-                        style = TgTypography.Caption,
+                        style = TgTypography.Tabular,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
                     )
@@ -1381,26 +1468,28 @@ private fun PhotosLiveBackupPill(
         }
         Surface(
             shape = TgShapes.Pill,
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clip(TgShapes.Pill)
-                .clickable(onClick = onFreeUpSpace),
+                .clickable(role = Role.Button, onClick = onFreeUpSpace),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     Icons.Filled.CleaningServices,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = stringResource(R.string.photos_backup_free_up),
                     style = TgTypography.Caption,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -1414,8 +1503,9 @@ private fun PhotosSegmentedTabs(
     onSelectMode: (PhotosViewMode) -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = TgShapes.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1437,7 +1527,8 @@ private fun PhotosSegmentedTabs(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Large)
                         .background(
                             if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         )
@@ -1573,8 +1664,9 @@ private fun MemoriesStrip(
                     modifier = Modifier
                         .width(140.dp)
                         .height(172.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(TgShapes.XLarge)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.XLarge)
                         .clickable { onOpenMemory(mem) },
                 ) {
                     if (leadThumbFile != null) {
@@ -1618,7 +1710,7 @@ private fun MemoriesStrip(
                         )
                         Text(
                             text = stringResource(R.string.photos_memories_sub, mem.subtitle),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             color = Color.White.copy(alpha = 0.85f),
                             maxLines = 1,
                         )
@@ -1659,11 +1751,11 @@ private fun MediaGridTile(
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(if (isSelected) 12.dp else 4.dp))
+            .clip(if (isSelected) TgShapes.Large else TgShapes.Small)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(
                 if (isSelected) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, TgShapes.Large)
                 } else {
                     Modifier
                 },
@@ -1702,7 +1794,7 @@ private fun MediaGridTile(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(5.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(TgShapes.Medium)
                     .background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = if (durationLabel != null) 6.dp else 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1717,6 +1809,7 @@ private fun MediaGridTile(
                 if (!durationLabel.isNullOrBlank()) {
                     Text(
                         text = durationLabel,
+                        style = TgTypography.Tabular,
                         fontSize = 10.sp,
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
@@ -1776,8 +1869,8 @@ private fun DeviceMediaHybridStrip(
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
-            text = "On this device (${localMedia.size})",
-            style = TgTypography.Display.titleSmall,
+            text = "${stringResource(R.string.photos_source_device)} (${localMedia.size})",
+            style = TgTypography.Display.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(bottom = 6.dp),
@@ -1787,9 +1880,10 @@ private fun DeviceMediaHybridStrip(
                 val isSynced = dev.origin == MediaSyncOrigin.SYNCED
                 Box(
                     modifier = Modifier
-                        .size(92.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        .size(96.dp)
+                        .clip(TgShapes.Medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.Medium),
                 ) {
                     AsyncImage(
                         model = dev.contentUri,
@@ -1801,15 +1895,17 @@ private fun DeviceMediaHybridStrip(
                         color = if (isSynced) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
                         } else {
-                            Color.Black.copy(alpha = 0.65f)
+                            Color.Black.copy(alpha = 0.68f)
                         },
-                        shape = RoundedCornerShape(6.dp),
+                        shape = TgShapes.Small,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(4.dp),
                     ) {
                         Text(
-                            text = if (isSynced) "Synced" else "Local",
+                            text = stringResource(
+                                if (isSynced) R.string.photos_source_synced else R.string.photos_source_local,
+                            ),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isSynced) {
@@ -1825,17 +1921,22 @@ private fun DeviceMediaHybridStrip(
                             onClick = { onDeleteSyncedFromDevice(dev) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(2.dp)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.6f)),
+                                .size(48.dp),
                         ) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = stringResource(R.string.photos_delete_device_copy),
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = stringResource(R.string.photos_delete_device_copy),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }

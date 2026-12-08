@@ -2,8 +2,10 @@ package com.tgdrive.feature.browser
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,9 +34,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -62,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,9 +81,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -95,7 +102,7 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.zip.ZipEntryInfo
 import com.tgdrive.designsystem.components.EmptyState as DsEmptyState
-import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -142,6 +149,7 @@ fun ZipBrowserScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -289,22 +297,25 @@ fun ZipBrowserScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.zip_browser_back),
                             tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                    Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
                         Text(
                             text = state.archiveFileName
                                 .ifBlank { downloadItem?.fileName.orEmpty() }
                                 .ifBlank { stringResource(R.string.zip_browser_title) },
-                            style = TgTypography.Display.displayMedium,
+                            style = TgTypography.Display.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -312,14 +323,17 @@ fun ZipBrowserScreen(
                         )
                         Text(
                             text = stringResource(R.string.zip_browser_entries_count, state.entries.size),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (state.zipReady && state.entries.isNotEmpty()) {
-                        IconButton(onClick = { isGridView = !isGridView }) {
+                        IconButton(
+                            onClick = { isGridView = !isGridView },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
                                 contentDescription = stringResource(
@@ -330,22 +344,25 @@ fun ZipBrowserScreen(
                         }
                         if (state.extractingAll) {
                             CircularProgressIndicator(
-                                modifier = Modifier.padding(end = 8.dp).size(22.dp),
+                                modifier = Modifier.padding(end = 12.dp).size(22.dp),
                                 color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 2.dp,
                             )
                         } else {
-                            IconButton(onClick = {
-                                passwordForExtractAll = false
-                                vm.extractAllToDownloads(
-                                    onNeedPassword = {
-                                        passwordForExtractAll = true
-                                        showPasswordDialog = currentPath.ifBlank {
-                                            downloadItem?.fileName ?: "archive.zip"
-                                        }
-                                    },
-                                )
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    passwordForExtractAll = false
+                                    vm.extractAllToDownloads(
+                                        onNeedPassword = {
+                                            passwordForExtractAll = true
+                                            showPasswordDialog = currentPath.ifBlank {
+                                                downloadItem?.fileName ?: "archive.zip"
+                                            }
+                                        },
+                                    )
+                                },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.Download,
                                     contentDescription = stringResource(R.string.zip_browser_extract_all),
@@ -365,13 +382,18 @@ fun ZipBrowserScreen(
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_clear))
                                 }
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        shape = TgShapes.Large,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -380,98 +402,116 @@ fun ZipBrowserScreen(
 
                 // Unlock previews banner for password-protected archives
                 if (state.zipReady && state.passwordRequired && state.unlockedPassword == null) {
-                    Row(
+                    Surface(
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text(
-                                text = stringResource(R.string.zip_unlock_previews_title),
-                                style = TgTypography.Display.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
                             )
-                            Text(
-                                text = stringResource(R.string.zip_unlock_previews_desc),
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (state.hasSavedBackupPassphrase) {
-                            TextButton(onClick = { vm.unlockPreviewsWithSavedPassphrase() }) {
+                            Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                 Text(
-                                    stringResource(R.string.zip_unlock_previews_vault),
-                                    fontWeight = FontWeight.Bold,
+                                    text = stringResource(R.string.zip_unlock_previews_title),
+                                    style = TgTypography.Display.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.zip_unlock_previews_desc),
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        }
-                        TextButton(onClick = {
-                            passwordForExtractAll = false
-                            passwordForPreviewsOnly = true
-                            showPasswordDialog = downloadItem?.fileName ?: "archive.zip"
-                        }) {
-                            Text(stringResource(R.string.zip_unlock_previews_password))
+                            if (state.hasSavedBackupPassphrase) {
+                                TextButton(
+                                    onClick = { vm.unlockPreviewsWithSavedPassphrase() },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.zip_unlock_previews_vault),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    passwordForExtractAll = false
+                                    passwordForPreviewsOnly = true
+                                    showPasswordDialog = downloadItem?.fileName ?: "archive.zip"
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.zip_unlock_previews_password))
+                            }
                         }
                     }
                 }
 
                 // Multi-part split archive banner (.z01/.z02/.. + .zip)
                 if (state.zipReady && state.splitPartsTotal > 1 && state.splitMergedPath == null) {
-                    Row(
+                    Surface(
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (state.reassemblingSplit) {
-                                    stringResource(
-                                        R.string.zip_split_banner_progress,
-                                        state.splitPartsDownloaded,
-                                        state.splitPartsTotal,
-                                    )
-                                } else {
-                                    stringResource(R.string.zip_split_banner_title, state.splitPartsTotal)
-                                },
-                                style = TgTypography.Display.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            if (state.reassemblingSplit && state.splitPartsTotal > 0) {
-                                LinearProgressIndicator(
-                                    progress = {
-                                        (state.splitPartsDownloaded.toFloat() / state.splitPartsTotal.toFloat())
-                                            .coerceIn(0f, 1f)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp),
-                                )
-                            }
-                        }
-                        if (!state.reassemblingSplit) {
-                            TextButton(onClick = { vm.downloadAndReassembleSplitArchive() }) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    stringResource(R.string.zip_split_banner_action),
-                                    fontWeight = FontWeight.Bold,
+                                    text = if (state.reassemblingSplit) {
+                                        stringResource(
+                                            R.string.zip_split_banner_progress,
+                                            state.splitPartsDownloaded,
+                                            state.splitPartsTotal,
+                                        )
+                                    } else {
+                                        stringResource(R.string.zip_split_banner_title, state.splitPartsTotal)
+                                    },
+                                    style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
+                                if (state.reassemblingSplit && state.splitPartsTotal > 0) {
+                                    LinearProgressIndicator(
+                                        progress = {
+                                            (state.splitPartsDownloaded.toFloat() / state.splitPartsTotal.toFloat())
+                                                .coerceIn(0f, 1f)
+                                        },
+                                        strokeCap = StrokeCap.Round,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp),
+                                    )
+                                }
+                            }
+                            if (!state.reassemblingSplit) {
+                                TextButton(
+                                    onClick = { vm.downloadAndReassembleSplitArchive() },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.zip_split_banner_action),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -479,35 +519,42 @@ fun ZipBrowserScreen(
 
                 // Remote surgical-peek banner before full download
                 if (state.zipReady && state.remotePreviewOnly && localPath == null) {
-                    Row(
+                    Surface(
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.zip_remote_preview_title),
-                                style = TgTypography.Display.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            Text(
-                                text = stringResource(R.string.zip_remote_preview_desc),
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        TextButton(onClick = { vm.downloadFullArchive() }) {
-                            Text(
-                                stringResource(R.string.zip_remote_preview_action),
-                                fontWeight = FontWeight.Bold,
-                            )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.zip_remote_preview_title),
+                                    style = TgTypography.Display.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.zip_remote_preview_desc),
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                onClick = { vm.downloadFullArchive() },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.zip_remote_preview_action),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
@@ -745,16 +792,21 @@ private fun BreadcrumbBar(
             .padding(horizontal = 20.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.zip_browser_root),
-            style = TgTypography.Caption,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .heightIn(min = 48.dp)
+                .clip(TgShapes.Medium)
                 .clickable { onSelectPrefix("") }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.zip_browser_root),
+                style = TgTypography.Caption,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         var acc = ""
         segments.forEachIndexed { idx, seg ->
             acc += "$seg/"
@@ -766,18 +818,23 @@ private fun BreadcrumbBar(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
-            Text(
-                text = seg,
-                style = TgTypography.Caption,
-                fontWeight = if (isLast) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (isLast) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(TgShapes.Medium)
                     .clickable(enabled = !isLast) { onSelectPrefix(targetPrefix) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = seg,
+                    style = TgTypography.Caption,
+                    fontWeight = if (isLast) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isLast) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -835,14 +892,15 @@ private fun DownloadingState(
                 Spacer(Modifier.height(12.dp))
                 LinearProgressIndicator(
                     progress = { progress },
+                    strokeCap = StrokeCap.Round,
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.fillMaxWidth(0.7f).clip(RoundedCornerShape(4.dp)),
+                    modifier = Modifier.fillMaxWidth(0.7f),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "${(progress * 100).toInt()}%",
-                    style = TgTypography.Caption,
+                    style = TgTypography.Tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -884,7 +942,11 @@ private fun DownloadFailedState(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Button(onClick = onRetry) {
+            Button(
+                onClick = onRetry,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.zip_browser_retry))
             }
         }
@@ -913,11 +975,19 @@ private fun LoadErrorState(
                 modifier = Modifier.padding(top = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(onClick = onDismiss) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.zip_browser_dismiss_button))
                 }
                 if (onRetry != null) {
-                    Button(onClick = onRetry) {
+                    Button(
+                        onClick = onRetry,
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.zip_browser_retry))
                     }
                 }
@@ -1102,9 +1172,13 @@ private fun ZipFolderRow(
         }
     }
 
-    GlassPanel(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -1115,8 +1189,8 @@ private fun ZipFolderRow(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .clip(TgShapes.Large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = collage
@@ -1131,7 +1205,7 @@ private fun ZipFolderRow(
                     Icon(
                         Icons.Filled.Folder,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1145,7 +1219,7 @@ private fun ZipFolderRow(
                 )
                 Text(
                     text = stringResource(R.string.zip_browser_folder_items, folder.descendantCount),
-                    style = TgTypography.Caption,
+                    style = TgTypography.Tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1191,9 +1265,13 @@ private fun ZipFolderGridTile(
         }
     }
 
-    GlassPanel(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
@@ -1201,8 +1279,8 @@ private fun ZipFolderGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(92.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .clip(TgShapes.Large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = collage
@@ -1217,7 +1295,7 @@ private fun ZipFolderGridTile(
                     Icon(
                         Icons.Filled.Folder,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(32.dp),
                     )
                 }
@@ -1233,7 +1311,7 @@ private fun ZipFolderGridTile(
             )
             Text(
                 text = stringResource(R.string.zip_browser_folder_items, folder.descendantCount),
-                style = TgTypography.Caption,
+                style = TgTypography.Tabular,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
@@ -1272,9 +1350,13 @@ private fun ZipEntryGridTile(
     val isVideo = ext in ZipThumbnailGenerator.VIDEO_EXTS
     val isPdf = ext in ZipThumbnailGenerator.PDF_EXTS
 
-    GlassPanel(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
@@ -1282,7 +1364,7 @@ private fun ZipEntryGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(92.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(TgShapes.Large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1321,15 +1403,15 @@ private fun ZipEntryGridTile(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(4.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .clip(TgShapes.Small)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "PDF",
                             style = TgTypography.Caption,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -1348,7 +1430,7 @@ private fun ZipEntryGridTile(
             )
             Text(
                 text = entry.uncompressedSize.toHumanSize(),
-                style = TgTypography.Caption,
+                style = TgTypography.Tabular,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
@@ -1369,15 +1451,21 @@ private fun ZipEntryRow(
     onClick: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
-    GlassPanel(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             EntryLeading(
                 entry = entry,
@@ -1405,7 +1493,7 @@ private fun ZipEntryRow(
                 }
                 Text(
                     text = subtitle,
-                    style = TgTypography.Caption,
+                    style = TgTypography.Tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1422,20 +1510,20 @@ private fun ZipEntryRow(
             }
             if (isExtracting) {
                 CircularProgressIndicator(
-                    modifier = Modifier.padding(end = 8.dp).size(20.dp),
+                    modifier = Modifier.padding(end = 12.dp).size(20.dp),
                     color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 2.dp,
                 )
             } else {
                 IconButton(
                     onClick = onSaveClick,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Download,
                         contentDescription = stringResource(R.string.zip_browser_save_entry),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -1482,7 +1570,7 @@ private fun EntryLeading(
     Box(
         modifier = Modifier
             .size(52.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(TgShapes.Large)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
@@ -1515,15 +1603,15 @@ private fun EntryLeading(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(2.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .clip(TgShapes.Small)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(horizontal = 3.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "PDF",
                             style = TgTypography.Caption,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -1552,6 +1640,7 @@ private fun PasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(
@@ -1560,7 +1649,12 @@ private fun PasswordDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = stringResource(
                         R.string.zip_browser_password_required_desc,
@@ -1572,7 +1666,10 @@ private fun PasswordDialog(
                 if (hasSavedBackupPassphrase) {
                     OutlinedButton(
                         onClick = onUnlockWithSavedPassphrase,
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = TgShapes.Large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
                         Icon(
                             Icons.Filled.LockOpen,
@@ -1588,9 +1685,13 @@ private fun PasswordDialog(
                     onValueChange = onPasswordChange,
                     label = { Text(stringResource(R.string.zip_browser_password_label)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
-                        IconButton(onClick = { reveal = !reveal }) {
+                        IconButton(
+                            onClick = { reveal = !reveal },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                 contentDescription = stringResource(
@@ -1601,6 +1702,7 @@ private fun PasswordDialog(
                     },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
                         imeAction = ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(onDone = { onConfirm() }),
@@ -1609,10 +1711,17 @@ private fun PasswordDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text(stringResource(R.string.zip_browser_extract_button)) }
+            Button(
+                onClick = onConfirm,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.zip_browser_extract_button)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.zip_browser_cancel_button)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.zip_browser_cancel_button)) }
         },
     )
 }

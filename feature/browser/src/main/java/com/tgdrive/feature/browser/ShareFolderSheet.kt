@@ -2,8 +2,10 @@ package com.tgdrive.feature.browser
 
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GroupAdd
@@ -27,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -105,6 +109,7 @@ fun ShareFolderSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -149,7 +154,8 @@ fun ShareFolderSheet(
                         contentDescription = stringResource(R.string.share_folder_qr_desc),
                         modifier = Modifier
                             .size(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(TgShapes.Large)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.Large)
                             .background(Color.White)
                             .padding(8.dp),
                     )
@@ -157,11 +163,16 @@ fun ShareFolderSheet(
             }
 
             if (!inviteLink.isNullOrBlank()) {
-                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = TgShapes.XLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Filled.Link, contentDescription = null)
@@ -169,7 +180,7 @@ fun ShareFolderSheet(
                             text = if (copiedNotice) stringResource(R.string.share_folder_copied) else inviteLink,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (copiedNotice) {
-                                MaterialTheme.colorScheme.primary
+                                MaterialTheme.colorScheme.tertiary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
@@ -188,6 +199,7 @@ fun ShareFolderSheet(
                                     copiedNotice = false
                                 }
                             },
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 Icons.Filled.ContentCopy,
@@ -205,6 +217,7 @@ fun ShareFolderSheet(
                                     context.startActivity(Intent.createChooser(sendIntent, shareTitle))
                                 }
                             },
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 Icons.Filled.Share,
@@ -221,7 +234,10 @@ fun ShareFolderSheet(
                     onGenerateInviteLink(FolderAccessRole.MEMBER.name)
                 },
                 enabled = !generating,
-                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp),
             ) {
                 if (generating) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)

@@ -1,6 +1,8 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BurstMode
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,16 +97,19 @@ internal fun LibraryHygieneSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TgShapes.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         val currentSummary = summary
         if (currentSummary == null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(vertical = 48.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
             return@ModalBottomSheet
         }
@@ -110,16 +117,20 @@ internal fun LibraryHygieneSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(bottom = 16.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .padding(start = 20.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
                     Icon(
                         Icons.Filled.CleaningServices,
                         contentDescription = null,
@@ -137,12 +148,15 @@ internal fun LibraryHygieneSheet(
                                 R.string.hygiene_reclaimable,
                                 currentSummary.totalReclaimableBytes.toHumanSize(),
                             ),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.hygiene_close))
                 }
             }
@@ -154,10 +168,12 @@ internal fun LibraryHygieneSheet(
             ) {
                 item(key = "free_up_banner") {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(TgShapes.XLarge)
                             .clickable {
                                 onDismiss()
                                 onOpenFreeUpSpace()
@@ -190,10 +206,12 @@ internal fun LibraryHygieneSheet(
 
                 item(key = "smart_rules_banner") {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(TgShapes.XLarge)
                             .clickable {
                                 onDismiss()
                                 onOpenSmartRules()
@@ -206,7 +224,7 @@ internal fun LibraryHygieneSheet(
                             Icon(
                                 Icons.Filled.AutoAwesome,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -339,17 +357,20 @@ internal fun LibraryHygieneSheet(
                         onDismiss()
                         onScanSimilar()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.hygiene_find_similar))
                 }
                 Button(
                     enabled = selectedKeys.isNotEmpty(),
                     onClick = { showTrashConfirm = true },
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (selectedKeys.isEmpty()) {
+                        text = if (selectedKeys.isEmpty()) {
                             stringResource(R.string.hygiene_move_to_trash)
                         } else {
                             stringResource(
@@ -358,6 +379,8 @@ internal fun LibraryHygieneSheet(
                                 selectedBytes.toHumanSize(),
                             )
                         },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -367,6 +390,8 @@ internal fun LibraryHygieneSheet(
     if (showTrashConfirm && selectedKeys.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showTrashConfirm = false },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.hygiene_trash_confirm_title, selectedKeys.size)) },
             text = {
                 Text(
@@ -386,12 +411,19 @@ internal fun LibraryHygieneSheet(
                         onTrashItems(targets)
                         onDismiss()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.hygiene_move_to_trash))
+                    Text(
+                        stringResource(R.string.hygiene_move_to_trash),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showTrashConfirm = false }) {
+                TextButton(
+                    onClick = { showTrashConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -414,8 +446,9 @@ private fun HygieneCategorySection(
     val allVisibleSelected = visibleKeys.isNotEmpty() && visibleKeys.all { it in selectedKeys }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -432,10 +465,19 @@ private fun HygieneCategorySection(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 if (visibleItems.isNotEmpty()) {
-                    TextButton(onClick = { onSelectVisible(visibleKeys, allVisibleSelected) }) {
+                    TextButton(
+                        onClick = { onSelectVisible(visibleKeys, allVisibleSelected) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(
                             stringResource(
                                 if (allVisibleSelected) {
@@ -469,8 +511,13 @@ private fun HygieneCategorySection(
                         Box(
                             modifier = Modifier
                                 .size(76.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clip(TgShapes.Medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(
+                                    width = if (checked) 2.dp else 1.dp,
+                                    color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = TgShapes.Medium,
+                                )
                                 .clickable { onOpenMedia(item) },
                             contentAlignment = Alignment.Center,
                         ) {

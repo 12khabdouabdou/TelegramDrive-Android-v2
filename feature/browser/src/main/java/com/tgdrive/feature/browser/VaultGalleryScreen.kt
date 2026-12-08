@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -80,13 +81,16 @@ fun VaultGalleryScreen(
                                 pagerState.currentPage + 1,
                                 safeItems.size,
                             ),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             color = Color.White.copy(alpha = 0.72f),
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.vault_gallery_close),

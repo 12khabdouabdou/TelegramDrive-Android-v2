@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,13 +15,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
@@ -44,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -57,10 +61,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -74,6 +80,7 @@ import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 
@@ -136,7 +143,10 @@ fun FoldersManagementScreen(
                             EditorialHeader(title = stringResource(R.string.folders_title))
                         }
                         Box {
-                            IconButton(onClick = { showSortMenu = true }) {
+                            IconButton(
+                                onClick = { showSortMenu = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.Sort,
                                     contentDescription = stringResource(R.string.folders_sort),
@@ -413,7 +423,7 @@ fun FoldersManagementScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(16.dp)
-                                                .clip(RoundedCornerShape(4.dp))
+                                                .clip(TgShapes.Small)
                                                 .background(Color(folder.color)),
                                         )
                                     },
@@ -447,6 +457,7 @@ fun FoldersManagementScreen(
     colorTarget?.let { folder ->
         AlertDialog(
             onDismissRequest = { colorTarget = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
@@ -463,11 +474,12 @@ fun FoldersManagementScreen(
                         ) {
                             rowColors.forEach { hex ->
                                 val selected = folder.color == hex
+                                val swatchColor = Color(hex)
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(Color(hex))
+                                        .background(swatchColor)
                                         .then(
                                             if (selected) {
                                                 Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
@@ -485,7 +497,7 @@ fun FoldersManagementScreen(
                                         Icon(
                                             Icons.Filled.Check,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = if (swatchColor.luminance() > 0.55f) Color.Black else Color.White,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -497,7 +509,10 @@ fun FoldersManagementScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { colorTarget = null }) {
+                TextButton(
+                    onClick = { colorTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -509,6 +524,7 @@ fun FoldersManagementScreen(
         val trimmed = newTitle.trim()
         AlertDialog(
             onDismissRequest = { renameTarget = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
@@ -522,12 +538,23 @@ fun FoldersManagementScreen(
                     onValueChange = { newTitle = it },
                     label = { Text(stringResource(R.string.folders_name_label)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (trimmed.isNotEmpty() && trimmed != folder.title) {
+                                vm.renameFolder(folder, trimmed)
+                                renameTarget = null
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(
                     enabled = trimmed.isNotEmpty() && trimmed != folder.title,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         vm.renameFolder(folder, trimmed)
                         renameTarget = null
@@ -535,7 +562,10 @@ fun FoldersManagementScreen(
                 ) { Text(stringResource(R.string.folders_rename)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
+                TextButton(
+                    onClick = { renameTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -545,6 +575,7 @@ fun FoldersManagementScreen(
     deleteTarget?.let { folder ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
@@ -559,13 +590,19 @@ fun FoldersManagementScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget = null
-                    vm.deleteFolder(folder)
-                }) { Text(stringResource(R.string.folders_delete), color = MaterialTheme.colorScheme.error) }
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        deleteTarget = null
+                        vm.deleteFolder(folder)
+                    },
+                ) { Text(stringResource(R.string.folders_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
+                TextButton(
+                    onClick = { deleteTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -677,91 +714,97 @@ private fun StorageBreakdownCard(
     val topSlices = remember(slices) { slices.take(4) }
     val safeTotal = totalBytes.coerceAtLeast(slices.sumOf { it.bytes }.coerceAtLeast(1L))
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.folders_storage_breakdown_title),
-                style = TgTypography.Display.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(
-                    R.string.folders_storage_breakdown_summary,
-                    totalBytes.toHumanSize(),
-                    totalFiles,
-                ),
-                style = TgTypography.Mono,
-                color = primaryColor,
-            )
-        }
-        if (topSlices.isNotEmpty()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                topSlices.forEach { slice ->
-                    val frac = (slice.bytes.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .weight(frac)
-                            .fillMaxHeight()
-                            .background(slice.color),
-                    )
-                }
-                val covered = topSlices.sumOf { it.bytes }
-                val remainder = (safeTotal - covered).coerceAtLeast(0L)
-                if (remainder > 0L) {
-                    val remFrac = (remainder.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .weight(remFrac)
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.folders_storage_breakdown_title),
+                    style = TgTypography.Display.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.folders_storage_breakdown_summary,
+                        totalBytes.toHumanSize(),
+                        totalFiles,
+                    ),
+                    style = TgTypography.Mono,
+                    color = primaryColor,
+                )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                topSlices.forEach { slice ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            if (topSlices.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    topSlices.forEach { slice ->
+                        val frac = (slice.bytes.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
+                                .weight(frac)
+                                .fillMaxHeight()
                                 .background(slice.color),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = slice.label,
-                            style = TgTypography.Display.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                    }
+                    val covered = topSlices.sumOf { it.bytes }
+                    val remainder = (safeTotal - covered).coerceAtLeast(0L)
+                    if (remainder > 0L) {
+                        val remFrac = (remainder.toFloat() / safeTotal.toFloat()).coerceIn(0.02f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .weight(remFrac)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.outlineVariant),
                         )
-                        Text(
-                            text = slice.bytes.toHumanSize(),
-                            style = TgTypography.Mono,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    topSlices.forEach { slice ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(slice.color),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = slice.label,
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = slice.bytes.toHumanSize(),
+                                style = TgTypography.Mono,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -781,70 +824,79 @@ private fun FolderManagementRow(
     onClick: () -> Unit,
     onMoreClick: (() -> Unit)? = null,
 ) {
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(TgShapes.XLarge)
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 14.dp),
-        ) {
-            Text(
-                text = title,
-                style = TgTypography.Display.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (isLocked) {
-            Icon(
-                Icons.Filled.Lock,
-                contentDescription = stringResource(R.string.folders_locked_badge),
-                tint = MaterialTheme.colorScheme.tertiary,
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = TgShapes.Large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(
                 modifier = Modifier
-                    .padding(end = 6.dp)
-                    .size(16.dp),
-            )
-        }
-        if (isPinned) {
-            Icon(
-                Icons.Filled.PushPin,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        if (onMoreClick != null) {
-            IconButton(onClick = onMoreClick) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = stringResource(R.string.browser_more),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .weight(1f)
+                    .padding(horizontal = 14.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = TgTypography.Display.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = subtitle,
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (isLocked) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.folders_locked_badge),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(16.dp),
+                )
+            }
+            if (isPinned) {
+                Icon(
+                    Icons.Filled.PushPin,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            if (onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.browser_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -1,20 +1,19 @@
 package com.tgdrive.feature.autobackup
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -30,16 +29,20 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -53,14 +56,14 @@ import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.SyncLogEntity
 import com.tgdrive.designsystem.editorial.EditorialCard
 import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-
-private val DetailsAmber = Color(0xFFF5A623)
 
 /**
  * Detailed view of a single [SyncLogEntity] run pushed over [RootNavHost],
  * including exact uploaded byte totals, per-file failures, and one-tap retry.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SyncLogDetailsScreen(
     jobId: String,
@@ -71,63 +74,73 @@ fun SyncLogDetailsScreen(
     val entry = state.history.find { it.jobId == jobId }
     val loading = !state.historyLoaded
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.backup_back),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Text(
-                text = stringResource(R.string.backup_history_details),
-                style = TgTypography.Display.displayMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
-            )
-        }
-
-        when {
-            loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            entry == null -> {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                title = {
                     Text(
-                        text = stringResource(R.string.backup_log_not_found),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.backup_history_details),
+                        style = TgTypography.Display.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.backup_back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .navigationBarsPadding(),
+        ) {
+            when {
+                loading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                entry == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.backup_log_not_found),
+                            style = TgTypography.Display.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> {
+                    SyncLogDetails(
+                        entry = entry,
+                        onRetryPaths = { paths ->
+                            vm.retryFailed(paths, sourceJobId = entry.jobId)
+                            onBack()
+                        },
                     )
                 }
-            }
-            else -> {
-                SyncLogDetails(
-                    entry = entry,
-                    onRetryPaths = { paths ->
-                        vm.retryFailed(paths, sourceJobId = entry.jobId)
-                        onBack()
-                    },
-                )
             }
         }
     }
@@ -140,12 +153,12 @@ private fun SyncLogDetails(
 ) {
     val (statusTint, statusIcon, statusLabel) = when (entry.status) {
         "SUCCESS" -> Triple(
-            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.tertiary,
             Icons.Filled.CheckCircle,
             stringResource(R.string.backup_status_success),
         )
         "PARTIAL" -> Triple(
-            DetailsAmber,
+            MaterialTheme.colorScheme.primary,
             Icons.Filled.Warning,
             stringResource(R.string.backup_status_partial),
         )
@@ -195,14 +208,16 @@ private fun SyncLogDetails(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(statusTint.copy(alpha = 0.14f))
-                .padding(20.dp),
+        Surface(
+            shape = TgShapes.XLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, statusTint.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
                     imageVector = statusIcon,
                     contentDescription = null,
@@ -284,14 +299,16 @@ private fun SyncLogDetails(
         }
 
         if (!entry.errorMessage.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(16.dp),
+            Surface(
+                shape = TgShapes.XLarge,
+                color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = stringResource(R.string.backup_error_label),
                         style = TgTypography.Display.labelLarge,
@@ -335,7 +352,11 @@ private fun SyncLogDetails(
                         if (retryablePaths.isNotEmpty()) {
                             Button(
                                 onClick = { onRetryPaths(retryablePaths) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                shape = TgShapes.Large,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Refresh, contentDescription = null)
                                 Text(" " + stringResource(R.string.backup_retry_failed_action, retryablePaths.size))

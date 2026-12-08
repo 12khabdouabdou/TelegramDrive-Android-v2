@@ -2,19 +2,24 @@ package com.tgdrive.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
@@ -35,7 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,7 +61,7 @@ val FolderColorPalette: List<Int> = listOf(
     0xFF06B6D4.toInt(),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateFolderSheet(
     onDismiss: () -> Unit,
@@ -86,6 +93,7 @@ fun CreateFolderSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -99,6 +107,7 @@ fun CreateFolderSheet(
                 onValueChange = vm::setTitle,
                 label = { Text(stringResource(R.string.folders_name_label)) },
                 singleLine = true,
+                shape = TgShapes.Large,
                 enabled = !state.loading,
                 isError = state.error != null,
                 supportingText = state.error?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
@@ -115,38 +124,52 @@ fun CreateFolderSheet(
                 style = TgTypography.Caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FolderColorPalette.forEach { argb ->
                     val selected = state.color == argb
+                    val swatchColor = Color(argb)
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color(argb))
-                            .then(
-                                if (selected) {
-                                    Modifier.border(
-                                        2.5.dp,
-                                        MaterialTheme.colorScheme.onSurface,
-                                        CircleShape,
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable(enabled = !state.loading) { vm.setColor(argb) },
+                            .selectable(
+                                selected = selected,
+                                enabled = !state.loading,
+                                role = Role.RadioButton,
+                                onClick = { vm.setColor(argb) },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            2.5.dp,
+                                            MaterialTheme.colorScheme.onSurface,
+                                            CircleShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = if (swatchColor.luminance() > 0.55f) Color.Black else Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -161,16 +184,18 @@ fun CreateFolderSheet(
                         onDismiss()
                     },
                     enabled = !state.loading,
-                    modifier = Modifier.weight(1f),
+                    shape = TgShapes.Large,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.folders_cancel)) }
                 Button(
                     onClick = vm::create,
                     enabled = !state.loading && state.title.isNotBlank(),
+                    shape = TgShapes.Large,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     if (state.loading) {
                         CircularProgressIndicator(

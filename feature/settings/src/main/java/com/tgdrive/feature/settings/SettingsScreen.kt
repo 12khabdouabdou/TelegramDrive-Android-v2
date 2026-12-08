@@ -2,7 +2,7 @@ package com.tgdrive.feature.settings
 
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.fragment.app.FragmentActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,6 +44,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,11 +76,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -91,6 +95,7 @@ import com.tgdrive.core.security.BiometricHelper
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.EditorialRadioRow
 import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 
@@ -170,6 +175,7 @@ fun SettingsScreen(
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -186,6 +192,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         showLogoutDialog = false
                         vm.logout()
@@ -199,7 +206,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showLogoutDialog = false },
+                ) {
                     Text(
                         stringResource(R.string.settings_api_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -216,6 +226,7 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { showApiDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -225,13 +236,23 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     OutlinedTextField(
                         value = apiIdInput,
                         onValueChange = { v -> apiIdInput = v.filter { it.isDigit() } },
                         label = { Text(stringResource(R.string.settings_api_id)) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -239,6 +260,11 @@ fun SettingsScreen(
                         onValueChange = { apiHashInput = it },
                         label = { Text(stringResource(R.string.settings_api_hash)) },
                         singleLine = true,
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
@@ -251,6 +277,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     enabled = valid,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         vm.saveApiCreds(apiIdInput, apiHashInput)
                         showApiDialog = false
@@ -260,7 +287,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showApiDialog = false }) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showApiDialog = false },
+                ) {
                     Text(stringResource(R.string.settings_api_cancel))
                 }
             },
@@ -270,6 +300,7 @@ fun SettingsScreen(
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -285,7 +316,10 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showLicensesDialog = false }) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showLicensesDialog = false },
+                ) {
                     Text(stringResource(R.string.settings_ok))
                 }
             },
@@ -311,6 +345,7 @@ fun SettingsScreen(
                     showPassphraseDialog = false
                 }
             },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -320,7 +355,12 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         stringResource(R.string.settings_passvault_passphrase_desc),
                         style = TgTypography.Display.bodySmall,
@@ -336,9 +376,17 @@ fun SettingsScreen(
                         label = { Text(stringResource(R.string.settings_passvault_passphrase_label)) },
                         singleLine = true,
                         enabled = !state.passVaultBusy,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        shape = TgShapes.Large,
+                        visualTransformation = if (showPass) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
                         trailingIcon = {
-                            IconButton(onClick = { showPass = !showPass }) {
+                            IconButton(
+                                onClick = { showPass = !showPass },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                     contentDescription = stringResource(
@@ -351,17 +399,33 @@ fun SettingsScreen(
                                 )
                             }
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = confirmInput,
-                        onValueChange = { confirmInput = it; passErr = null },
+                        onValueChange = {
+                            confirmInput = it
+                            passErr = null
+                        },
                         label = { Text(stringResource(R.string.settings_passvault_passphrase_confirm)) },
                         singleLine = true,
                         enabled = !state.passVaultBusy,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = TgShapes.Large,
+                        visualTransformation = if (showPass) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (state.passVaultBusy) {
@@ -385,6 +449,8 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     enabled = !state.passVaultBusy,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val trimmed = passInput.trim()
                         when {
@@ -422,6 +488,7 @@ fun SettingsScreen(
                     if (cloudMismatch) {
                         TextButton(
                             enabled = !state.passVaultBusy,
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 val trimmed = passInput.trim()
                                 scope.launch {
@@ -448,6 +515,7 @@ fun SettingsScreen(
                     } else if (state.hasVaultPassphrase) {
                         TextButton(
                             enabled = !state.passVaultBusy,
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 pendingEnableEncrypt = false
                                 vm.clearVaultPassphrase()
@@ -460,6 +528,7 @@ fun SettingsScreen(
                     }
                     TextButton(
                         enabled = !state.passVaultBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             pendingEnableEncrypt = false
                             showPassphraseDialog = false
@@ -482,6 +551,7 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { showAccessPasswordDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -491,7 +561,12 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         stringResource(R.string.settings_access_lock_password_desc),
                         style = TgTypography.Display.bodySmall,
@@ -499,12 +574,23 @@ fun SettingsScreen(
                     )
                     OutlinedTextField(
                         value = pwdInput,
-                        onValueChange = { pwdInput = it; pwdErr = null },
+                        onValueChange = {
+                            pwdInput = it
+                            pwdErr = null
+                        },
                         label = { Text(stringResource(R.string.settings_access_lock_password_label)) },
                         singleLine = true,
-                        visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
+                        shape = TgShapes.Large,
+                        visualTransformation = if (showPwd) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
                         trailingIcon = {
-                            IconButton(onClick = { showPwd = !showPwd }) {
+                            IconButton(
+                                onClick = { showPwd = !showPwd },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                     contentDescription = stringResource(
@@ -517,16 +603,32 @@ fun SettingsScreen(
                                 )
                             }
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = pwdConfirm,
-                        onValueChange = { pwdConfirm = it; pwdErr = null },
+                        onValueChange = {
+                            pwdConfirm = it
+                            pwdErr = null
+                        },
                         label = { Text(stringResource(R.string.settings_access_lock_password_confirm)) },
                         singleLine = true,
-                        visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = TgShapes.Large,
+                        visualTransformation = if (showPwd) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     pwdErr?.let {
@@ -536,6 +638,8 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val trimmed = pwdInput.trim()
                         when {
@@ -555,6 +659,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.hasAccessPassword) {
                         TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 vm.clearAccessPassword()
                                 showAccessPasswordDialog = false
@@ -566,7 +671,10 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    TextButton(onClick = { showAccessPasswordDialog = false }) {
+                    TextButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = { showAccessPasswordDialog = false },
+                    ) {
                         Text(stringResource(R.string.settings_api_cancel))
                     }
                 }
@@ -593,7 +701,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.settings_back),
@@ -613,10 +724,10 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingsCategory.entries.forEach { cat ->
-                FilterChip(
+                SettingsFilterChip(
                     selected = selectedCategory == cat,
                     onClick = { selectedCategory = cat },
-                    label = { Text(stringResource(cat.labelRes)) },
+                    label = stringResource(cat.labelRes),
                 )
             }
         }
@@ -663,7 +774,10 @@ fun SettingsScreen(
             OutlinedButton(
                 onClick = vm::syncNow,
                 enabled = !state.cloudSyncing,
-                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
             ) {
                 if (state.cloudSyncing) {
                     CircularProgressIndicator(
@@ -755,8 +869,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .clickable(onClick = onOpenCache)
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -794,8 +908,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .toggleable(
                         value = state.manualUploadWifiOnly,
                         role = Role.Switch,
@@ -832,12 +946,17 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 (1..4).forEach { count ->
-                    FilterChip(
+                    SettingsFilterChip(
                         selected = state.downloadConcurrency == count,
                         onClick = { vm.setDownloadConcurrency(count) },
-                        label = { Text("$count×") },
+                        label = "$count×",
                     )
                 }
             }
@@ -906,7 +1025,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(TgShapes.Large)
                         .background(MaterialTheme.colorScheme.errorContainer)
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -938,7 +1057,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(TgShapes.Large)
                         .background(MaterialTheme.colorScheme.tertiaryContainer)
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -979,8 +1098,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .toggleable(
                         value = state.biometricEnabled,
                         enabled = canToggle,
@@ -1060,10 +1179,10 @@ fun SettingsScreen(
                         300 to R.string.settings_biometric_timeout_5m,
                         900 to R.string.settings_biometric_timeout_15m,
                     ).forEach { (sec, labelId) ->
-                        FilterChip(
+                        SettingsFilterChip(
                             selected = state.biometricTimeoutSeconds == sec,
                             onClick = { vm.setBiometricTimeoutSeconds(sec) },
-                            label = { Text(stringResource(labelId)) },
+                            label = stringResource(labelId),
                         )
                     }
                 }
@@ -1237,7 +1356,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(TgShapes.Large)
                     .clickable { showAccessPasswordDialog = true }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1306,8 +1425,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .toggleable(
                         value = state.backupEncryptAll,
                         role = Role.Switch,
@@ -1346,8 +1465,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .clickable { showPassphraseDialog = true }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1408,10 +1527,10 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ttlOptions.forEach { (minutes, label) ->
-                    FilterChip(
+                    SettingsFilterChip(
                         selected = state.decryptedTempTtlMinutes == minutes,
                         onClick = { vm.setDecryptedTempTtlMinutes(minutes) },
-                        label = { Text(label) },
+                        label = label,
                     )
                 }
             }
@@ -1421,12 +1540,13 @@ fun SettingsScreen(
                     state.tempDecryptedCount,
                     state.tempDecryptedBytes.toHumanSize(),
                 ),
-                style = TgTypography.Caption,
+                style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
             val wipedMsgFmt = stringResource(R.string.settings_passvault_wiped_count)
             TextButton(
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     scope.launch {
                         val removed = vm.clearDecryptedTempFiles()
@@ -1482,7 +1602,10 @@ fun SettingsScreen(
             )
             OutlinedButton(
                 onClick = { showApiDialog = true },
-                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text("  " + stringResource(R.string.settings_api_edit))
@@ -1494,8 +1617,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .heightIn(min = 52.dp)
+                    .clip(TgShapes.Large)
                     .clickable(onClick = onOpenAbout)
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1558,16 +1681,20 @@ fun SettingsScreen(
         }
 
         // Logout callout
-        Box(
+        Surface(
+            shape = TgShapes.XLarge,
+            color = MaterialTheme.colorScheme.errorContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.errorContainer)
-                .clickable { showLogoutDialog = true }
-                .padding(20.dp),
+                .heightIn(min = 52.dp)
+                .clip(TgShapes.XLarge)
+                .clickable { showLogoutDialog = true },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
                     Icons.Filled.Logout,
                     contentDescription = null,
@@ -1606,20 +1733,46 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = TgShapes.Pill,
+        modifier = Modifier.heightIn(min = 48.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+        ),
+        label = { Text(label) },
+    )
+}
+
+@Composable
 private fun EditorialSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionLabel(text = title, modifier = Modifier.padding(bottom = 8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(20.dp),
+        Surface(
+            shape = TgShapes.XLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Column { content() }
+            Column(modifier = Modifier.padding(20.dp)) { content() }
         }
     }
 }
@@ -1633,7 +1786,7 @@ private fun AboutLink(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(TgShapes.Medium)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

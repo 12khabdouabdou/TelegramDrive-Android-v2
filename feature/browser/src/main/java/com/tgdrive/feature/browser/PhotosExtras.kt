@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,7 +35,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -82,11 +85,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -101,6 +106,7 @@ import com.tgdrive.core.ui.InlineVideoPlayerView
 import com.tgdrive.core.ui.InlineVideoSource
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
 import kotlin.math.roundToInt
@@ -125,7 +131,11 @@ internal fun AlbumsGridView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionLabel(text = stringResource(R.string.photos_tab_albums))
-                OutlinedButton(onClick = onCreateAlbum) {
+                OutlinedButton(
+                    onClick = onCreateAlbum,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.photos_new_album))
@@ -145,68 +155,71 @@ internal fun AlbumsGridView(
                 val thumbFile = remember(album.coverItem?.thumbnailPath) {
                     album.coverItem?.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                 }
-                Column(
+                Surface(
+                    shape = TgShapes.XLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onOpenAlbum(album.id) }
-                        .padding(8.dp),
+                        .clip(TgShapes.XLarge)
+                        .clickable { onOpenAlbum(album.id) },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1.1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (thumbFile != null) {
-                            AsyncImage(
-                                model = thumbFile,
-                                contentDescription = album.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                Icons.Filled.PhotoLibrary,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-                        if (album.isCustom) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.photos_album_custom_badge),
-                                    style = TgTypography.Caption,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1.1f)
+                                .clip(TgShapes.Large)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (thumbFile != null) {
+                                AsyncImage(
+                                    model = thumbFile,
+                                    contentDescription = album.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(34.dp),
                                 )
                             }
+                            if (album.isCustom) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                                    shape = TgShapes.Small,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.photos_album_custom_badge),
+                                        style = TgTypography.Caption,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = album.title,
+                            style = TgTypography.Display.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.photos_album_count, album.items.size),
+                            style = TgTypography.Tabular,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = album.title,
-                        style = TgTypography.Display.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.photos_album_count, album.items.size),
-                        style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -233,7 +246,11 @@ internal fun PlacesGridView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionLabel(text = stringResource(R.string.photos_tab_places))
-                TextButton(onClick = onScanExif, enabled = !scanningExif) {
+                TextButton(
+                    onClick = onScanExif,
+                    enabled = !scanningExif,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         if (scanningExif) {
                             stringResource(R.string.photos_places_scanning)
@@ -258,70 +275,80 @@ internal fun PlacesGridView(
                 val thumbFile = remember(lead?.thumbnailPath) {
                     lead?.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                 }
-                Row(
+                Surface(
+                    shape = TgShapes.XLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onOpenPlace(place.id) }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(TgShapes.XLarge)
+                        .clickable { onOpenPlace(place.id) },
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (thumbFile != null) {
-                            AsyncImage(
-                                model = thumbFile,
-                                contentDescription = place.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(TgShapes.Large)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (thumbFile != null) {
+                                AsyncImage(
+                                    model = thumbFile,
+                                    contentDescription = place.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp),
+                        ) {
+                            Text(
+                                text = place.title,
+                                style = TgTypography.Mono,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
+                            Text(
+                                text = stringResource(R.string.photos_album_count, place.items.size),
+                                style = TgTypography.Tabular,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    val uri = Uri.parse("geo:${place.lat},${place.lng}?q=${place.lat},${place.lng}")
+                                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
-                                Icons.Filled.LocationOn,
-                                contentDescription = null,
+                                Icons.Filled.Map,
+                                contentDescription = stringResource(R.string.photos_open_in_maps),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp),
-                    ) {
-                        Text(
-                            text = place.title,
-                            style = TgTypography.Mono,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.photos_album_count, place.items.size),
-                            style = TgTypography.Display.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            runCatching {
-                                val uri = Uri.parse("geo:${place.lat},${place.lng}?q=${place.lat},${place.lng}")
-                                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            }
-                        },
-                    ) {
-                        Icon(
-                            Icons.Filled.Map,
-                            contentDescription = stringResource(R.string.photos_open_in_maps),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
                     }
                 }
             }
@@ -353,6 +380,7 @@ internal fun MonthJumpSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TgShapes.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
@@ -368,14 +396,15 @@ internal fun MonthJumpSheet(
             )
             Spacer(Modifier.height(10.dp))
             LazyColumn(
-                modifier = Modifier.height(320.dp),
+                modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(months) { (label, count, anchor) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(TgShapes.Large)
                             .clickable {
                                 onSelectSectionAnchor(anchor)
                                 onDismiss()
@@ -387,7 +416,7 @@ internal fun MonthJumpSheet(
                         Text(label, style = TgTypography.Display.bodyLarge, fontWeight = FontWeight.Medium)
                         Text(
                             stringResource(R.string.photos_album_count, count),
-                            style = TgTypography.Mono,
+                            style = TgTypography.Tabular,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -408,40 +437,48 @@ internal fun AddToAlbumDialog(
     var newName by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(stringResource(R.string.photos_add_to_album)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (customAlbums.isNotEmpty()) {
                     LazyColumn(
-                        modifier = Modifier.height(160.dp),
+                        modifier = Modifier.heightIn(max = 180.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         items(customAlbums, key = { it.id }) { alb ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Large)
                                     .clickable { onPickAlbum(alb.id) }
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(alb.title, fontWeight = FontWeight.Medium)
                                 Text(
                                     "${alb.items.size}",
-                                    style = TgTypography.Mono,
+                                    style = TgTypography.Tabular,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
                     label = { Text(stringResource(R.string.photos_new_album_hint)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (newName.trim().isNotEmpty()) onCreateAndAdd(newName) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -450,12 +487,17 @@ internal fun AddToAlbumDialog(
             Button(
                 onClick = { onCreateAndAdd(newName) },
                 enabled = newName.trim().isNotEmpty(),
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.photos_new_album))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.browser_upload_cancel))
             }
         },
@@ -470,7 +512,8 @@ internal fun CreateAlbumDialog(
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(stringResource(R.string.photos_new_album)) },
         text = {
             OutlinedTextField(
@@ -478,6 +521,11 @@ internal fun CreateAlbumDialog(
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.photos_new_album_hint)) },
                 singleLine = true,
+                shape = TgShapes.Large,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (name.trim().isNotEmpty()) onCreate(name) },
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -485,12 +533,17 @@ internal fun CreateAlbumDialog(
             Button(
                 onClick = { onCreate(name) },
                 enabled = name.trim().isNotEmpty(),
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.photos_create_btn))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.browser_upload_cancel))
             }
         },
@@ -671,7 +724,7 @@ internal fun MemoryStoryViewer(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(TgShapes.Small)
                                 .background(Color.White.copy(alpha = 0.28f)),
                         ) {
                             Box(
@@ -702,7 +755,10 @@ internal fun MemoryStoryViewer(
                         )
                     }
                     if (isVideo) {
-                        IconButton(onClick = { muted = !muted }) {
+                        IconButton(
+                            onClick = { muted = !muted },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (muted) {
                                     Icons.AutoMirrored.Filled.VolumeOff
@@ -716,7 +772,10 @@ internal fun MemoryStoryViewer(
                             )
                         }
                     }
-                    IconButton(onClick = { manualPaused = !manualPaused }) {
+                    IconButton(
+                        onClick = { manualPaused = !manualPaused },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             imageVector = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                             contentDescription = stringResource(
@@ -725,14 +784,20 @@ internal fun MemoryStoryViewer(
                             tint = Color.White,
                         )
                     }
-                    IconButton(onClick = onSaveAsAlbum) {
+                    IconButton(
+                        onClick = onSaveAsAlbum,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.BookmarkAdd,
                             contentDescription = stringResource(R.string.photos_save_memory_album),
                             tint = Color.White,
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.story_close_cd),
@@ -770,6 +835,8 @@ internal fun MemoryStoryViewer(
                         onDismiss()
                         onOpenMedia(currentItem)
                     },
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.photos_story_open))
                 }
@@ -798,7 +865,8 @@ internal fun SimilarShotsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = TgShapes.XXLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text(stringResource(R.string.photos_similar_title)) },
         text = {
@@ -809,7 +877,10 @@ internal fun SimilarShotsDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(stringResource(R.string.photos_similar_scanning), style = TgTypography.Display.bodySmall)
                     }
                 }
@@ -827,21 +898,22 @@ internal fun SimilarShotsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         LazyColumn(
-                            modifier = Modifier.height(280.dp),
+                            modifier = Modifier.heightIn(max = 300.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(groups, key = { it.id }) { g ->
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clip(TgShapes.Large)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.Large)
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
                                         text = "${g.items.first().fileName} (${g.items.size})",
-                                        style = TgTypography.Display.bodySmall,
+                                        style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -856,16 +928,15 @@ internal fun SimilarShotsDialog(
                                             Box(
                                                 modifier = Modifier
                                                     .size(72.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(TgShapes.Medium)
                                                     .border(
                                                         width = if (isKept) 2.dp else 1.dp,
                                                         color = if (isKept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                                        shape = RoundedCornerShape(10.dp),
+                                                        shape = TgShapes.Medium,
                                                     )
                                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                                     .clickable {
                                                         keepKeys = if (isKept) {
-                                                            // Ensure at least 1 shot stays kept in the group if toggled off? Allow free choice or keep at least one.
                                                             val othersKept = g.items.any { (it.chatId to it.messageId) != shotKey && (it.chatId to it.messageId) in keepKeys }
                                                             if (othersKept) keepKeys - shotKey else keepKeys
                                                         } else {
@@ -908,6 +979,8 @@ internal fun SimilarShotsDialog(
                 Button(
                     onClick = { onTrashSelectedDuplicates(keepKeys) },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -916,7 +989,10 @@ internal fun SimilarShotsDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.browser_clear))
             }
         },

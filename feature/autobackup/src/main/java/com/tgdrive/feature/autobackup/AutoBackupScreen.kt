@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,13 +22,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -54,13 +58,17 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -103,18 +112,17 @@ import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.EditorialRadioRow
 import com.tgdrive.designsystem.editorial.EditorialSwitchRow
 import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.util.Locale
 
-private val WarningAmber = Color(0xFFF5A623)
-
-private val FOLDER_PRESETS = listOf(
-    "Camera" to "primary:DCIM/Camera",
-    "Screenshots" to "primary:Pictures/Screenshots",
-    "Downloads" to "primary:Download",
-    "Documents" to "primary:Documents",
+private val FOLDER_PRESET_SPECS = listOf(
+    R.string.backup_preset_camera to "primary:DCIM/Camera",
+    R.string.backup_preset_screenshots to "primary:Pictures/Screenshots",
+    R.string.backup_preset_downloads to "primary:Download",
+    R.string.backup_preset_documents to "primary:Documents",
 )
 
 @Composable
@@ -128,6 +136,7 @@ fun AutoBackupScreen(
     val activeJob by vm.activeJob.collectAsStateWithLifecycle()
     val prefs = state.prefs
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
@@ -192,6 +201,7 @@ fun AutoBackupScreen(
     if (showDeleteConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -212,12 +222,16 @@ fun AutoBackupScreen(
                         showDeleteConfirmDialog = false
                         vm.setDeleteAfter(true)
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.backup_delete_confirm_yes), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                TextButton(
+                    onClick = { showDeleteConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.backup_delete_confirm_no))
                 }
             },
@@ -262,6 +276,7 @@ fun AutoBackupScreen(
         val customTargetId = prefs.customTargetFor(folderUri)
         AlertDialog(
             onDismissRequest = { targetOverrideUri = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -302,7 +317,10 @@ fun AutoBackupScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { targetOverrideUri = null }) {
+                TextButton(
+                    onClick = { targetOverrideUri = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.backup_dismiss))
                 }
             },
@@ -334,10 +352,10 @@ fun AutoBackupScreen(
         item {
             val isRunning = prefs.backupEnabled && !prefs.backupPaused
             val isPaused = prefs.backupEnabled && prefs.backupPaused
-            val cardBg = when {
-                isRunning -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
-                isPaused -> WarningAmber.copy(alpha = 0.14f)
-                else -> MaterialTheme.colorScheme.surfaceContainer
+            val borderColor = when {
+                isRunning -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+                isPaused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else -> MaterialTheme.colorScheme.outlineVariant
             }
             val statusTitle = when {
                 isRunning -> stringResource(R.string.backup_enabled)
@@ -346,18 +364,20 @@ fun AutoBackupScreen(
             }
             val titleTint = when {
                 isRunning -> MaterialTheme.colorScheme.tertiary
-                isPaused -> WarningAmber
+                isPaused -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurface
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(cardBg)
-                    .padding(20.dp),
+            Surface(
+                shape = TgShapes.XLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, borderColor),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(
                         modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center,
@@ -373,14 +393,18 @@ fun AutoBackupScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(TgShapes.Large)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = if (isPaused) Icons.Filled.Pause else Icons.Filled.Folder,
                                     contentDescription = null,
-                                    tint = if (isPaused) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isPaused) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -416,7 +440,7 @@ fun AutoBackupScreen(
                                     lastLog.startedAt.toLocalShort(),
                                     lastStatusLabel,
                                 ),
-                                style = TgTypography.Caption,
+                                style = TgTypography.Tabular,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -561,6 +585,7 @@ fun AutoBackupScreen(
                                 onClick = vm::scanPendingPreview,
                                 enabled = !state.scanningPending,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 if (state.scanningPending) {
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -574,14 +599,16 @@ fun AutoBackupScreen(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(18.dp),
+                    Surface(
+                        shape = TgShapes.XLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             val sortedUris = remember(prefs.backupFolderUris) { prefs.backupFolderUris.sorted() }
                             sortedUris.forEach { uriStr ->
                                 val parsed = remember(uriStr) { Uri.parse(uriStr) }
@@ -635,7 +662,7 @@ fun AutoBackupScreen(
                                                 }
                                                 Text(
                                                     text = statsText,
-                                                    style = TgTypography.Caption,
+                                                    style = TgTypography.Tabular,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
@@ -645,6 +672,7 @@ fun AutoBackupScreen(
                                                 TextButton(
                                                     onClick = { pickFolderLauncher.launch(parsed) },
                                                     contentPadding = PaddingValues(0.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                 ) {
                                                     Text(
                                                         text = stringResource(R.string.backup_fix_permission),
@@ -657,7 +685,7 @@ fun AutoBackupScreen(
                                                 Text(
                                                     text = stringResource(R.string.backup_delete_after_desc),
                                                     style = TgTypography.Caption,
-                                                    color = WarningAmber,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                 )
                                             } else {
                                                 val customId = prefs.customTargetFor(uriStr)
@@ -673,12 +701,19 @@ fun AutoBackupScreen(
                                                         stringResource(R.string.backup_folder_target_custom, folderTitle)
                                                     }
                                                 }
-                                                Text(
-                                                    text = targetLabel,
-                                                    style = TgTypography.Caption,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.clickable { targetOverrideUri = uriStr },
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .clip(TgShapes.Small)
+                                                        .clickable { targetOverrideUri = uriStr },
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    Text(
+                                                        text = targetLabel,
+                                                        style = TgTypography.Caption,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
                                             }
                                         }
                                         IconButton(
@@ -690,6 +725,7 @@ fun AutoBackupScreen(
                                                     vm.toggleFolderEncrypted(uriStr)
                                                 }
                                             },
+                                            modifier = Modifier.size(48.dp),
                                         ) {
                                             Icon(
                                                 imageVector = if (isEncrypted) Icons.Filled.Lock else Icons.Filled.LockOpen,
@@ -708,6 +744,7 @@ fun AutoBackupScreen(
                                                 permissionVersion++
                                                 vm.removeFolderUri(uriStr)
                                             },
+                                            modifier = Modifier.size(48.dp),
                                         ) {
                                             Icon(
                                                 Icons.Filled.Close,
@@ -726,7 +763,7 @@ fun AutoBackupScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FOLDER_PRESETS.forEach { (label, docId) ->
+                                FOLDER_PRESET_SPECS.forEach { (labelRes, docId) ->
                                     AssistChip(
                                         onClick = {
                                             val hintUri = runCatching {
@@ -737,17 +774,30 @@ fun AutoBackupScreen(
                                             }.getOrNull()
                                             pickFolderLauncher.launch(hintUri)
                                         },
+                                        shape = TgShapes.Pill,
+                                        colors = AssistChipDefaults.assistChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            labelColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        border = AssistChipDefaults.assistChipBorder(
+                                            enabled = true,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                        ),
                                         leadingIcon = {
                                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = { Text(label) },
+                                        label = { Text(stringResource(labelRes)) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     )
                                 }
                             }
 
                             OutlinedButton(
                                 onClick = { pickFolderLauncher.launch(null) },
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = TgShapes.Large,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null)
                                 Text(" " + stringResource(R.string.backup_add_folder))
@@ -794,33 +844,39 @@ fun AutoBackupScreen(
                     if (prefs.backupSchedule == BackupSchedule.DAILY || prefs.backupSchedule == BackupSchedule.WEEKLY) {
                         Spacer(Modifier.height(6.dp))
                         val formattedTime = String.format(Locale.US, "%02d:%02d", prefs.backupScheduleHour, prefs.backupScheduleMinute)
-                        Row(
+                        Surface(
+                            shape = TgShapes.Large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { showTimePickerDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
+                                .clickable { showTimePickerDialog = true },
                         ) {
-                            Icon(
-                                Icons.Filled.Schedule,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.backup_schedule_time_row, formattedTime),
-                                style = TgTypography.Display.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f).padding(start = 10.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.backup_change),
-                                style = TgTypography.Display.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.backup_schedule_time_row, formattedTime),
+                                    style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.backup_change),
+                                    style = TgTypography.Display.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
@@ -890,54 +946,64 @@ fun AutoBackupScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(text = stringResource(R.string.backup_smart_options))
                     SectionCard(stringResource(R.string.backup_upload_order_title)) {
+                        val newestLbl = stringResource(R.string.backup_order_newest)
+                        val oldestLbl = stringResource(R.string.backup_order_oldest)
+                        val smallestLbl = stringResource(R.string.backup_order_smallest)
                         ChipSelectorRow(
                             options = BackupUploadOrder.entries,
                             selected = prefs.backupUploadOrder,
                             labelFor = { order ->
                                 when (order) {
-                                    BackupUploadOrder.NEWEST_FIRST -> "Newest"
-                                    BackupUploadOrder.OLDEST_FIRST -> "Oldest"
-                                    BackupUploadOrder.SMALLEST_FIRST -> "Smallest"
+                                    BackupUploadOrder.NEWEST_FIRST -> newestLbl
+                                    BackupUploadOrder.OLDEST_FIRST -> oldestLbl
+                                    BackupUploadOrder.SMALLEST_FIRST -> smallestLbl
                                 }
                             },
                             onSelect = vm::setUploadOrder,
                         )
                     }
                     SectionCard(stringResource(R.string.backup_media_filter_title)) {
+                        val allFilesLbl = stringResource(R.string.backup_filter_all)
+                        val mediaLbl = stringResource(R.string.backup_filter_media)
+                        val photosLbl = stringResource(R.string.backup_filter_photos)
                         ChipSelectorRow(
                             options = BackupMediaFilter.entries,
                             selected = prefs.backupMediaFilter,
                             labelFor = { filter ->
                                 when (filter) {
-                                    BackupMediaFilter.ALL_FILES -> "All files"
-                                    BackupMediaFilter.PHOTOS_AND_VIDEOS -> "Photos + Video"
-                                    BackupMediaFilter.PHOTOS_ONLY -> "Photos only"
+                                    BackupMediaFilter.ALL_FILES -> allFilesLbl
+                                    BackupMediaFilter.PHOTOS_AND_VIDEOS -> mediaLbl
+                                    BackupMediaFilter.PHOTOS_ONLY -> photosLbl
                                 }
                             },
                             onSelect = vm::setMediaFilter,
                         )
                     }
                     SectionCard(stringResource(R.string.backup_quality_title)) {
+                        val origLbl = stringResource(R.string.backup_quality_original)
+                        val saverLbl = stringResource(R.string.backup_quality_saver)
                         ChipSelectorRow(
                             options = BackupQuality.entries,
                             selected = prefs.backupQuality,
                             labelFor = { q ->
                                 when (q) {
-                                    BackupQuality.ORIGINAL -> "Original"
-                                    BackupQuality.STORAGE_SAVER -> "Storage Saver (16MP)"
+                                    BackupQuality.ORIGINAL -> origLbl
+                                    BackupQuality.STORAGE_SAVER -> saverLbl
                                 }
                             },
                             onSelect = vm::setQuality,
                         )
                     }
                     SectionCard(stringResource(R.string.backup_max_file_size_title)) {
+                        val accountMaxLbl = stringResource(R.string.backup_max_size_account)
+                        val oneGbLbl = stringResource(R.string.backup_max_size_1gb)
                         ChipSelectorRow(
                             options = listOf(0, 100, 500, 1024),
                             selected = prefs.backupMaxFileSizeMb,
                             labelFor = { mb ->
                                 when (mb) {
-                                    0 -> "Account max"
-                                    1024 -> "1 GB"
+                                    0 -> accountMaxLbl
+                                    1024 -> oneGbLbl
                                     else -> "$mb MB"
                                 }
                             },
@@ -1028,32 +1094,39 @@ fun AutoBackupScreen(
                         stringResource(R.string.backup_key_mode_unset)
                     }
                     SectionCard(stringResource(R.string.backup_key_mode_title)) {
-                        Row(
+                        Surface(
+                            shape = TgShapes.Large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showPassphraseDialog = true }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Large)
+                                .clickable { showPassphraseDialog = true },
                         ) {
-                            Icon(
-                                Icons.Filled.LockOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = keyModeSummary,
-                                style = TgTypography.Display.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.backup_change),
-                                style = TgTypography.Display.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.LockOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = keyModeSummary,
+                                    style = TgTypography.Display.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.backup_change),
+                                    style = TgTypography.Display.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                     EditorialSwitchRow(
@@ -1081,7 +1154,9 @@ fun AutoBackupScreen(
                             label = { Text(stringResource(R.string.backup_exclude_patterns)) },
                             placeholder = { Text("*.tmp, .thumbnails/, cache/, Thumbs.db") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = TgShapes.Large,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(6.dp))
@@ -1107,20 +1182,24 @@ private fun ShortcutCard(
     subtitle: String?,
     onClick: () -> Unit,
 ) {
-    Box(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(tint.copy(alpha = 0.12f))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(18.dp),
+            .clip(TgShapes.XLarge)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.20f)),
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -1165,6 +1244,7 @@ private fun BackupPassphraseDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(
@@ -1174,7 +1254,12 @@ private fun BackupPassphraseDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     stringResource(R.string.backup_passphrase_dialog_desc),
                     style = TgTypography.Display.bodySmall,
@@ -1191,18 +1276,25 @@ private fun BackupPassphraseDialog(
                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
                         imeAction = ImeAction.Next,
                     ),
                     trailingIcon = {
-                        IconButton(onClick = { showPwd = !showPwd }) {
+                        IconButton(
+                            onClick = { showPwd = !showPwd },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = null,
+                                contentDescription = stringResource(
+                                    if (showPwd) R.string.backup_hide_passphrase
+                                    else R.string.backup_show_passphrase,
+                                ),
                             )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TgShapes.Large,
                 )
                 OutlinedTextField(
                     value = confirm,
@@ -1215,10 +1307,11 @@ private fun BackupPassphraseDialog(
                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
                         imeAction = ImeAction.Done,
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TgShapes.Large,
                 )
                 error?.let {
                     Text(it, style = TgTypography.Caption, color = MaterialTheme.colorScheme.error)
@@ -1226,19 +1319,26 @@ private fun BackupPassphraseDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                when {
-                    passphrase.isBlank() -> error = errEmpty
-                    passphrase.length < 8 -> error = errShort
-                    passphrase != confirm -> error = errMismatch
-                    else -> onSavePassphrase(passphrase)
-                }
-            }) {
+            Button(
+                onClick = {
+                    when {
+                        passphrase.isBlank() -> error = errEmpty
+                        passphrase.length < 8 -> error = errShort
+                        passphrase != confirm -> error = errMismatch
+                        else -> onSavePassphrase(passphrase)
+                    }
+                },
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.backup_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.backup_dismiss))
             }
         },
@@ -1250,16 +1350,23 @@ private fun BatteryOptimizationBanner(
     onAllowBackground: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(WarningAmber.copy(alpha = 0.14f))
-            .padding(16.dp),
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.BatteryAlert, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Filled.BatteryAlert,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.backup_battery_opt_title),
@@ -1268,8 +1375,15 @@ private fun BatteryOptimizationBanner(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.backup_dismiss), modifier = Modifier.size(16.dp))
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.backup_dismiss),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
             Text(
@@ -1277,7 +1391,11 @@ private fun BatteryOptimizationBanner(
                 style = TgTypography.Display.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = onAllowBackground) {
+            OutlinedButton(
+                onClick = onAllowBackground,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.backup_allow_background))
             }
         }
@@ -1291,6 +1409,12 @@ private fun <T> ChipSelectorRow(
     labelFor: (T) -> String,
     onSelect: (T) -> Unit,
 ) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1298,10 +1422,21 @@ private fun <T> ChipSelectorRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { option ->
+            val isSelected = option == selected
             FilterChip(
-                selected = option == selected,
+                selected = isSelected,
                 onClick = { onSelect(option) },
                 label = { Text(labelFor(option)) },
+                shape = TgShapes.Pill,
+                colors = chipColors,
+                border = if (isSelected) null else {
+                    FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
     }
@@ -1317,8 +1452,16 @@ private fun ScheduleTimePickerDialog(
     var hour by remember { mutableIntStateOf(initialHour) }
     var minute by remember { mutableIntStateOf(initialMinute) }
 
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(
@@ -1334,13 +1477,24 @@ private fun ScheduleTimePickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(2 to 0, 3 to 0, 7 to 0, 23 to 0).forEach { (h, m) ->
+                        val isSelected = hour == h && minute == m
                         FilterChip(
-                            selected = hour == h && minute == m,
+                            selected = isSelected,
                             onClick = {
                                 hour = h
                                 minute = m
                             },
                             label = { Text(String.format(Locale.US, "%02d:%02d", h, m)) },
+                            shape = TgShapes.Pill,
+                            colors = chipColors,
+                            border = if (isSelected) null else {
+                                FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = false,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -1352,30 +1506,54 @@ private fun ScheduleTimePickerDialog(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.backup_hour_label), style = TgTypography.Caption)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { hour = (hour + 23) % 24 }) { Text("-") }
-                            Text(String.format(Locale.US, "%02d", hour), style = TgTypography.Display.titleMedium)
-                            TextButton(onClick = { hour = (hour + 1) % 24 }) { Text("+") }
+                            TextButton(
+                                onClick = { hour = (hour + 23) % 24 },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("-") }
+                            Text(
+                                String.format(Locale.US, "%02d", hour),
+                                style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            )
+                            TextButton(
+                                onClick = { hour = (hour + 1) % 24 },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("+") }
                         }
                     }
                     Text(":", style = TgTypography.Display.headlineMedium)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.backup_minute_label), style = TgTypography.Caption)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { minute = (minute + 45) % 60 }) { Text("-") }
-                            Text(String.format(Locale.US, "%02d", minute), style = TgTypography.Display.titleMedium)
-                            TextButton(onClick = { minute = (minute + 15) % 60 }) { Text("+") }
+                            TextButton(
+                                onClick = { minute = (minute + 45) % 60 },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("-") }
+                            Text(
+                                String.format(Locale.US, "%02d", minute),
+                                style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            )
+                            TextButton(
+                                onClick = { minute = (minute + 15) % 60 },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("+") }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(hour, minute) }) {
+            TextButton(
+                onClick = { onConfirm(hour, minute) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.backup_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -1389,14 +1567,13 @@ private fun SectionCard(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionLabel(text = title, modifier = Modifier.padding(bottom = 8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(18.dp),
+        Surface(
+            shape = TgShapes.XLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Column { content() }
+            Column(modifier = Modifier.padding(18.dp)) { content() }
         }
     }
 }

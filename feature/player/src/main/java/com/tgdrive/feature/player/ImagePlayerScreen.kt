@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -48,6 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -82,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +107,7 @@ import com.tgdrive.core.ui.InlineVideoPlayerView
 import com.tgdrive.core.ui.InlineVideoSource
 import com.tgdrive.core.ui.SwipeDismissGalleryPager
 import com.tgdrive.core.ui.ZoomableImagePage
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import java.io.File
@@ -287,6 +297,7 @@ fun ImagePlayerScreen(
                                 IconButton(
                                     onClick = { inlineVideoMuted = !inlineVideoMuted },
                                     modifier = Modifier
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.58f)),
                                 ) {
@@ -303,6 +314,7 @@ fun ImagePlayerScreen(
                                 IconButton(
                                     onClick = { onOpenVideo(ref.chatId, ref.messageId) },
                                     modifier = Modifier
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.58f)),
                                 ) {
@@ -375,8 +387,8 @@ fun ImagePlayerScreen(
                             )
                         }
                         Surface(
-                            color = Color.Black.copy(alpha = 0.68f),
-                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            shape = TgShapes.XLarge,
                             modifier = Modifier.padding(24.dp),
                         ) {
                             Column(
@@ -397,7 +409,11 @@ fun ImagePlayerScreen(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Text(
-                                    text = stringResource(R.string.player_downloading_pct, (downloadProgress * 100).toInt()),
+                                    text = stringResource(
+                                        R.string.player_downloading_pct,
+                                        (downloadProgress * 100).toInt(),
+                                    ),
+                                    style = TgTypography.Tabular,
                                     color = Color.White,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -405,7 +421,11 @@ fun ImagePlayerScreen(
                                     progress = { downloadProgress },
                                     color = MaterialTheme.colorScheme.primary,
                                     trackColor = Color.White.copy(alpha = 0.25f),
-                                    modifier = Modifier.fillMaxWidth(0.55f).clip(RoundedCornerShape(4.dp)),
+                                    strokeCap = StrokeCap.Round,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.55f)
+                                        .height(6.dp)
+                                        .clip(TgShapes.Pill),
                                 )
                             }
                         }
@@ -455,6 +475,7 @@ fun ImagePlayerScreen(
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.45f)),
                 ) {
@@ -484,6 +505,7 @@ fun ImagePlayerScreen(
                         onClick = { showEditorSheet = true },
                         modifier = Modifier
                             .padding(end = 6.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
@@ -499,6 +521,7 @@ fun ImagePlayerScreen(
                         onClick = { showCropDialog = true },
                         modifier = Modifier
                             .padding(end = 6.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
@@ -516,6 +539,7 @@ fun ImagePlayerScreen(
                         },
                         modifier = Modifier
                             .padding(end = 6.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f)),
                     ) {
@@ -530,7 +554,7 @@ fun ImagePlayerScreen(
                     Text(
                         text = stringResource(R.string.player_image_counter, pagerState.currentPage + 1, pages.size),
                         color = Color.White.copy(alpha = 0.9f),
-                        style = TgTypography.Caption,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(end = 10.dp),
                     )
                 }
@@ -555,8 +579,9 @@ fun ImagePlayerScreen(
                             ),
                         )
                         .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ViewerActionItem(
@@ -703,7 +728,8 @@ fun ImagePlayerScreen(
         val activeRotation = rotations[activeRef.chatId to activeRef.messageId] ?: 0f
         AlertDialog(
             onDismissRequest = { if (!saving) showCropDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.player_crop_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -712,15 +738,36 @@ fun ImagePlayerScreen(
                         style = TgTypography.Mono,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val chipColors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                        )
                         listOf(
                             null to stringResource(R.string.player_crop_original),
                             1f to "1:1",
                             4f / 3f to "4:3",
                             16f / 9f to "16:9",
                         ).forEach { (ratio, label) ->
+                            val selected = aspectChoice == ratio
                             FilterChip(
-                                selected = aspectChoice == ratio,
+                                selected = selected,
+                                shape = TgShapes.Pill,
+                                colors = chipColors,
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 onClick = { aspectChoice = ratio },
                                 label = { Text(label) },
                             )
@@ -731,6 +778,8 @@ fun ImagePlayerScreen(
             confirmButton = {
                 Button(
                     enabled = !saving,
+                    shape = TgShapes.Large,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         saving = true
                         scope.launch {
@@ -755,7 +804,11 @@ fun ImagePlayerScreen(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !saving, onClick = { showCropDialog = false }) {
+                TextButton(
+                    enabled = !saving,
+                    onClick = { showCropDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.player_back))
                 }
             },
@@ -832,12 +885,15 @@ fun ImagePlayerScreen(
         ModalBottomSheet(
             onDismissRequest = { showExifSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = TgShapes.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             val info = exifInfo
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -862,7 +918,10 @@ fun ImagePlayerScreen(
                         ExifMetaRow(stringResource(R.string.player_exif_size), info.fileSize.toHumanSize())
                     }
                     if (info.width > 0 && info.height > 0) {
-                        ExifMetaRow(stringResource(R.string.player_exif_resolution), "${info.width} × ${info.height}")
+                        ExifMetaRow(
+                            stringResource(R.string.player_exif_resolution),
+                            "${info.width} × ${info.height}",
+                        )
                     }
                     info.dateTaken?.let { ExifMetaRow(stringResource(R.string.player_exif_date), it) }
                     info.camera?.let { ExifMetaRow(stringResource(R.string.player_exif_camera), it) }
@@ -874,7 +933,8 @@ fun ImagePlayerScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Medium)
                                     .clickable {
                                         runCatching {
                                             val uri = Uri.parse(
@@ -925,18 +985,32 @@ fun ImagePlayerScreen(
                         label = { Text(stringResource(R.string.player_exif_note_label)) },
                         placeholder = { Text(stringResource(R.string.player_exif_note_hint)) },
                         maxLines = 3,
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(
+                        shape = TgShapes.Large,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .heightIn(min = 48.dp),
                         onClick = {
                             scope.launch {
-                                val saved = vm.updateUserNote(currentEntity.chatId, currentEntity.messageId, noteDraft)
+                                val saved = vm.updateUserNote(
+                                    currentEntity.chatId,
+                                    currentEntity.messageId,
+                                    noteDraft,
+                                )
                                 siblings = siblings.map { ref ->
                                     if (ref.chatId == currentEntity.chatId &&
                                         ref.messageId == currentEntity.messageId &&
                                         ref.entity != null
                                     ) {
-                                        ref.copy(entity = ref.entity.copy(userNote = saved.ifEmpty { null }))
+                                        ref.copy(
+                                            entity = ref.entity.copy(
+                                                userNote = saved.ifEmpty { null },
+                                            ),
+                                        )
                                     } else {
                                         ref
                                     }
@@ -944,7 +1018,6 @@ fun ImagePlayerScreen(
                                 Toast.makeText(context, noteSavedMsg, Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.align(Alignment.End),
                     ) {
                         Text(stringResource(R.string.player_exif_note_save))
                     }
@@ -966,7 +1039,8 @@ private fun ViewerActionItem(
     val effectiveTint = if (enabled) tint else tint.copy(alpha = 0.4f)
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
+            .clip(TgShapes.Large)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

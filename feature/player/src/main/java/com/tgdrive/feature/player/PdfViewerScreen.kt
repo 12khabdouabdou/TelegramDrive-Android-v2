@@ -10,12 +10,12 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
@@ -56,7 +57,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -88,6 +93,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,6 +102,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -106,6 +113,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -379,22 +387,37 @@ fun PdfViewerScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
+            var showOverflowMenu by remember { mutableStateOf(false) }
+            val currentLocalPath = localPath
+            val hasPageActions = pageCount > 0 && session != null
+            val hasFileActions = !currentLocalPath.isNullOrBlank()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.player_back),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Medium)
+                        .clickable(enabled = pageCount > 0) { showJumpDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
                         text = displayTitle,
                         style = TgTypography.Display.titleMedium,
@@ -404,98 +427,197 @@ fun PdfViewerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (pageCount > 0) {
+                        Spacer(Modifier.height(2.dp))
                         Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { showJumpDialog = true },
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = TgShapes.Small,
                         ) {
                             Text(
-                                text = stringResource(R.string.player_pdf_page_counter, currentPage, pageCount),
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = stringResource(
+                                    R.string.player_pdf_page_counter,
+                                    currentPage,
+                                    pageCount,
+                                ),
+                                style = TgTypography.Caption.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                 }
-                if (pageCount > 0 && session != null) {
+                if (hasPageActions) {
                     val isBookmarked = currentPage in bookmarkedPages
-                    IconButton(onClick = {
-                        val updated = if (isBookmarked) bookmarkedPages - currentPage else bookmarkedPages + currentPage
-                        bookmarkedPages = updated
-                        bookmarkPrefs.edit().putString(bookmarkKey, PdfBookmarkCodec.encode(updated)).apply()
-                    }) {
+                    IconButton(
+                        onClick = { showOcrSearch = !showOcrSearch },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
-                            imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = stringResource(
-                                if (isBookmarked) R.string.player_pdf_bookmark_remove else R.string.player_pdf_bookmark_add,
-                            ),
-                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = { showOcrSearch = !showOcrSearch }) {
-                        Icon(
-                            imageVector = if (showOcrSearch) Icons.Filled.Close else Icons.Filled.Search,
+                            imageVector = if (showOcrSearch) {
+                                Icons.Filled.Close
+                            } else {
+                                Icons.Filled.Search
+                            },
                             contentDescription = stringResource(R.string.player_pdf_ocr_search),
-                            tint = if (showOcrSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            tint = if (showOcrSearch) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                         )
                     }
-                    IconButton(onClick = { nightMode = !nightMode }) {
+                    IconButton(
+                        onClick = {
+                            val updated = if (isBookmarked) {
+                                bookmarkedPages - currentPage
+                            } else {
+                                bookmarkedPages + currentPage
+                            }
+                            bookmarkedPages = updated
+                            bookmarkPrefs
+                                .edit()
+                                .putString(bookmarkKey, PdfBookmarkCodec.encode(updated))
+                                .apply()
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
-                            imageVector = Icons.Filled.DarkMode,
-                            contentDescription = stringResource(R.string.player_pdf_night_mode),
-                            tint = if (nightMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            imageVector = if (isBookmarked) {
+                                Icons.Filled.Bookmark
+                            } else {
+                                Icons.Filled.BookmarkBorder
+                            },
+                            contentDescription = stringResource(
+                                if (isBookmarked) {
+                                    R.string.player_pdf_bookmark_remove
+                                } else {
+                                    R.string.player_pdf_bookmark_add
+                                },
+                            ),
+                            tint = if (isBookmarked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                         )
                     }
                 }
-                val currentLocalPath = localPath
-                if (!currentLocalPath.isNullOrBlank()) {
-                    IconButton(onClick = { openExternally(File(currentLocalPath)) }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = stringResource(R.string.player_pdf_open_external),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = {
-                        val src = File(currentLocalPath)
-                        scope.launch {
-                            val saved = vm.saveFileToPublicDownloads(
-                                source = src,
-                                displayName = displayTitle.let { if (it.endsWith(".pdf", true)) it else "$it.pdf" },
-                                mimeType = "application/pdf",
+                if (hasPageActions || hasFileActions) {
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.player_more_actions),
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
-                            snackbarHostState.showSnackbar(if (saved != null) savedMsg else saveFailMsg)
                         }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.SaveAlt,
-                            contentDescription = stringResource(R.string.player_pdf_save_downloads),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = {
-                        val file = File(currentLocalPath)
-                        if (file.exists()) {
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                ctx.startActivity(Intent.createChooser(share, displayTitle))
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            if (hasPageActions) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_pdf_night_mode)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.DarkMode,
+                                            contentDescription = null,
+                                            tint = if (nightMode) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    },
+                                    onClick = {
+                                        nightMode = !nightMode
+                                        showOverflowMenu = false
+                                    },
+                                )
+                            }
+                            if (hasPageActions && hasFileActions) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
+                            if (hasFileActions && currentLocalPath != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.player_pdf_open_external))
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        openExternally(File(currentLocalPath))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.player_pdf_save_downloads))
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.SaveAlt,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val src = File(currentLocalPath)
+                                        val outName = displayTitle.let { title ->
+                                            if (title.endsWith(".pdf", true)) title else "$title.pdf"
+                                        }
+                                        scope.launch {
+                                            val saved = vm.saveFileToPublicDownloads(
+                                                source = src,
+                                                displayName = outName,
+                                                mimeType = "application/pdf",
+                                            )
+                                            val msg = if (saved != null) savedMsg else saveFailMsg
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_pdf_share)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Share,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val file = File(currentLocalPath)
+                                        if (file.exists()) {
+                                            runCatching {
+                                                val auth = "${ctx.packageName}.fileprovider"
+                                                val uri = FileProvider.getUriForFile(ctx, auth, file)
+                                                val share = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "application/pdf"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                ctx.startActivity(
+                                                    Intent.createChooser(share, displayTitle),
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
                             }
                         }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.player_pdf_share),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
                 }
             }
@@ -506,13 +628,15 @@ fun PdfViewerScreen(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedTextField(
                         value = ocrQuery,
                         onValueChange = { ocrQuery = it },
                         placeholder = { Text(stringResource(R.string.player_pdf_ocr_placeholder)) },
                         singleLine = true,
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(
@@ -522,6 +646,20 @@ fun PdfViewerScreen(
                     ) {
                         FilterChip(
                             selected = ocrScanning,
+                            shape = TgShapes.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                labelColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = ocrScanning,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
                             onClick = {
                                 if (ocrScanning) return@FilterChip
                                 val activeSession = session ?: return@FilterChip
@@ -533,15 +671,31 @@ fun PdfViewerScreen(
                                             if (ocrTextByPage.containsKey(pIdx)) continue
                                             val rendered = withContext(Dispatchers.IO) {
                                                 activeSession.mutex.withLock {
-                                                    if (activeSession.isClosed) return@withLock null
+                                                    if (activeSession.isClosed) {
+                                                        return@withLock null
+                                                    }
                                                     val p = activeSession.renderer.openPage(pIdx)
                                                     try {
-                                                        val w = (p.width * 1.4f).toInt().coerceIn(1, 1600)
-                                                        val aspect = p.height.toFloat() / p.width.coerceAtLeast(1).toFloat()
-                                                        val h = (w * aspect).toInt().coerceIn(1, 2200)
-                                                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                                        val w = (p.width * 1.4f)
+                                                            .toInt()
+                                                            .coerceIn(1, 1600)
+                                                        val aspect = p.height.toFloat() /
+                                                            p.width.coerceAtLeast(1).toFloat()
+                                                        val h = (w * aspect)
+                                                            .toInt()
+                                                            .coerceIn(1, 2200)
+                                                        val bmp = Bitmap.createBitmap(
+                                                            w,
+                                                            h,
+                                                            Bitmap.Config.ARGB_8888,
+                                                        )
                                                         Canvas(bmp).drawColor(Color.WHITE)
-                                                        p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                        p.render(
+                                                            bmp,
+                                                            null,
+                                                            null,
+                                                            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+                                                        )
                                                         bmp
                                                     } finally {
                                                         p.close()
@@ -580,7 +734,7 @@ fun PdfViewerScreen(
                                 } else {
                                     "${matchingPages.size} page(s)"
                                 },
-                                style = TgTypography.Caption,
+                                style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -590,12 +744,21 @@ fun PdfViewerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             for (pageIdx in matchingPages) {
                                 AssistChip(
+                                    shape = TgShapes.Pill,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = { scope.launch { listState.scrollToItem(pageIdx) } },
-                                    label = { Text("p.${pageIdx + 1}") },
+                                    label = {
+                                        Text(
+                                            text = "p.${pageIdx + 1}",
+                                            style = TgTypography.Caption.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -630,7 +793,11 @@ fun PdfViewerScreen(
                             style = TgTypography.Display.bodyMedium,
                         )
                         Spacer(Modifier.height(14.dp))
-                        Button(onClick = { downloadItem?.let { vm.downloadManager.resume(it.chatId, it.id) } }) {
+                        Button(
+                            onClick = { downloadItem?.let { vm.downloadManager.resume(it.chatId, it.id) } },
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(stringResource(R.string.player_pdf_resume_download))
                         }
                     }
@@ -658,6 +825,8 @@ fun PdfViewerScreen(
                                 downloadItem?.let { vm.downloadManager.enqueue(it) }
                                     ?: cachedEntry?.let { vm.ensureDownloaded(it) }
                             },
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(stringResource(R.string.player_retry))
                         }
@@ -682,7 +851,11 @@ fun PdfViewerScreen(
                         )
                         if (cachedEntry != null) {
                             Spacer(Modifier.height(14.dp))
-                            Button(onClick = { cachedEntry?.let(vm::ensureDownloaded) }) {
+                            Button(
+                                onClick = { cachedEntry?.let(vm::ensureDownloaded) },
+                                shape = TgShapes.Large,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(R.string.player_retry))
                             }
                         }
@@ -698,6 +871,7 @@ fun PdfViewerScreen(
                         Spacer(Modifier.height(12.dp))
                         Text(
                             text = stringResource(R.string.player_downloading_pct, (clamped * 100).toInt()),
+                            style = TgTypography.Tabular,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Spacer(Modifier.height(12.dp))
@@ -705,7 +879,11 @@ fun PdfViewerScreen(
                             progress = { clamped },
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier.fillMaxWidth(0.7f).clip(RoundedCornerShape(4.dp)),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth(0.7f)
+                                .height(6.dp)
+                                .clip(TgShapes.Pill),
                         )
                     }
                 }
@@ -731,13 +909,19 @@ fun PdfViewerScreen(
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             localPath?.let { path ->
-                                Button(onClick = { openExternally(File(path)) }) {
+                                Button(
+                                    onClick = { openExternally(File(path)) },
+                                    shape = TgShapes.Large,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Text(stringResource(R.string.player_pdf_open_external))
                                 }
                             }
                             val canRedownload = initialLocalPath.isNullOrBlank() && (cachedEntry != null || downloadItem != null)
                             if (canRedownload) {
                                 OutlinedButton(
+                                    shape = TgShapes.Large,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = {
                                         val entry = cachedEntry
                                         val dl = downloadItem
@@ -860,6 +1044,8 @@ fun PdfViewerScreen(
             val validPage = parsed != null && parsed in 1..pageCount
             AlertDialog(
                 onDismissRequest = { showJumpDialog = false },
+                shape = TgShapes.XXLarge,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 title = { Text(stringResource(R.string.player_pdf_jump_title)) },
                 text = {
                     val validBookmarks = bookmarkedPages.filter { it in 1..pageCount }.sorted()
@@ -869,7 +1055,11 @@ fun PdfViewerScreen(
                             onValueChange = { jumpDraft = it.filter { ch -> ch.isDigit() } },
                             label = { Text(stringResource(R.string.player_pdf_jump_hint, pageCount)) },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = TgShapes.Large,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (validBookmarks.isNotEmpty()) {
@@ -879,16 +1069,38 @@ fun PdfViewerScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(validBookmarks) { bmPage ->
+                                    val selected = bmPage == currentPage
                                     FilterChip(
-                                        selected = bmPage == currentPage,
+                                        selected = selected,
+                                        shape = TgShapes.Pill,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            labelColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                        ),
                                         onClick = {
                                             val targetIdx = (bmPage - 1).coerceIn(0, pageCount - 1)
                                             showJumpDialog = false
                                             scope.launch { listState.scrollToItem(targetIdx) }
                                         },
-                                        label = { Text("p.$bmPage") },
+                                        label = {
+                                            Text(
+                                                text = "p.$bmPage",
+                                                style = TgTypography.Caption.copy(
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                            )
+                                        },
                                     )
                                 }
                             }
@@ -898,6 +1110,7 @@ fun PdfViewerScreen(
                 confirmButton = {
                     TextButton(
                         enabled = validPage,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             val targetIdx = (parsed!! - 1).coerceIn(0, pageCount - 1)
                             showJumpDialog = false
@@ -908,7 +1121,10 @@ fun PdfViewerScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showJumpDialog = false }) {
+                    TextButton(
+                        onClick = { showJumpDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.player_back))
                     }
                 },
@@ -939,6 +1155,8 @@ private fun PdfPage(
     nightMode: Boolean = false,
 ) {
     var bitmap by remember(session, path, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var renderFailed by remember(session, path, pageIndex, renderScale) { mutableStateOf(false) }
+    var retryNonce by remember(session, path, pageIndex) { mutableIntStateOf(0) }
 
     DisposableEffect(session, path, pageIndex) {
         onDispose {
@@ -946,7 +1164,8 @@ private fun PdfPage(
         }
     }
 
-    LaunchedEffect(session, path, pageIndex, renderScale) {
+    LaunchedEffect(session, path, pageIndex, renderScale, retryNonce) {
+        renderFailed = false
         val bmp = withContext(Dispatchers.IO) {
             try {
                 session.mutex.withLock {
@@ -973,6 +1192,9 @@ private fun PdfPage(
         }
         if (bmp != null) {
             bitmap = bmp
+            renderFailed = false
+        } else {
+            renderFailed = true
         }
     }
 
@@ -985,21 +1207,53 @@ private fun PdfPage(
             colorFilter = if (nightMode) NIGHT_INVERT_COLOR_FILTER else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(TgShapes.Medium)
                 .background(
                     if (nightMode) {
-                        androidx.compose.ui.graphics.Color(0xFF121212)
+                        MaterialTheme.colorScheme.surfaceContainerLowest
                     } else {
                         androidx.compose.ui.graphics.Color.White
                     },
                 ),
         )
+    } else if (renderFailed) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+                .clip(TgShapes.Medium)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.player_pdf_page_render_error),
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { retryNonce++ },
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.player_retry))
+            }
+        }
     } else {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(TgShapes.Medium)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {

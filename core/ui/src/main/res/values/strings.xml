@@ -138,4 +138,5 @@
     <string name="batch_export_retry_failed">Retry %1$d failed</string>
     <string name="batch_export_retry_passphrase_hint">Passphrase for failed encrypted files</string>
     <string name="batch_export_done">Done</string>
+    <string name="upload_crop_error">Could not load or save image</string>
 </resources>

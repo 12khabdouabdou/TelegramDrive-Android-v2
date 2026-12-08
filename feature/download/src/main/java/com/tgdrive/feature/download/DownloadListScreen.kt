@@ -2,6 +2,7 @@ package com.tgdrive.feature.download
 
 import android.content.Intent
 import android.webkit.MimeTypeMap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,10 +57,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,12 +74,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,7 +110,7 @@ import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.designsystem.components.EmptyState
-import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -390,17 +395,21 @@ fun DownloadListScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(MaterialTheme.colorScheme.background)
+                .imePadding(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (showBack) Modifier.statusBarsPadding() else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showBack) {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.transfers_back),
@@ -415,7 +424,7 @@ fun DownloadListScreen(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = if (showBack) 8.dp else 4.dp),
+                    modifier = Modifier.weight(1f).padding(start = if (showBack) 4.dp else 4.dp),
                 )
                 if (hasRunningTransfers) {
                     IconButton(
@@ -423,6 +432,7 @@ fun DownloadListScreen(
                             vm.uploadManager.pauseAll()
                             vm.downloadManager.pauseAll()
                         },
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.Pause,
@@ -436,6 +446,7 @@ fun DownloadListScreen(
                             vm.uploadManager.resumeAll()
                             vm.downloadManager.resumeAll()
                         },
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.PlayArrow,
@@ -448,7 +459,10 @@ fun DownloadListScreen(
                     hasRetryableFailed || completed.isNotEmpty()
                 if (hasOverflowActions) {
                     Box {
-                        IconButton(onClick = { overflowOpen = true }) {
+                        IconButton(
+                            onClick = { overflowOpen = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.MoreVert,
                                 contentDescription = stringResource(R.string.transfers_more_actions),
@@ -558,6 +572,7 @@ fun DownloadListScreen(
                         selected = typeFilter == filter,
                         onClick = { typeFilter = filter },
                         label = { Text(stringResource(filter.labelRes)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
             }
@@ -569,7 +584,10 @@ fun DownloadListScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.transfers_clear_search),
@@ -580,7 +598,7 @@ fun DownloadListScreen(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                shape = RoundedCornerShape(14.dp),
+                shape = TgShapes.Large,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
@@ -596,7 +614,43 @@ fun DownloadListScreen(
                 )
             }
 
-            if (list.isEmpty() && (showCompleted || !batchExportState.isRunning)) {
+            val isFiltered = searchQuery.isNotBlank() || typeFilter != TransferTypeFilter.ALL
+            if (list.isEmpty() && isFiltered) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp, vertical = 48.dp)
+                        .padding(bottom = bottomNavPad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.transfers_empty_filtered),
+                        style = TgTypography.Display.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.transfers_empty_filtered_hint),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = {
+                            searchQuery = ""
+                            typeFilter = TransferTypeFilter.ALL
+                        },
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.transfers_clear_filters))
+                    }
+                }
+            } else if (list.isEmpty() && (showCompleted || !batchExportState.isRunning)) {
                 EmptyState(
                     icon = Icons.Filled.DownloadDone,
                     title = stringResource(
@@ -755,33 +809,40 @@ private fun TabButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    Surface(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
+            .clip(TgShapes.Large)
             .selectable(
                 selected = selected,
                 role = Role.Tab,
                 onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+            ),
+        shape = TgShapes.Large,
+        color = if (selected) {
+            lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primary, 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                style = TgTypography.Tabular,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -799,7 +860,12 @@ private fun ActiveBatchExportCard(
         BatchExportPhase.SAVING -> stringResource(R.string.transfers_export_saving)
         else -> stringResource(R.string.transfers_export_downloading)
     }
-    GlassPanel(modifier = modifier.fillMaxWidth()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -808,19 +874,20 @@ private fun ActiveBatchExportCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.SaveAlt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.SaveAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -836,13 +903,16 @@ private fun ActiveBatchExportCard(
                     val step = state.completedCount + 1
                     Text(
                         text = "$phaseLabel · $step/${state.totalCount} · ${state.destinationLabel}",
-                        style = TgTypography.Caption,
+                        style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onCancel) {
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.transfers_cancel),
@@ -861,7 +931,9 @@ private fun ActiveBatchExportCard(
             }
             LinearProgressIndicator(
                 progress = { overallFraction },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(TgShapes.Pill),
             )
         }
     }
@@ -885,8 +957,8 @@ private fun DownloadTransferRow(
     val iconTint = when (item.status) {
         DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
         DownloadStatus.QUEUED -> MaterialTheme.colorScheme.onSurfaceVariant
-        DownloadStatus.PAUSED -> MaterialTheme.colorScheme.tertiary
-        DownloadStatus.DONE -> MaterialTheme.colorScheme.secondary
+        DownloadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+        DownloadStatus.DONE -> MaterialTheme.colorScheme.tertiary
         DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
         DownloadStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -909,26 +981,30 @@ private fun DownloadTransferRow(
         DownloadStatus.CANCELLED -> stringResource(R.string.transfers_status_cancelled)
     }
 
-    GlassPanel(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (canOpen) Modifier.clickable(onClick = onOpen) else Modifier),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconTint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = statusIcon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 Column(
@@ -949,7 +1025,7 @@ private fun DownloadTransferRow(
                             Icon(
                                 Icons.Filled.Lock,
                                 contentDescription = stringResource(R.string.transfers_encrypted),
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -963,7 +1039,7 @@ private fun DownloadTransferRow(
                     }
                     Text(
                         text = meta,
-                        style = TgTypography.Caption,
+                        style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
                         color = if (item.status == DownloadStatus.FAILED) {
                             MaterialTheme.colorScheme.error
                         } else {
@@ -976,14 +1052,14 @@ private fun DownloadTransferRow(
 
                 when (item.status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
-                        IconButton(onClick = onPause) {
+                        IconButton(onClick = onPause, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Pause,
                                 contentDescription = stringResource(R.string.transfers_pause_download),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        IconButton(onClick = onCancel) {
+                        IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.transfers_cancel),
@@ -992,14 +1068,14 @@ private fun DownloadTransferRow(
                         }
                     }
                     DownloadStatus.PAUSED -> {
-                        IconButton(onClick = onResume) {
+                        IconButton(onClick = onResume, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.PlayArrow,
                                 contentDescription = stringResource(R.string.transfers_resume_download),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        IconButton(onClick = onCancel) {
+                        IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.transfers_cancel),
@@ -1008,14 +1084,14 @@ private fun DownloadTransferRow(
                         }
                     }
                     DownloadStatus.FAILED, DownloadStatus.CANCELLED -> {
-                        IconButton(onClick = onRetry) {
+                        IconButton(onClick = onRetry, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Refresh,
                                 contentDescription = stringResource(R.string.transfers_retry),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.transfers_dismiss),
@@ -1024,8 +1100,9 @@ private fun DownloadTransferRow(
                         }
                     }
                     DownloadStatus.DONE -> {
+                        var doneMenuOpen by remember(item.chatId, item.id) { mutableStateOf(false) }
                         if (isEncrypted && canOpen) {
-                            IconButton(onClick = onDecrypt) {
+                            IconButton(onClick = onDecrypt, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     Icons.Filled.LockOpen,
                                     contentDescription = stringResource(R.string.transfers_decrypt),
@@ -1033,27 +1110,46 @@ private fun DownloadTransferRow(
                                 )
                             }
                         } else if (canOpen) {
-                            IconButton(onClick = onSaveToDownloads) {
+                            IconButton(onClick = onSaveToDownloads, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     Icons.Filled.SaveAlt,
                                     contentDescription = stringResource(R.string.transfers_save_downloads),
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
-                            IconButton(onClick = onShare) {
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { doneMenuOpen = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
-                                    Icons.Filled.Share,
-                                    contentDescription = stringResource(R.string.transfers_share_file),
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.transfers_more_actions),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.transfers_dismiss),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            DropdownMenu(
+                                expanded = doneMenuOpen,
+                                onDismissRequest = { doneMenuOpen = false },
+                            ) {
+                                if (canOpen && !isEncrypted) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.transfers_share_file)) },
+                                        onClick = {
+                                            doneMenuOpen = false
+                                            onShare()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfers_dismiss)) },
+                                    onClick = {
+                                        doneMenuOpen = false
+                                        onDismiss()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1068,6 +1164,7 @@ private fun DownloadTransferRow(
                     totalBytes = item.totalBytes,
                     speedBytesPerSec = item.speedBytesPerSec,
                     etaSeconds = item.etaSeconds,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
             }
         }
@@ -1090,8 +1187,8 @@ private fun UploadTransferRow(
         UploadStatus.ENCRYPTING,
         UploadStatus.UPLOADING,
         -> MaterialTheme.colorScheme.primary
-        UploadStatus.PAUSED -> MaterialTheme.colorScheme.tertiary
-        UploadStatus.DONE -> MaterialTheme.colorScheme.secondary
+        UploadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+        UploadStatus.DONE -> MaterialTheme.colorScheme.tertiary
         UploadStatus.FAILED -> MaterialTheme.colorScheme.error
         UploadStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -1125,22 +1222,28 @@ private fun UploadTransferRow(
         else -> defaultStatusText
     }
 
-    GlassPanel(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconTint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Icon(
-                        imageVector = statusIcon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 Column(
@@ -1161,7 +1264,7 @@ private fun UploadTransferRow(
                             Icon(
                                 Icons.Filled.Lock,
                                 contentDescription = stringResource(R.string.transfers_encrypted),
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -1175,7 +1278,7 @@ private fun UploadTransferRow(
                     }
                     Text(
                         text = meta,
-                        style = TgTypography.Caption,
+                        style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
                         color = if (item.status == UploadStatus.FAILED) {
                             MaterialTheme.colorScheme.error
                         } else {
@@ -1187,14 +1290,14 @@ private fun UploadTransferRow(
                 }
 
                 if (item.status.isActive) {
-                    IconButton(onClick = onPause) {
+                    IconButton(onClick = onPause, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.Pause,
                             contentDescription = stringResource(R.string.transfers_pause_upload),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    IconButton(onClick = onCancel) {
+                    IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.Stop,
                             contentDescription = stringResource(R.string.transfers_cancel_upload),
@@ -1202,14 +1305,14 @@ private fun UploadTransferRow(
                         )
                     }
                 } else if (item.status == UploadStatus.PAUSED) {
-                    IconButton(onClick = onResume) {
+                    IconButton(onClick = onResume, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.transfers_resume_upload),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    IconButton(onClick = onCancel) {
+                    IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.Stop,
                             contentDescription = stringResource(R.string.transfers_cancel_upload),
@@ -1218,7 +1321,7 @@ private fun UploadTransferRow(
                     }
                 } else {
                     if ((item.status == UploadStatus.FAILED || item.status == UploadStatus.CANCELLED) && item.canRetry) {
-                        IconButton(onClick = onRetry) {
+                        IconButton(onClick = onRetry, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Filled.Refresh,
                                 contentDescription = stringResource(R.string.transfers_retry),
@@ -1226,7 +1329,7 @@ private fun UploadTransferRow(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.transfers_dismiss),
@@ -1243,6 +1346,7 @@ private fun UploadTransferRow(
                     totalBytes = item.totalBytes,
                     speedBytesPerSec = item.speedBytesPerSec,
                     etaSeconds = item.etaSeconds,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
             }
         }
@@ -1256,45 +1360,50 @@ private fun TransferProgressBar(
     totalBytes: Long,
     speedBytesPerSec: Long,
     etaSeconds: Long?,
+    modifier: Modifier = Modifier,
 ) {
     val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-    Spacer(Modifier.height(10.dp))
-    if (totalBytes > 0L || clamped > 0f) {
-        LinearProgressIndicator(
-            progress = { clamped },
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp)),
-        )
-        Spacer(Modifier.height(4.dp))
-        val text = buildString {
-            append("${transferredBytes.toHumanSize()} / ${totalBytes.toHumanSize()} · ${(clamped * 100).toInt()}%")
-            if (speedBytesPerSec > 0L) {
-                append(" · ${speedBytesPerSec.toHumanSize()}/s")
+    Column(modifier = modifier) {
+        Spacer(Modifier.height(10.dp))
+        if (totalBytes > 0L || clamped > 0f) {
+            LinearProgressIndicator(
+                progress = { clamped },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(TgShapes.Pill),
+            )
+            Spacer(Modifier.height(6.dp))
+            val text = buildString {
+                append("${transferredBytes.toHumanSize()} / ${totalBytes.toHumanSize()} · ${(clamped * 100).toInt()}%")
+                if (speedBytesPerSec > 0L) {
+                    append(" · ${speedBytesPerSec.toHumanSize()}/s")
+                }
+                if (etaSeconds != null && etaSeconds > 0L) {
+                    append(" · ETA ${formatTransferEta(etaSeconds)}")
+                }
             }
-            if (etaSeconds != null && etaSeconds > 0L) {
-                append(" · ETA ${formatTransferEta(etaSeconds)}")
-            }
+            Text(
+                text = text,
+                style = TgTypography.Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            LinearProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(TgShapes.Pill),
+            )
         }
-        Text(
-            text = text,
-            style = TgTypography.Mono,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    } else {
-        LinearProgressIndicator(
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp)),
-        )
     }
 }
 

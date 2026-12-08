@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -45,11 +46,13 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -185,7 +189,10 @@ fun GlobalSearchScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.browser_back),
@@ -199,7 +206,10 @@ fun GlobalSearchScreen(
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { showFiltersRow = !showFiltersRow }) {
+                            IconButton(
+                                onClick = { showFiltersRow = !showFiltersRow },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.FilterList,
                                     contentDescription = stringResource(R.string.search_filters_toggle),
@@ -211,14 +221,20 @@ fun GlobalSearchScreen(
                                 )
                             }
                             if (query.isNotEmpty()) {
-                                IconButton(onClick = { vm.pinCurrentSearchAsSmartFolder() }) {
+                                IconButton(
+                                    onClick = { vm.pinCurrentSearchAsSmartFolder() },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         Icons.Filled.PushPin,
-                                        contentDescription = "Pin as Smart Folder",
+                                        contentDescription = stringResource(R.string.search_pin_smart_folder),
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                IconButton(onClick = { vm.search("") }) {
+                                IconButton(
+                                    onClick = { vm.search("") },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         Icons.Filled.Close,
                                         contentDescription = stringResource(R.string.browser_clear),
@@ -263,13 +279,14 @@ fun GlobalSearchScreen(
                     )
                     parsed.interpretedChips.forEach { chipLabel ->
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = TgShapes.Medium,
                         ) {
                             Text(
                                 text = chipLabel,
                                 style = TgTypography.Mono,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -286,10 +303,26 @@ fun GlobalSearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SearchScopeFilter.entries.forEach { scopeItem ->
+                    val selected = activeScope == scopeItem
                     FilterChip(
-                        selected = activeScope == scopeItem,
+                        selected = selected,
                         onClick = { vm.setScope(scopeItem) },
                         label = { Text(stringResource(scopeLabelRes(scopeItem))) },
+                        shape = TgShapes.Pill,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        border = if (selected) null else {
+                            FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = false,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
             }
@@ -313,8 +346,9 @@ fun GlobalSearchScreen(
             // On-device AI / OCR & EXIF indexing banner
             if (aiIndexing.running || aiIndexing.unindexedCount > 0) {
                 Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = TgShapes.XLarge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -328,7 +362,7 @@ fun GlobalSearchScreen(
                             Icon(
                                 Icons.Filled.AutoAwesome,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -338,12 +372,15 @@ fun GlobalSearchScreen(
                                 } else {
                                     stringResource(R.string.search_index_ai_banner, aiIndexing.unindexedCount)
                                 },
-                                style = TgTypography.Display.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                style = TgTypography.Tabular,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
                             if (!aiIndexing.running) {
-                                TextButton(onClick = vm::indexMediaAi) {
+                                TextButton(
+                                    onClick = vm::indexMediaAi,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Text(stringResource(R.string.search_index_ai_action), fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -351,9 +388,10 @@ fun GlobalSearchScreen(
                         if (aiIndexing.running && aiIndexing.total > 0) {
                             LinearProgressIndicator(
                                 progress = { aiIndexing.done.toFloat() / aiIndexing.total.toFloat() },
+                                strokeCap = StrokeCap.Round,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp),
+                                    .padding(top = 6.dp),
                             )
                         }
                     }
@@ -363,8 +401,9 @@ fun GlobalSearchScreen(
             // Optional remote ZIP tail-index banner
             if (zipIndexing.running || zipIndexing.unindexedCount > 0) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = TgShapes.XLarge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -378,7 +417,7 @@ fun GlobalSearchScreen(
                             Icon(
                                 Icons.Filled.FolderZip,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -388,12 +427,15 @@ fun GlobalSearchScreen(
                                 } else {
                                     stringResource(R.string.search_index_zips_banner, zipIndexing.unindexedCount)
                                 },
-                                style = TgTypography.Display.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = TgTypography.Tabular,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
                             if (!zipIndexing.running) {
-                                TextButton(onClick = vm::indexUncachedZips) {
+                                TextButton(
+                                    onClick = vm::indexUncachedZips,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Text(stringResource(R.string.search_index_zips_action), fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -401,9 +443,10 @@ fun GlobalSearchScreen(
                         if (zipIndexing.running && zipIndexing.total > 0) {
                             LinearProgressIndicator(
                                 progress = { zipIndexing.done.toFloat() / zipIndexing.total.toFloat() },
+                                strokeCap = StrokeCap.Round,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp),
+                                    .padding(top = 6.dp),
                             )
                         }
                     }
@@ -424,33 +467,70 @@ fun GlobalSearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                val presetShape = TgShapes.Pill
+                                val presetColors = AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                )
+                                val presetBorder = AssistChipDefaults.assistChipBorder(
+                                    enabled = true,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
                                 AssistChip(
                                     onClick = { vm.search("encrypted photos", immediate = true) },
                                     label = { Text(stringResource(R.string.search_preset_encrypted_photos)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.search("pdfs from last month", immediate = true) },
                                     label = { Text(stringResource(R.string.search_preset_recent_pdfs)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.search("size:>10mb", immediate = true) },
                                     label = { Text(stringResource(R.string.search_preset_large_files)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.search("ext:pdf", immediate = true) },
                                     label = { Text("ext:pdf") },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.setScope(SearchScopeFilter.IN_ZIPS) },
                                     label = { Text(stringResource(R.string.search_scope_zips)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.setScope(SearchScopeFilter.STARRED) },
                                     label = { Text(stringResource(R.string.search_scope_starred)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                                 AssistChip(
                                     onClick = { vm.setScope(SearchScopeFilter.ENCRYPTED) },
                                     label = { Text(stringResource(R.string.search_scope_encrypted)) },
+                                    shape = presetShape,
+                                    colors = presetColors,
+                                    border = presetBorder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                             }
                             Text(
@@ -469,7 +549,10 @@ fun GlobalSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     SectionLabel(text = stringResource(R.string.search_recent_title))
-                                    TextButton(onClick = vm::clearRecentSearches) {
+                                    TextButton(
+                                        onClick = vm::clearRecentSearches,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
                                         Text(stringResource(R.string.search_recent_clear))
                                     }
                                 }
@@ -478,9 +561,10 @@ fun GlobalSearchScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .heightIn(min = 48.dp)
+                                        .clip(TgShapes.Large)
                                         .clickable { vm.search(recent, immediate = true) }
-                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
@@ -500,7 +584,7 @@ fun GlobalSearchScreen(
                                     )
                                     IconButton(
                                         onClick = { vm.removeRecentSearch(recent) },
-                                        modifier = Modifier.size(32.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             Icons.Filled.Close,
@@ -634,7 +718,11 @@ fun GlobalSearchScreen(
                     ) {
                         Text(s.message, style = TgTypography.Mono, color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = vm::retry) {
+                        Button(
+                            onClick = vm::retry,
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(stringResource(R.string.browser_retry))
                         }
                     }
@@ -720,10 +808,26 @@ private fun SearchAdvancedFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val chipColors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Box {
+            val selected = selectedFolderId != null
             FilterChip(
-                selected = selectedFolderId != null,
+                selected = selected,
                 onClick = { folderMenu = true },
+                shape = TgShapes.Pill,
+                colors = chipColors,
+                border = if (selected) null else {
+                    FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
                 label = {
                     Text(
                         selectedFolderId?.let { folderNames[it] }
@@ -732,8 +836,13 @@ private fun SearchAdvancedFilterBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
-            DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+            DropdownMenu(
+                expanded = folderMenu,
+                onDismissRequest = { folderMenu = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.search_filter_any_folder)) },
                     onClick = {
@@ -754,9 +863,19 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
+            val selected = minSizeBytes != null
             FilterChip(
-                selected = minSizeBytes != null,
+                selected = selected,
                 onClick = { sizeMenu = true },
+                shape = TgShapes.Pill,
+                colors = chipColors,
+                border = if (selected) null else {
+                    FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
                 label = {
                     Text(
                         when (minSizeBytes) {
@@ -767,8 +886,13 @@ private fun SearchAdvancedFilterBar(
                         },
                     )
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
-            DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+            DropdownMenu(
+                expanded = sizeMenu,
+                onDismissRequest = { sizeMenu = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
                 listOf(
                     null to stringResource(R.string.search_filter_any_size),
                     1_048_576L to "> 1 MB",
@@ -787,9 +911,19 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
+            val selected = afterEpochMs != null
             FilterChip(
-                selected = afterEpochMs != null,
+                selected = selected,
                 onClick = { dateMenu = true },
+                shape = TgShapes.Pill,
+                colors = chipColors,
+                border = if (selected) null else {
+                    FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
                 label = {
                     Text(
                         if (afterEpochMs != null) {
@@ -799,8 +933,13 @@ private fun SearchAdvancedFilterBar(
                         },
                     )
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
-            DropdownMenu(expanded = dateMenu, onDismissRequest = { dateMenu = false }) {
+            DropdownMenu(
+                expanded = dateMenu,
+                onDismissRequest = { dateMenu = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.search_filter_any_time)) },
                     onClick = {
@@ -833,12 +972,27 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
+            val selected = sortOrder != SearchSortOrder.RELEVANCE
             FilterChip(
-                selected = sortOrder != SearchSortOrder.RELEVANCE,
+                selected = selected,
                 onClick = { sortMenu = true },
+                shape = TgShapes.Pill,
+                colors = chipColors,
+                border = if (selected) null else {
+                    FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
                 label = { Text(stringResource(sortLabelRes(sortOrder))) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
-            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+            DropdownMenu(
+                expanded = sortMenu,
+                onDismissRequest = { sortMenu = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
                 SearchSortOrder.entries.forEach { order ->
                     DropdownMenuItem(
                         text = { Text(stringResource(sortLabelRes(order))) },
@@ -852,7 +1006,10 @@ private fun SearchAdvancedFilterBar(
         }
 
         if (selectedFolderId != null || minSizeBytes != null || afterEpochMs != null || sortOrder != SearchSortOrder.RELEVANCE) {
-            TextButton(onClick = onClearAll) {
+            TextButton(
+                onClick = onClearAll,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.browser_clear))
             }
         }
@@ -929,100 +1086,114 @@ private fun CloudFileResultRow(
         if (isEncrypted) null else msg.mimeType,
         SmartSearchEngine.effectiveFileName(msg.fileName),
     )
-    Row(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
-            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onMore),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(TgShapes.Large)
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            FileThumbnail(
-                item = msg,
-                fallbackIcon = icon,
-                fallbackTint = tint,
-                sizePx = 160,
-                encryptedPreviewFingerprint = passphraseFingerprint,
-                fallbackIconSize = 20.dp,
-            )
-            if (isEncrypted) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-                        .padding(2.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(10.dp),
-                    )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                FileThumbnail(
+                    item = msg,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 160,
+                    encryptedPreviewFingerprint = passphraseFingerprint,
+                    fallbackIconSize = 20.dp,
+                )
+                if (isEncrypted) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f))
+                            .padding(2.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(10.dp),
+                        )
+                    }
                 }
             }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Text(
-                text = rememberHighlightedText(msg.fileName, highlightTokens),
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "${msg.fileSize.toHumanSize()} · ${msg.date.toLocalShort()} · $folderTitle",
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!matchHint.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.padding(top = 4.dp),
-                ) {
-                    Text(
-                        text = matchHint,
-                        style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    text = rememberHighlightedText(msg.fileName, highlightTokens),
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "${msg.fileSize.toHumanSize()} · ${msg.date.toLocalShort()} · $folderTitle",
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!matchHint.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = TgShapes.Small,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Text(
+                            text = matchHint,
+                            style = TgTypography.Mono,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
-        }
-        IconButton(onClick = onShowInFolder) {
-            Icon(
-                Icons.Filled.FolderOpen,
-                contentDescription = stringResource(R.string.search_show_in_folder),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        IconButton(onClick = onMore) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.browser_action_more),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
+            IconButton(
+                onClick = onShowInFolder,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.FolderOpen,
+                    contentDescription = stringResource(R.string.search_show_in_folder),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.browser_action_more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
@@ -1035,57 +1206,64 @@ private fun ZipMemberResultRow(
     onClick: () -> Unit,
 ) {
     val (icon, tint) = searchVisual(null, entry.entryName)
-    Row(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(TgShapes.XLarge)
+            .clickable(onClick = onClick),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(40.dp)
-                .clip(TgShapes.Large)
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = rememberHighlightedText(entry.entryName, highlightTokens),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (entry.isEncrypted) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                val sizePrefix = if (entry.entrySize > 0L) "${entry.entrySize.toHumanSize()} · " else ""
                 Text(
-                    text = rememberHighlightedText(entry.entryName, highlightTokens),
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    "$sizePrefix${stringResource(R.string.search_in_zip_badge, entry.zipFileName)} · $folderTitle",
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (entry.isEncrypted) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
             }
-            val sizePrefix = if (entry.entrySize > 0L) "${entry.entrySize.toHumanSize()} · " else ""
-            Text(
-                "$sizePrefix${stringResource(R.string.search_in_zip_badge, entry.zipFileName)} · $folderTitle",
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -1095,9 +1273,9 @@ private fun searchVisual(mimeType: String?, fileName: String): Pair<ImageVector,
     when (classifyFile(mimeType, fileName)) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
         FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
+        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.secondary
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
         FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }

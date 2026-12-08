@@ -6,8 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
@@ -30,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +46,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.BitmapUtils
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,7 +77,10 @@ fun ImageCropRotateDialog(
     var rotationDeg by remember(sourceUri) { mutableFloatStateOf(0f) }
     var aspectRatio by remember(sourceUri) { mutableStateOf<Float?>(null) }
     var previewBitmap by remember(sourceUri) { mutableStateOf<Bitmap?>(null) }
+    var loadingPreview by remember(sourceUri) { mutableStateOf(true) }
+    var errorMsg by remember(sourceUri) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val cropErrorText = stringResource(R.string.upload_crop_error)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -84,6 +90,8 @@ fun ImageCropRotateDialog(
     }
 
     LaunchedEffect(sourceUri, rotationDeg, aspectRatio) {
+        loadingPreview = true
+        errorMsg = null
         val next = withContext(Dispatchers.IO) {
             renderTransformedBitmap(
                 context = context,
@@ -95,6 +103,8 @@ fun ImageCropRotateDialog(
         }
         val prev = previewBitmap
         previewBitmap = next
+        loadingPreview = false
+        if (next == null) errorMsg = cropErrorText
         if (prev != null && prev !== next && !prev.isRecycled) {
             prev.recycle()
         }
@@ -102,6 +112,7 @@ fun ImageCropRotateDialog(
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = {
             Column {
@@ -121,29 +132,40 @@ fun ImageCropRotateDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
+                Surface(
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                    contentAlignment = Alignment.Center,
+                        .height(220.dp),
                 ) {
-                    val bmp = previewBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = displayName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp),
-                        )
-                    } else {
-                        CircularProgressIndicator()
+                    Box(contentAlignment = Alignment.Center) {
+                        val bmp = previewBitmap
+                        when {
+                            bmp != null && !bmp.isRecycled -> {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = displayName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(8.dp),
+                                )
+                            }
+                            loadingPreview -> CircularProgressIndicator()
+                            else -> Text(
+                                text = errorMsg ?: cropErrorText,
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
                     }
                 }
 
@@ -152,7 +174,10 @@ fun ImageCropRotateDialog(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { rotationDeg = (rotationDeg - 90f + 360f) % 360f }) {
+                    IconButton(
+                        onClick = { rotationDeg = (rotationDeg - 90f + 360f) % 360f },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.RotateLeft,
                             contentDescription = stringResource(R.string.upload_crop_rotate_left),
@@ -165,7 +190,10 @@ fun ImageCropRotateDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(12.dp))
-                    IconButton(onClick = { rotationDeg = (rotationDeg + 90f) % 360f }) {
+                    IconButton(
+                        onClick = { rotationDeg = (rotationDeg + 90f) % 360f },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             Icons.Filled.RotateRight,
                             contentDescription = stringResource(R.string.upload_crop_rotate_right),
@@ -189,6 +217,17 @@ fun ImageCropRotateDialog(
                             selected = aspectRatio == ratio,
                             onClick = { aspectRatio = ratio },
                             label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+
+                errorMsg?.let { msg ->
+                    if (previewBitmap != null) {
+                        Text(
+                            text = msg,
+                            style = TgTypography.Caption,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -196,9 +235,12 @@ fun ImageCropRotateDialog(
         },
         confirmButton = {
             Button(
-                enabled = !saving,
+                enabled = !saving && previewBitmap != null,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     saving = true
+                    errorMsg = null
                     scope.launch {
                         val outFile = withContext(Dispatchers.IO) {
                             val fullBmp = renderTransformedBitmap(
@@ -223,7 +265,7 @@ fun ImageCropRotateDialog(
                         if (outFile != null && outFile.isFile) {
                             onResult(Uri.fromFile(outFile), outFile.length())
                         } else {
-                            onDismiss()
+                            errorMsg = cropErrorText
                         }
                     }
                 },
@@ -238,7 +280,11 @@ fun ImageCropRotateDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !saving, onClick = onDismiss) {
+            TextButton(
+                enabled = !saving,
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.upload_zip_cancel))
             }
         },

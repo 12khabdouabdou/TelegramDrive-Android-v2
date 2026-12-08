@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Visibility
@@ -32,7 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +47,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
 @Composable
@@ -64,6 +71,7 @@ fun DecryptFileDialog(
 
     AlertDialog(
         onDismissRequest = { if (!inProgress) onDismiss() },
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,7 +91,12 @@ fun DecryptFileDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "$fileName -> $decryptedName",
                     style = TgTypography.Display.bodySmall,
@@ -118,16 +131,26 @@ fun DecryptFileDialog(
                             PasswordVisualTransformation()
                         },
                         trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
+                            IconButton(
+                                onClick = { showPassword = !showPassword },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (showPassword) {
+                                            R.string.upload_zip_hide_password
+                                        } else {
+                                            R.string.upload_zip_show_password
+                                        },
+                                    ),
                                 )
                             }
                         },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
+                            autoCorrectEnabled = false,
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -141,22 +164,33 @@ fun DecryptFileDialog(
                             },
                         ),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = TgShapes.Large,
                     )
                     if (!hasSavedBackupPassphrase && onSaveAsVaultPassphrase != null) {
+                        val canSave = !inProgress && passphrase.trim().length >= 8
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(TgShapes.Medium)
+                                .toggleable(
+                                    value = saveAsPassVault,
+                                    enabled = canSave,
+                                    role = Role.Checkbox,
+                                    onValueChange = { saveAsPassVault = it },
+                                ),
                         ) {
                             Checkbox(
                                 checked = saveAsPassVault,
-                                enabled = !inProgress && passphrase.trim().length >= 8,
-                                onCheckedChange = { saveAsPassVault = it },
+                                enabled = canSave,
+                                onCheckedChange = null,
                             )
                             Text(
                                 text = stringResource(R.string.decrypt_save_as_passvault),
                                 style = TgTypography.Caption,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 6.dp),
                             )
                         }
                     }
@@ -192,6 +226,8 @@ fun DecryptFileDialog(
                 ) {
                     OutlinedButton(
                         enabled = !inProgress && !isLegacyVaultFormat,
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
                             if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
@@ -204,6 +240,8 @@ fun DecryptFileDialog(
                     }
                     Button(
                         enabled = !inProgress && !isLegacyVaultFormat,
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
                             if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
@@ -219,7 +257,11 @@ fun DecryptFileDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(enabled = !inProgress, onClick = onDismiss) {
+                    TextButton(
+                        enabled = !inProgress,
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.upload_zip_cancel))
                     }
                 }

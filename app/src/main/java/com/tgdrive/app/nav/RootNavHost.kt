@@ -60,7 +60,7 @@ fun RootNavHost(
             contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.tertiary,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp),
             )
         }
@@ -195,7 +195,9 @@ fun RootNavHost(
                 ),
             ) { entry ->
                 val path = entry.arguments?.getString("path").orEmpty()
-                if (path.isNotBlank()) {
+                if (path.isBlank()) {
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
                     }
@@ -226,7 +228,9 @@ fun RootNavHost(
             ) { entry ->
                 val path = entry.arguments?.getString("path").orEmpty()
                 val title = entry.arguments?.getString("title").orEmpty().takeIf { it.isNotBlank() }
-                if (path.isNotBlank()) {
+                if (path.isBlank()) {
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
                     }
@@ -257,7 +261,9 @@ fun RootNavHost(
             ) { entry ->
                 val path = entry.arguments?.getString("path").orEmpty()
                 val title = entry.arguments?.getString("title").orEmpty().takeIf { it.isNotBlank() }
-                if (path.isNotBlank()) {
+                if (path.isBlank()) {
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
                     DisposableEffect(path) {
                         onDispose { rootVm.onTempViewerClosed(path) }
                     }
@@ -423,8 +429,18 @@ fun RootNavHost(
     }
 
     val navBackStackEntry by nav.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val isFullscreenMedia = currentRoute != null && (
+        currentRoute.startsWith("video/") ||
+            currentRoute.startsWith("local_video") ||
+            currentRoute.startsWith("image/") ||
+            currentRoute.startsWith("pdf/") ||
+            currentRoute.startsWith("local_pdf") ||
+            currentRoute.startsWith("text/") ||
+            currentRoute.startsWith("local_text")
+        )
     AudioPlayerScaffold(
-        showMiniPlayer = state.isAuthorized && navBackStackEntry?.destination?.route != "main",
+        showMiniPlayer = state.isAuthorized && currentRoute != "main" && !isFullscreenMedia,
         content = navContent,
     )
 }

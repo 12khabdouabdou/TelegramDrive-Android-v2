@@ -8,90 +8,55 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.VideoFile
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -103,7 +68,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -116,52 +80,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
-import com.tgdrive.core.common.FileBucket
-import com.tgdrive.core.common.Log
-import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isTextPreviewable
-import com.tgdrive.core.common.toHumanSize
-import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.BatchExportDraft
-import com.tgdrive.core.download.NormalUploadOptions
-import com.tgdrive.core.download.UploadConflictStrategy
-import com.tgdrive.core.download.UploadEncryptionSpec
-import com.tgdrive.core.download.UploadItem
-import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
@@ -176,9 +114,6 @@ import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -217,6 +152,7 @@ fun FolderScreen(
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val isSavedMessages by vm.isSavedMessages.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.trash_undo)
@@ -386,7 +322,10 @@ fun FolderScreen(
                                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                 trailingIcon = {
                                     if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { vm.setSearch("") }) {
+                                        IconButton(
+                                            onClick = { vm.setSearch("") },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
                                             Icon(
                                                 Icons.Filled.Close,
                                                 contentDescription = stringResource(R.string.browser_clear),
@@ -395,6 +334,9 @@ fun FolderScreen(
                                     }
                                 },
                                 singleLine = true,
+                                shape = TgShapes.Large,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -582,7 +524,7 @@ fun FolderScreen(
                                 )
                                 if (!isSavedMessages && !state.isReadOnlyMember) {
                                     DropdownMenuItem(
-                                        text = { Text("Share Family / Team Drive") },
+                                        text = { Text(stringResource(R.string.folder_share_team_drive)) },
                                         leadingIcon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
@@ -1231,6 +1173,7 @@ fun FolderScreen(
         var folderNameDraft by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewSubfolderDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text(stringResource(R.string.browser_new_subfolder)) },
             text = {
@@ -1239,12 +1182,23 @@ fun FolderScreen(
                     onValueChange = { folderNameDraft = it },
                     label = { Text(stringResource(R.string.browser_new_subfolder_hint)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (folderNameDraft.isNotBlank()) {
+                                vm.createVirtualFolder(folderNameDraft)
+                                showNewSubfolderDialog = false
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(
                     enabled = folderNameDraft.isNotBlank(),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         vm.createVirtualFolder(folderNameDraft)
                         showNewSubfolderDialog = false
@@ -1254,7 +1208,10 @@ fun FolderScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showNewSubfolderDialog = false }) {
+                TextButton(
+                    onClick = { showNewSubfolderDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -1267,6 +1224,7 @@ fun FolderScreen(
         val trimmed = draft.trim()
         AlertDialog(
             onDismissRequest = { renameSubfolderTarget = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text(stringResource(R.string.browser_subfolder_rename_title)) },
             text = {
@@ -1275,12 +1233,23 @@ fun FolderScreen(
                     onValueChange = { draft = it },
                     label = { Text(stringResource(R.string.browser_new_subfolder_hint)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (trimmed.isNotEmpty() && trimmed != oldLeaf) {
+                                vm.renameVirtualFolder(oldPath, trimmed)
+                                renameSubfolderTarget = null
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(
                     enabled = trimmed.isNotEmpty() && trimmed != oldLeaf,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         vm.renameVirtualFolder(oldPath, trimmed)
                         renameSubfolderTarget = null
@@ -1290,7 +1259,10 @@ fun FolderScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameSubfolderTarget = null }) {
+                TextButton(
+                    onClick = { renameSubfolderTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.browser_cancel))
                 }
             },
@@ -1300,6 +1272,7 @@ fun FolderScreen(
     deleteSubfolderTarget?.let { stats ->
         AlertDialog(
             onDismissRequest = { deleteSubfolderTarget = null },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text(stringResource(R.string.browser_subfolder_delete_title, stats.displayName)) },
             text = {

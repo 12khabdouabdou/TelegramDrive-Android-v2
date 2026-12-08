@@ -2,10 +2,9 @@ package com.tgdrive.feature.browser
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +25,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -55,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -72,9 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -98,17 +101,16 @@ import com.tgdrive.core.download.BatchExportDraft
 import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
-import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
-import com.tgdrive.designsystem.editorial.EditorialEmptyState
-import com.tgdrive.designsystem.theme.TgShapes
-import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.theme.TgShapes
+import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -560,6 +562,7 @@ fun CategoryFilesScreen(
     val decryptDialog by vm.decryptDialog.collectAsStateWithLifecycle()
     val decryptedOpenEvent by vm.decryptedOpenEvent.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val noAppMsg = stringResource(R.string.browser_no_app_error)
@@ -626,9 +629,15 @@ fun CategoryFilesScreen(
                             onValueChange = vm::setQuery,
                             placeholder = { Text(stringResource(R.string.browser_search)) },
                             singleLine = true,
+                            shape = TgShapes.Large,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             trailingIcon = {
                                 if (state.query.isNotEmpty()) {
-                                    IconButton(onClick = { vm.setQuery("") }) {
+                                    IconButton(
+                                        onClick = { vm.setQuery("") },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
                                         Icon(
                                             Icons.Filled.Close,
                                             contentDescription = stringResource(R.string.browser_clear),
@@ -657,6 +666,7 @@ fun CategoryFilesScreen(
                                 else -> onBack()
                             }
                         },
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             if (selectionMode) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
@@ -666,7 +676,10 @@ fun CategoryFilesScreen(
                 },
                 actions = {
                     if (selectionMode) {
-                        IconButton(onClick = vm::selectAll) {
+                        IconButton(
+                            onClick = vm::selectAll,
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 Icons.Filled.SelectAll,
                                 contentDescription = stringResource(R.string.browser_action_select_all),
@@ -674,7 +687,10 @@ fun CategoryFilesScreen(
                         }
                     } else {
                         if (!searchExpanded) {
-                            IconButton(onClick = { searchExpanded = true }) {
+                            IconButton(
+                                onClick = { searchExpanded = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Filled.Search,
                                     contentDescription = stringResource(R.string.browser_search),
@@ -682,7 +698,10 @@ fun CategoryFilesScreen(
                             }
                         }
                         Box {
-                            IconButton(onClick = { showSortMenu = true }) {
+                            IconButton(
+                                onClick = { showSortMenu = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.Sort,
                                     contentDescription = stringResource(R.string.browser_action_sort),
@@ -691,6 +710,7 @@ fun CategoryFilesScreen(
                             DropdownMenu(
                                 expanded = showSortMenu,
                                 onDismissRequest = { showSortMenu = false },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
                                 listOf(
                                     FileSort.DATE_DESC to R.string.browser_sort_date_desc,
@@ -715,7 +735,10 @@ fun CategoryFilesScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = vm::toggleViewMode) {
+                        IconButton(
+                            onClick = vm::toggleViewMode,
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (state.viewMode == FileViewMode.GRID) {
                                     Icons.AutoMirrored.Filled.ViewList
@@ -734,7 +757,7 @@ fun CategoryFilesScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
@@ -948,90 +971,97 @@ private fun CategoryGridItem(
     onMore: () -> Unit = {},
 ) {
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
-    Column(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                },
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp)
-                .clip(TgShapes.Large)
-                .background(tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            FileThumbnail(
-                item = item,
-                fallbackIcon = icon,
-                fallbackTint = tint,
-                sizePx = 360,
-                encryptedPreviewFingerprint = null,
-                fallbackIconSize = 28.dp,
-            )
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-                        .padding(3.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = onMore,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(38.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = stringResource(R.string.browser_action_more),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                FileThumbnail(
+                    item = item,
+                    fallbackIcon = icon,
+                    fallbackTint = tint,
+                    sizePx = 360,
+                    encryptedPreviewFingerprint = null,
+                    fallbackIconSize = 28.dp,
+                )
+                if (isSelected) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(3.dp)
+                                .size(16.dp),
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onMore,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.browser_action_more),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = item.fileName,
+                style = TgTypography.Display.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${item.fileSize.toHumanSize()} · $folderTitle",
+                style = TgTypography.Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = item.fileName,
-            style = TgTypography.Display.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "${item.fileSize.toHumanSize()} · $folderTitle",
-            style = TgTypography.Mono,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1046,81 +1076,85 @@ private fun CategoryListItem(
     onMore: () -> Unit = {},
 ) {
     val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
-    Row(
+    Surface(
+        shape = TgShapes.XLarge,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            )
-            .then(
-                if (isSelected) {
-                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                },
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(TgShapes.Large)
-                .background(tint.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isSelected) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    FileThumbnail(
+                        item = item,
+                        fallbackIcon = icon,
+                        fallbackTint = tint,
+                        sizePx = 160,
+                        encryptedPreviewFingerprint = null,
+                        fallbackIconSize = 20.dp,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    text = item.fileName,
+                    style = TgTypography.Display.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                FileThumbnail(
-                    item = item,
-                    fallbackIcon = icon,
-                    fallbackTint = tint,
-                    sizePx = 160,
-                    encryptedPreviewFingerprint = null,
-                    fallbackIconSize = 20.dp,
+                Text(
+                    text = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()} · $folderTitle",
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Text(
-                text = item.fileName,
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${item.fileSize.toHumanSize()} · ${item.date.toLocalShort()} · $folderTitle",
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onMore) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.browser_action_more),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.browser_action_more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -1130,11 +1164,11 @@ private fun categoryVisual(mimeType: String?, fileName: String): Pair<ImageVecto
     when (classifyFile(mimeType, fileName)) {
         FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
         FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.tertiary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.error
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.tertiary
+        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.secondary
+        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
+        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
         FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
+        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
 private fun categoryIcon(filter: FileFilter): ImageVector = when (filter) {

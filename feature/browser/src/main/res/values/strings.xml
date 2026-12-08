@@ -689,4 +689,13 @@
     <string name="smart_rules_unknown_error">Unknown error</string>
     <string name="people_scan_indexed">Indexed %1$d photo(s) for People &amp; Hygiene</string>
     <string name="people_scan_up_to_date">All local photos already indexed</string>
+    <string name="photos_library_hygiene">Library Hygiene</string>
+    <string name="photos_source_device">On this device</string>
+    <string name="photos_source_synced">Synced</string>
+    <string name="photos_source_local">Local</string>
+    <string name="folder_share_team_drive">Share Family / Team Drive</string>
+    <string name="details_downloaded_label">Downloaded locally</string>
+    <string name="details_saved_label">Saved to Downloads</string>
+    <string name="vault_ram_gallery_open">RAM-only secure gallery</string>
+    <string name="search_pin_smart_folder">Pin as Smart Folder</string>
 </resources>

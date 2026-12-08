@@ -6,7 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -40,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.theme.TgShapes
 
 /**
  * Animated horizontal shimmer highlight over surface container tokens for loading skeletons.
@@ -80,7 +79,7 @@ fun Modifier.shimmerEffect(): Modifier = composed {
 }
 
 /**
- * Adaptive shimmer grid matching [FileGridCell] proportions during initial folder loads.
+ * Adaptive shimmer grid matching file grid proportions during initial folder loads.
  */
 @Composable
 fun FileGridSkeleton(
@@ -96,35 +95,36 @@ fun FileGridSkeleton(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(count) {
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(10.dp),
+            Surface(
+                shape = TgShapes.XLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1.15f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .shimmerEffect(),
-                )
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .shimmerEffect(),
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.45f)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .shimmerEffect(),
-                )
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.15f)
+                            .clip(TgShapes.Large)
+                            .shimmerEffect(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.82f)
+                            .height(14.dp)
+                            .clip(TgShapes.Small)
+                            .shimmerEffect(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.45f)
+                            .height(10.dp)
+                            .clip(TgShapes.Small)
+                            .shimmerEffect(),
+                    )
+                }
             }
         }
     }
@@ -145,39 +145,44 @@ fun FileListSkeleton(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(count) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = TgShapes.XLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .shimmerEffect(),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.72f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .size(40.dp)
+                            .clip(TgShapes.Large)
                             .shimmerEffect(),
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.38f)
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .shimmerEffect(),
-                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .height(14.dp)
+                                .clip(TgShapes.Small)
+                                .shimmerEffect(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.38f)
+                                .height(10.dp)
+                                .clip(TgShapes.Small)
+                                .shimmerEffect(),
+                        )
+                    }
                 }
             }
         }

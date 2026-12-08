@@ -151,4 +151,7 @@
     <string name="settings_show_password">Show password</string>
     <string name="settings_hide_password">Hide password</string>
     <string name="settings_open_link_failed">Could not open link</string>
+    <string name="settings_cache_measuring">Measuring…</string>
+    <string name="settings_cache_pins_clear_confirm_title">Clear offline pins?</string>
+    <string name="settings_cache_pins_clear_confirm_msg">Offline-pinned files will be unpinned and cleared from local storage. Files in Telegram remain safe.</string>
 </resources>

@@ -24,7 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
@@ -43,6 +45,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -53,6 +56,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -72,10 +76,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.tgdrive.designsystem.theme.TgTypography
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -88,6 +94,8 @@ import com.tgdrive.app.RootViewModel
 import com.tgdrive.app.ShareTargetFolder
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.zip.ZipCompressionMode
+import com.tgdrive.designsystem.theme.TgShapes
+import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.feature.autobackup.AutoBackupScreen
 import com.tgdrive.feature.browser.CategoryFilesScreen
 import com.tgdrive.feature.browser.FolderScreen
@@ -482,6 +490,7 @@ fun MainBottomNav(
                     )
                 }
             }
+            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             scaffoldContent(
                 NavScaffoldArgs(
                     hostModifier = Modifier.weight(1f),
@@ -516,10 +525,13 @@ private fun TabBadgeIcon(
         BadgedBox(
             badge = {
                 Badge(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
-                    Text(if (activeTransferCount > 99) "99+" else activeTransferCount.toString())
+                    Text(
+                        text = if (activeTransferCount > 99) "99+" else activeTransferCount.toString(),
+                        style = TgTypography.Display.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    )
                 }
             },
         ) {
@@ -549,10 +561,10 @@ private fun CompactBottomBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .navigationBarsPadding(),
     ) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -566,7 +578,7 @@ private fun CompactBottomBar(
                 val isSelected = currentRoute == tab.route
                 val label = stringResource(tab.labelRes)
                 val iconTint = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -581,7 +593,7 @@ private fun CompactBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(TgShapes.Large)
                         .selectable(
                             selected = isSelected,
                             role = Role.Tab,
@@ -599,7 +611,7 @@ private fun CompactBottomBar(
                                     Color.Transparent
                                 },
                             )
-                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         TabBadgeIcon(
@@ -655,10 +667,12 @@ private fun ShareUploadDialog(
     var useSavedPassphrase by remember(hasSavedPassphrase) { mutableStateOf(hasSavedPassphrase) }
     var saveAsPassVault by remember { mutableStateOf(false) }
     var zipPassword by remember { mutableStateOf("") }
+    var revealZipPassword by remember { mutableStateOf(false) }
     var wifiOnly by remember(defaultWifiOnly) { mutableStateOf(defaultWifiOnly) }
 
     AlertDialog(
         onDismissRequest = { if (!inProgress) onDismiss() },
+        shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = {
             Text(
@@ -698,14 +712,15 @@ private fun ShareUploadDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Large)
                                     .selectable(
                                         selected = selected,
                                         enabled = !inProgress,
                                         role = Role.RadioButton,
                                         onClick = { selectedChatId = folder.chatId },
                                     )
-                                    .padding(vertical = 4.dp),
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(
@@ -728,7 +743,7 @@ private fun ShareUploadDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(TgShapes.Large)
                         .toggleable(
                             value = packAsZip,
                             enabled = !inProgress,
@@ -754,7 +769,12 @@ private fun ShareUploadDialog(
                         value = zipName,
                         onValueChange = { zipName = it },
                         label = { Text(stringResource(R.string.share_zip_name_label)) },
+                        suffix = { Text(".zip") },
                         singleLine = true,
+                        shape = TgShapes.Large,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = if (encryptFiles && !useSavedPassphrase) ImeAction.Next else ImeAction.Done,
+                        ),
                         enabled = !inProgress,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -768,16 +788,19 @@ private fun ShareUploadDialog(
                             selected = compressionMode == ZipCompressionMode.SMART,
                             onClick = { compressionMode = ZipCompressionMode.SMART },
                             label = { Text(stringResource(R.string.share_comp_smart)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = compressionMode == ZipCompressionMode.STORE,
                             onClick = { compressionMode = ZipCompressionMode.STORE },
                             label = { Text(stringResource(R.string.share_comp_store)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = compressionMode == ZipCompressionMode.DEFLATE,
                             onClick = { compressionMode = ZipCompressionMode.DEFLATE },
                             label = { Text(stringResource(R.string.share_comp_deflate)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -785,7 +808,7 @@ private fun ShareUploadDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(TgShapes.Large)
                         .toggleable(
                             value = encryptFiles,
                             enabled = !inProgress,
@@ -808,7 +831,9 @@ private fun ShareUploadDialog(
                 }
                 if (encryptFiles) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FilterChip(
@@ -816,11 +841,13 @@ private fun ShareUploadDialog(
                             enabled = hasSavedPassphrase,
                             onClick = { if (hasSavedPassphrase) useSavedPassphrase = true },
                             label = { Text(stringResource(R.string.share_encrypt_vault_key)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = !useSavedPassphrase,
                             onClick = { useSavedPassphrase = false },
                             label = { Text(stringResource(R.string.share_encrypt_custom_password)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                     if (!useSavedPassphrase) {
@@ -828,9 +855,43 @@ private fun ShareUploadDialog(
                             value = zipPassword,
                             onValueChange = { zipPassword = it },
                             label = { Text(stringResource(R.string.share_zip_password_label)) },
+                            supportingText = {
+                                Text(stringResource(R.string.share_zip_password_helper))
+                            },
                             singleLine = true,
+                            shape = TgShapes.Large,
                             enabled = !inProgress,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealZipPassword) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { revealZipPassword = !revealZipPassword },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (revealZipPassword) {
+                                            Icons.Filled.VisibilityOff
+                                        } else {
+                                            Icons.Filled.Visibility
+                                        },
+                                        contentDescription = stringResource(
+                                            if (revealZipPassword) {
+                                                R.string.share_zip_password_hide
+                                            } else {
+                                                R.string.share_zip_password_show
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done,
+                                autoCorrectEnabled = false,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (!hasSavedPassphrase && onSavePassphrase != null) {
@@ -838,7 +899,7 @@ private fun ShareUploadDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(TgShapes.Large)
                                     .toggleable(
                                         value = saveAsPassVault,
                                         enabled = !inProgress && zipPassword.trim().length >= 8,
@@ -867,7 +928,7 @@ private fun ShareUploadDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(TgShapes.Large)
                         .toggleable(
                             value = wifiOnly,
                             enabled = !inProgress,

@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -60,12 +62,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
 import kotlin.math.PI
@@ -305,6 +309,7 @@ internal fun PlacesSlippyMapView(
 
             if (showHeatmap && places.isNotEmpty()) {
                 val maxItems = (places.maxOfOrNull { it.items.size } ?: 1).coerceAtLeast(1)
+                val heatColor = MaterialTheme.colorScheme.primary
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     for (cluster in places) {
                         val cx = (lonToWorldX(cluster.lng, zoomD) - leftWorld).toFloat()
@@ -323,8 +328,8 @@ internal fun PlacesSlippyMapView(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0xBBFF5722),
-                                    Color(0x55FF9800),
+                                    heatColor.copy(alpha = 0.72f),
+                                    heatColor.copy(alpha = 0.30f),
                                     Color.Transparent,
                                 ),
                                 center = Offset(cx, cy),
@@ -353,12 +358,13 @@ internal fun PlacesSlippyMapView(
                             leadThumbPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                         }
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = TgShapes.Pill,
                             color = if (isMergedGroup) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surface
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .offset { IntOffset(cx - pinHalfPx, cy - pinHalfPx) }
@@ -410,7 +416,7 @@ internal fun PlacesSlippyMapView(
                                     } else {
                                         "${group.totalItems}"
                                     },
-                                    style = TgTypography.Caption,
+                                    style = TgTypography.Tabular,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(end = 6.dp),
                                 )
@@ -426,27 +432,34 @@ internal fun PlacesSlippyMapView(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    shape = TgShapes.Pill,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 2.dp,
+                    modifier = Modifier.weight(1f, fill = false),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.places_in_view_zoom, viewportPhotos.size, tileZoom),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         TextButton(
                             onClick = { showHeatmap = !showHeatmap },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            shape = TgShapes.Pill,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(
                                 stringResource(
@@ -459,7 +472,8 @@ internal fun PlacesSlippyMapView(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -485,7 +499,8 @@ internal fun PlacesSlippyMapView(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -501,7 +516,8 @@ internal fun PlacesSlippyMapView(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -519,15 +535,16 @@ internal fun PlacesSlippyMapView(
 
             if (!allowExternalMapTiles) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    shape = TgShapes.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 3.dp,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 12.dp, bottom = 12.dp, end = 76.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -540,6 +557,7 @@ internal fun PlacesSlippyMapView(
                         TextButton(
                             onClick = { onSetAllowExternalMapTiles(true) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(stringResource(R.string.places_map_enable_tiles))
                         }
@@ -547,8 +565,9 @@ internal fun PlacesSlippyMapView(
                 }
             } else {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    shape = TgShapes.Medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 10.dp, bottom = 10.dp),
@@ -557,7 +576,7 @@ internal fun PlacesSlippyMapView(
                         text = stringResource(R.string.places_osm_attribution),
                         style = TgTypography.Caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
             }
@@ -567,15 +586,31 @@ internal fun PlacesSlippyMapView(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
-                    IconButton(onClick = { zoomFloat = (zoomFloat + 1f).coerceAtMost(MAX_MAP_ZOOM) }) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 3.dp,
+                ) {
+                    IconButton(
+                        onClick = { zoomFloat = (zoomFloat + 1f).coerceAtMost(MAX_MAP_ZOOM) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.places_zoom_in))
                     }
                 }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
-                    IconButton(onClick = { zoomFloat = (zoomFloat - 1f).coerceAtLeast(MIN_MAP_ZOOM) }) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 3.dp,
+                ) {
+                    IconButton(
+                        onClick = { zoomFloat = (zoomFloat - 1f).coerceAtLeast(MIN_MAP_ZOOM) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.places_zoom_out))
                     }
                 }
@@ -584,18 +619,24 @@ internal fun PlacesSlippyMapView(
 
         // Live Viewport Sheet
         Surface(
+            shape = TgShapes.BottomSheet,
             color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(vertical = 10.dp)) {
+            Column(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(vertical = 12.dp),
+            ) {
                 Text(
                     text = if (viewportPhotos.isEmpty()) {
                         stringResource(R.string.photos_places_empty_title)
                     } else {
                         stringResource(R.string.places_in_this_area, viewportPhotos.size)
                     },
-                    style = TgTypography.Display.labelLarge,
+                    style = TgTypography.Display.labelLarge.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -612,8 +653,9 @@ internal fun PlacesSlippyMapView(
                                 modifier = Modifier
                                     .height(78.dp)
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(TgShapes.Medium)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, TgShapes.Medium)
                                     .clickable { onOpenMedia(photo) },
                                 contentAlignment = Alignment.Center,
                             ) {

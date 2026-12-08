@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +52,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.designsystem.editorial.CalloutCard
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,23 +75,30 @@ fun CacheSettingsScreen(
     var breakdown by remember { mutableStateOf(CacheBreakdown(0L, 0L, 0L, 0L)) }
     var pinnedCount by remember { mutableStateOf(0) }
     var pinnedBytes by remember { mutableLongStateOf(0L) }
+    var measuring by remember { mutableStateOf(true) }
+    var clearingBusy by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showClearPinsDialog by remember { mutableStateOf(false) }
 
     val clearedMsg = stringResource(R.string.settings_cache_cleared)
     val thumbsClearedMsg = stringResource(R.string.settings_cache_thumbs_cleared)
     val pinsClearedMsg = stringResource(R.string.settings_cache_pins_cleared)
+    val measuringLabel = stringResource(R.string.settings_cache_measuring)
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LaunchedEffect(Unit) {
+        measuring = true
         breakdown = measureCacheBreakdown(context)
         val (count, bytes) = vm.offlinePinStats()
         pinnedCount = count
         pinnedBytes = bytes
+        measuring = false
     }
 
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
+            shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -107,12 +115,18 @@ fun CacheSettingsScreen(
             },
             confirmButton = {
                 TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         showClearDialog = false
                         scope.launch {
-                            vm.clearCacheAndAwait()
-                            breakdown = measureCacheBreakdown(context)
-                            snackbarHostState.showSnackbar(clearedMsg)
+                            clearingBusy = true
+                            try {
+                                vm.clearCacheAndAwait()
+                                breakdown = measureCacheBreakdown(context)
+                                snackbarHostState.showSnackbar(clearedMsg)
+                            } finally {
+                                clearingBusy = false
+                            }
                         }
                     },
                 ) {
@@ -124,7 +138,67 @@ fun CacheSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showClearDialog = false },
+                ) {
+                    Text(
+                        stringResource(R.string.settings_api_cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
+
+    if (showClearPinsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearPinsDialog = false },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    stringResource(R.string.settings_cache_pins_clear_confirm_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.settings_cache_pins_clear_confirm_msg),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        showClearPinsDialog = false
+                        scope.launch {
+                            clearingBusy = true
+                            try {
+                                vm.clearOfflinePins()
+                                pinnedCount = 0
+                                pinnedBytes = 0L
+                                snackbarHostState.showSnackbar(pinsClearedMsg)
+                            } finally {
+                                clearingBusy = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.settings_cache_clear_action),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showClearPinsDialog = false },
+                ) {
                     Text(
                         stringResource(R.string.settings_api_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,7 +231,10 @@ fun CacheSettingsScreen(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.settings_cache_back),
@@ -184,7 +261,7 @@ fun CacheSettingsScreen(
             ) {
                 CalloutCard(
                     label = stringResource(R.string.settings_cache_tdlib_label),
-                    value = breakdown.tdlibBytes.toHumanSize(),
+                    value = if (measuring) measuringLabel else breakdown.tdlibBytes.toHumanSize(),
                     subtitle = stringResource(R.string.settings_cache_tdlib_desc),
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -199,28 +276,36 @@ fun CacheSettingsScreen(
                 }
                 CalloutCard(
                     label = stringResource(R.string.settings_cache_app_label),
-                    value = breakdown.appCacheBytes.toHumanSize(),
+                    value = if (measuring) measuringLabel else breakdown.appCacheBytes.toHumanSize(),
                     subtitle = appCacheSubtitle,
                     tint = MaterialTheme.colorScheme.tertiary,
                 )
 
                 CalloutCard(
                     label = stringResource(R.string.settings_cache_thumbs_label),
-                    value = breakdown.thumbBytes.toHumanSize(),
+                    value = if (measuring) measuringLabel else breakdown.thumbBytes.toHumanSize(),
                     subtitle = stringResource(R.string.settings_cache_thumbs_desc),
                     tint = MaterialTheme.colorScheme.primary,
                 )
 
-                if (breakdown.thumbBytes > 0L) {
+                if (!measuring && breakdown.thumbBytes > 0L) {
                     TextButton(
+                        enabled = !state.clearingCache && !clearingBusy,
                         onClick = {
                             scope.launch {
-                                vm.clearThumbnailCache()
-                                breakdown = measureCacheBreakdown(context)
-                                snackbarHostState.showSnackbar(thumbsClearedMsg)
+                                clearingBusy = true
+                                try {
+                                    vm.clearThumbnailCache()
+                                    breakdown = measureCacheBreakdown(context)
+                                    snackbarHostState.showSnackbar(thumbsClearedMsg)
+                                } finally {
+                                    clearingBusy = false
+                                }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cache_thumbs_clear),
@@ -232,22 +317,18 @@ fun CacheSettingsScreen(
 
                 CalloutCard(
                     label = stringResource(R.string.settings_cache_pins_label),
-                    value = pinnedBytes.toHumanSize(),
+                    value = if (measuring) measuringLabel else pinnedBytes.toHumanSize(),
                     subtitle = stringResource(R.string.settings_cache_pins_desc, pinnedCount),
                     tint = MaterialTheme.colorScheme.secondary,
                 )
 
-                if (pinnedCount > 0) {
+                if (!measuring && pinnedCount > 0) {
                     TextButton(
-                        onClick = {
-                            scope.launch {
-                                vm.clearOfflinePins()
-                                pinnedCount = 0
-                                pinnedBytes = 0L
-                                snackbarHostState.showSnackbar(pinsClearedMsg)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.clearingCache && !clearingBusy,
+                        onClick = { showClearPinsDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cache_pins_clear),
@@ -259,11 +340,11 @@ fun CacheSettingsScreen(
 
                 Button(
                     onClick = { showClearDialog = true },
-                    enabled = !state.clearingCache,
+                    enabled = !state.clearingCache && !clearingBusy && !measuring,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = TgShapes.XLarge,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,

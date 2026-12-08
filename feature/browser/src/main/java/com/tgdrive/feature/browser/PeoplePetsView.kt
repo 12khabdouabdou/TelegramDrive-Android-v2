@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,27 +14,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Merge
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,11 +53,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
 
@@ -96,17 +105,22 @@ internal fun PeoplePetsGridView(
                 } else {
                     stringResource(R.string.people_merge_hint)
                 },
-                style = TgTypography.Display.labelLarge,
+                style = TgTypography.Display.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
             if (mergeSourceId != null) {
-                TextButton(onClick = { mergeSourceId = null }) {
+                TextButton(
+                    onClick = { mergeSourceId = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.people_cancel_merge))
                 }
             } else {
                 TextButton(
                     onClick = onScanFacesNow,
                     enabled = !scanningFaces,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     if (scanningFaces) {
                         CircularProgressIndicator(
@@ -146,11 +160,12 @@ internal fun PeoplePetsGridView(
                     val tf = remember(cluster.coverItem?.thumbnailPath) {
                         cluster.coverItem?.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                     }
+                    var menuOpen by remember(cluster.clusterId) { mutableStateOf(false) }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(TgShapes.Large)
                             .combinedClickable(
                                 onClick = {
                                     val srcId = mergeSourceId
@@ -166,84 +181,114 @@ internal fun PeoplePetsGridView(
                             .padding(4.dp),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(CircleShape)
-                                .then(
-                                    if (isMergeSource) {
-                                        Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (tf != null) {
-                                AsyncImage(
-                                    model = tf,
-                                    contentDescription = cluster.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (cluster.isPet) Icons.Filled.Pets else Icons.Filled.Face,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(34.dp),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (isMergeSource) {
+                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                        } else {
+                                            Modifier.border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outlineVariant,
+                                                CircleShape,
+                                            )
+                                        },
+                                    )
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (tf != null) {
+                                    AsyncImage(
+                                        model = tf,
+                                        contentDescription = cluster.displayName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (cluster.isPet) Icons.Filled.Pets else Icons.Filled.Face,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(34.dp),
+                                    )
+                                }
+                                if (isMergeSource) {
+                                    Icon(
+                                        Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .size(20.dp),
+                                    )
+                                }
                             }
-                            if (isMergeSource) {
-                                Icon(
-                                    Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(4.dp)
-                                        .size(20.dp),
-                                )
+                            Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Filled.MoreVert,
+                                                contentDescription = stringResource(R.string.browser_action_more),
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.people_action_rename)) },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            renameTarget = cluster
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.people_action_merge)) },
+                                        leadingIcon = { Icon(Icons.Filled.Merge, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            mergeSourceId = cluster.clusterId
+                                        },
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = cluster.displayName,
-                                style = TgTypography.Display.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            IconButton(
-                                onClick = { renameTarget = cluster },
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Edit,
-                                    contentDescription = stringResource(R.string.people_action_rename),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { mergeSourceId = cluster.clusterId },
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Merge,
-                                    contentDescription = stringResource(R.string.people_action_merge),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                        Text(
+                            text = cluster.displayName,
+                            style = TgTypography.Display.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(
                             text = stringResource(R.string.people_photo_count, cluster.photoCount),
-                            style = TgTypography.Caption,
+                            style = TgTypography.Tabular,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
@@ -255,6 +300,8 @@ internal fun PeoplePetsGridView(
         var draft by remember(target.clusterId) { mutableStateOf(target.displayName) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.people_rename_title)) },
             text = {
                 OutlinedTextField(
@@ -262,6 +309,16 @@ internal fun PeoplePetsGridView(
                     onValueChange = { draft = it },
                     placeholder = { Text(stringResource(R.string.people_rename_placeholder)) },
                     singleLine = true,
+                    shape = TgShapes.Large,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (draft.trim().isNotEmpty()) {
+                                onRenameCluster(target.clusterId, draft.trim())
+                                renameTarget = null
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -272,12 +329,16 @@ internal fun PeoplePetsGridView(
                         onRenameCluster(target.clusterId, draft.trim())
                         renameTarget = null
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.people_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
+                TextButton(
+                    onClick = { renameTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.people_cancel))
                 }
             },
@@ -287,6 +348,8 @@ internal fun PeoplePetsGridView(
     mergeConfirmPair?.let { (source, target) ->
         AlertDialog(
             onDismissRequest = { mergeConfirmPair = null },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     stringResource(
@@ -313,12 +376,16 @@ internal fun PeoplePetsGridView(
                         mergeSourceId = null
                         mergeConfirmPair = null
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.people_action_merge))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { mergeConfirmPair = null }) {
+                TextButton(
+                    onClick = { mergeConfirmPair = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.people_cancel))
                 }
             },
