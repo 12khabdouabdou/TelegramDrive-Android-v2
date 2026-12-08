@@ -89,6 +89,7 @@ class HygieneAnalyzerTest {
         fileName = name,
         fileSize = size,
         mimeType = mime,
+        thumbnailPath = null,
         date = dateMs,
         qualityScore = qualityScore,
         isStarred = starred,
