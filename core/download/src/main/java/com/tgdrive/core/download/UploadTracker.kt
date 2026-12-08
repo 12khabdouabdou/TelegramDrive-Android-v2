@@ -1,11 +1,10 @@
 package com.tgdrive.core.download
 
 import android.content.Context
+import com.tgdrive.core.common.DefaultDispatchersProvider
 import com.tgdrive.core.common.DispatchersProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,11 +30,7 @@ class UploadTracker @Inject constructor(
     constructor(ctx: Context) : this(
         ctx = ctx,
         queueStore = UploadQueueStore.createForTest(File(ctx.filesDir ?: ctx.cacheDir, "upload_queue.json")),
-        dispatchers = object : DispatchersProvider {
-            override val io: CoroutineDispatcher = Dispatchers.IO
-            override val default: CoroutineDispatcher = Dispatchers.Default
-            override val main: CoroutineDispatcher = Dispatchers.Main
-        },
+        dispatchers = DefaultDispatchersProvider(),
     )
 
     private val persistScope = CoroutineScope(SupervisorJob() + dispatchers.io)
