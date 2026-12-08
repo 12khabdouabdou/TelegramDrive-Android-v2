@@ -197,4 +197,87 @@ class SmartRulesEngineTest {
         assertThat(applied).isEqualTo(1)
         coVerify { fileDao.setStarred(1L, 10L, true) }
     }
+
+    @Test
+    fun `validatePattern accepts valid multi-token patterns and rejects malformed ones`() {
+        assertThat(SmartRulesEngine.validatePattern("ext:pdf|docx size:>5mb")).isNull()
+        assertThat(SmartRulesEngine.validatePattern("name:*invoice* mime:application/* tag:tax")).isNull()
+
+        assertThat(SmartRulesEngine.validatePattern("   ")).isNotNull()
+        assertThat(SmartRulesEngine.validatePattern("ext:")).isNotNull()
+        assertThat(SmartRulesEngine.validatePattern("name:")).isNotNull()
+        assertThat(SmartRulesEngine.validatePattern("size:>abc")).isNotNull()
+        assertThat(SmartRulesEngine.validatePattern("size:10mb")).isNotNull()
+    }
+
+    @Test
+    fun `previewMatches counts matches and caps sample names`() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = d
+            override val main: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val items = listOf(
+            sampleFile("Doc1.pdf"),
+            sampleFile("Doc2.pdf"),
+            sampleFile("Doc3.pdf"),
+            sampleFile("Photo.jpg", mime = "image/jpeg"),
+        )
+        val ruleDao = mockk<SmartRuleDao>(relaxed = true)
+        val fileDao = mockk<FileCacheDao> { coEvery { getAll() } returns items }
+        val pinStore = mockk<OfflinePinStore>(relaxed = true)
+        val thumbCache = mockk<MediaThumbnailCache>(relaxed = true)
+        val tg = mockk<TelegramClient>(relaxed = true)
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val folderDao = mockk<FolderDao>(relaxed = true)
+        val ops = FileTransferOps(tg, fileDao, folderDao, pinStore, thumbCache, cloudSync, dispatchers)
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, ops, cloudSync, dispatchers)
+
+        val preview = engine.previewMatches("ext:pdf", sampleLimit = 2)
+
+        assertThat(preview.matchedCount).isEqualTo(3)
+        assertThat(preview.sampleNames).containsExactly("Doc1.pdf", "Doc2.pdf")
+    }
+
+    @Test
+    fun `runRuleOnExistingLibrary applies matching action retroactively`() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = d
+            override val main: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val rule = SmartRuleEntity(
+            id = "retro",
+            name = "Star PDFs",
+            triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
+            conditionPattern = "ext:pdf",
+            actionKind = SmartRulesEngine.ACTION_STAR,
+            actionTarget = "",
+            enabled = true,
+            createdAtMs = 1L,
+        )
+        val pdf1 = sampleFile("a.pdf").copy(messageId = 101L)
+        val jpg = sampleFile("b.jpg", mime = "image/jpeg").copy(messageId = 102L)
+        val ruleDao = mockk<SmartRuleDao>(relaxed = true)
+        val fileDao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { getAll() } returns listOf(pdf1, jpg)
+        }
+        val pinStore = mockk<OfflinePinStore>(relaxed = true)
+        val thumbCache = mockk<MediaThumbnailCache>(relaxed = true)
+        val tg = mockk<TelegramClient>(relaxed = true)
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val folderDao = mockk<FolderDao>(relaxed = true)
+        val ops = FileTransferOps(tg, fileDao, folderDao, pinStore, thumbCache, cloudSync, dispatchers)
+        val engine = SmartRulesEngine(ruleDao, fileDao, pinStore, ops, cloudSync, dispatchers)
+
+        val count = engine.runRuleOnExistingLibrary(rule)
+
+        assertThat(count).isEqualTo(1)
+        coVerify(exactly = 1) { fileDao.setStarred(1L, 101L, true) }
+        coVerify(exactly = 0) { fileDao.setStarred(1L, 102L, true) }
+    }
 }

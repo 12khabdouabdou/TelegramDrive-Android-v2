@@ -29,6 +29,11 @@ class SmartRulesEngine @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val dispatchers: DispatchersProvider,
 ) {
+    data class RulePreviewResult(
+        val matchedCount: Int,
+        val sampleNames: List<String>,
+    )
+
     suspend fun evaluateAndApply(
         file: FileCacheEntity,
         localSourcePath: String? = null,
@@ -41,85 +46,152 @@ class SmartRulesEngine @Inject constructor(
             var currentFile = file
             for (rule in enabled) {
                 if (!matches(rule, currentFile, triggerKind)) continue
-                val action = SmartRuleAction.fromRaw(rule.actionKind) ?: continue
-                try {
-                    when (action) {
-                        SmartRuleAction.STAR -> {
-                            fileCacheDao.setStarred(currentFile.chatId, currentFile.messageId, true)
-                            cloudSyncManager.noteStarChanged(currentFile.chatId, currentFile.messageId, true)
-                            currentFile = currentFile.copy(isStarred = true)
-                            applied++
-                        }
-                        SmartRuleAction.PIN_OFFLINE -> {
-                            val validSrc = localSourcePath
-                                ?.takeIf { path -> File(path).let { it.isFile && it.length() > 0L } }
-                            val pinnedPath = if (validSrc != null) {
-                                offlinePinStore.pinFile(
-                                    chatId = currentFile.chatId,
-                                    messageId = currentFile.messageId,
-                                    sourcePath = validSrc,
-                                    fileName = currentFile.fileName,
-                                )
-                            } else {
-                                null
-                            }
-                            if (pinnedPath == null) {
-                                fileCacheDao.setPinnedOffline(currentFile.chatId, currentFile.messageId, true)
-                            }
-                            currentFile = currentFile.copy(isPinnedOffline = true)
-                            applied++
-                        }
-                        SmartRuleAction.TAG -> {
-                            val tag = rule.actionTarget.trim()
-                            if (tag.isNotEmpty()) {
-                                val existingParts = currentFile.userNote
-                                    ?.split(',')
-                                    ?.map { it.trim() }
-                                    ?.filter { it.isNotEmpty() }
-                                    .orEmpty()
-                                val updatedNote = if (existingParts.any { it.equals(tag, ignoreCase = true) }) {
-                                    existingParts.joinToString(", ")
-                                } else {
-                                    (existingParts + tag).joinToString(", ")
-                                }
-                                if (updatedNote != currentFile.userNote) {
-                                    fileCacheDao.updateUserNote(currentFile.chatId, currentFile.messageId, updatedNote)
-                                    cloudSyncManager.noteUserNoteChanged(
-                                        currentFile.chatId,
-                                        currentFile.messageId,
-                                        updatedNote,
-                                    )
-                                    currentFile = currentFile.copy(userNote = updatedNote)
-                                }
-                                applied++
-                            }
-                        }
-                        SmartRuleAction.MOVE_TO_FOLDER -> {
-                            val targetChatId = rule.actionTarget.trim().toLongOrNull()
-                            if (targetChatId != null && targetChatId != 0L && targetChatId != currentFile.chatId) {
-                                when (val result = fileTransferOps.moveFile(currentFile, targetChatId)) {
-                                    is FileTransferOps.TransferResult.Success -> {
-                                        currentFile = result.resultEntity
-                                        applied++
-                                    }
-                                    is FileTransferOps.TransferResult.Rejected -> {
-                                        Log.w("SmartRulesEngine: rule ${rule.id} move rejected: ${result.reason}")
-                                    }
-                                    is FileTransferOps.TransferResult.Failed -> {
-                                        Log.w("SmartRulesEngine: rule ${rule.id} move failed: ${result.message}")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Log.w("SmartRulesEngine: rule ${rule.id} failed", t)
-                }
+                val (updated, didApply) = applySingleRule(rule, currentFile, localSourcePath)
+                currentFile = updated
+                if (didApply) applied++
             }
             applied
         }
+
+    /**
+     * Dry-run preview of how many cached library items match [conditionPattern], returning up
+     * to [sampleLimit] matching filenames.
+     */
+    suspend fun previewMatches(
+        conditionPattern: String,
+        sampleLimit: Int = 5,
+    ): RulePreviewResult {
+        if (validatePattern(conditionPattern) != null) return RulePreviewResult(0, emptyList())
+        val allFiles = withContext(dispatchers.io) { fileCacheDao.getAll() }
+        return withContext(dispatchers.default) {
+            val synthetic = SmartRuleEntity(
+                id = "preview",
+                name = "preview",
+                triggerKind = TRIGGER_UPLOAD_COMPLETE,
+                conditionPattern = conditionPattern.trim(),
+                actionKind = ACTION_STAR,
+                actionTarget = "",
+                enabled = true,
+                createdAtMs = 0L,
+            )
+            var matched = 0
+            val samples = ArrayList<String>(sampleLimit.coerceAtLeast(0))
+            for (item in allFiles) {
+                if (matches(synthetic, item, triggerKind = null)) {
+                    matched++
+                    if (samples.size < sampleLimit) {
+                        samples += item.fileName
+                    }
+                }
+            }
+            RulePreviewResult(matchedCount = matched, sampleNames = samples)
+        }
+    }
+
+    /**
+     * Executes [rule] retroactively across all currently cached library items and returns
+     * how many files had an action applied.
+     */
+    suspend fun runRuleOnExistingLibrary(rule: SmartRuleEntity): Int =
+        withContext(dispatchers.io) {
+            if (validatePattern(rule.conditionPattern) != null) return@withContext 0
+            val allFiles = fileCacheDao.getAll()
+            val activeRule = rule.copy(enabled = true)
+            var applied = 0
+            for (file in allFiles) {
+                if (!matches(activeRule, file, triggerKind = null)) continue
+                val (_, didApply) = applySingleRule(activeRule, file, localSourcePath = null)
+                if (didApply) applied++
+            }
+            applied
+        }
+
+    private suspend fun applySingleRule(
+        rule: SmartRuleEntity,
+        currentFile: FileCacheEntity,
+        localSourcePath: String?,
+    ): Pair<FileCacheEntity, Boolean> {
+        val action = SmartRuleAction.fromRaw(rule.actionKind) ?: return currentFile to false
+        return try {
+            when (action) {
+                SmartRuleAction.STAR -> {
+                    fileCacheDao.setStarred(currentFile.chatId, currentFile.messageId, true)
+                    cloudSyncManager.noteStarChanged(currentFile.chatId, currentFile.messageId, true)
+                    currentFile.copy(isStarred = true) to true
+                }
+                SmartRuleAction.PIN_OFFLINE -> {
+                    val validSrc = localSourcePath
+                        ?.takeIf { path -> File(path).let { it.isFile && it.length() > 0L } }
+                    val pinnedPath = if (validSrc != null) {
+                        offlinePinStore.pinFile(
+                            chatId = currentFile.chatId,
+                            messageId = currentFile.messageId,
+                            sourcePath = validSrc,
+                            fileName = currentFile.fileName,
+                        )
+                    } else {
+                        null
+                    }
+                    if (pinnedPath == null) {
+                        fileCacheDao.setPinnedOffline(currentFile.chatId, currentFile.messageId, true)
+                    }
+                    currentFile.copy(isPinnedOffline = true) to true
+                }
+                SmartRuleAction.TAG -> {
+                    val tag = rule.actionTarget.trim()
+                    if (tag.isNotEmpty()) {
+                        val existingParts = currentFile.userNote
+                            ?.split(',')
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            .orEmpty()
+                        val updatedNote = if (existingParts.any { it.equals(tag, ignoreCase = true) }) {
+                            existingParts.joinToString(", ")
+                        } else {
+                            (existingParts + tag).joinToString(", ")
+                        }
+                        val next = if (updatedNote != currentFile.userNote) {
+                            fileCacheDao.updateUserNote(currentFile.chatId, currentFile.messageId, updatedNote)
+                            cloudSyncManager.noteUserNoteChanged(
+                                currentFile.chatId,
+                                currentFile.messageId,
+                                updatedNote,
+                            )
+                            currentFile.copy(userNote = updatedNote)
+                        } else {
+                            currentFile
+                        }
+                        next to true
+                    } else {
+                        currentFile to false
+                    }
+                }
+                SmartRuleAction.MOVE_TO_FOLDER -> {
+                    val targetChatId = rule.actionTarget.trim().toLongOrNull()
+                    if (targetChatId != null && targetChatId != 0L && targetChatId != currentFile.chatId) {
+                        when (val result = fileTransferOps.moveFile(currentFile, targetChatId)) {
+                            is FileTransferOps.TransferResult.Success -> result.resultEntity to true
+                            is FileTransferOps.TransferResult.Rejected -> {
+                                Log.w("SmartRulesEngine: rule ${rule.id} move rejected: ${result.reason}")
+                                currentFile to false
+                            }
+                            is FileTransferOps.TransferResult.Failed -> {
+                                Log.w("SmartRulesEngine: rule ${rule.id} move failed: ${result.message}")
+                                currentFile to false
+                            }
+                        }
+                    } else {
+                        currentFile to false
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("SmartRulesEngine: rule ${rule.id} failed", t)
+            currentFile to false
+        }
+    }
 
     companion object {
         const val TRIGGER_UPLOAD_COMPLETE = "UPLOAD_COMPLETE"
@@ -128,6 +200,49 @@ class SmartRulesEngine @Inject constructor(
         const val ACTION_PIN_OFFLINE = "PIN_OFFLINE"
         const val ACTION_MOVE_TO_FOLDER = "MOVE_TO_FOLDER"
         const val ACTION_TAG = "TAG"
+
+        fun validatePattern(conditionPattern: String): String? {
+            val tokens = conditionPattern
+                .split(',', ' ')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return "Pattern cannot be empty"
+            for (token in tokens) {
+                val lower = token.lowercase(Locale.US)
+                when {
+                    lower.startsWith("ext:") -> {
+                        val wants = lower.removePrefix("ext:")
+                            .split('|')
+                            .map { it.trim().trimStart('.') }
+                            .filter { it.isNotEmpty() }
+                        if (wants.isEmpty()) return "Add extensions after ext: (e.g. ext:pdf|docx)"
+                    }
+                    lower.startsWith("name:") -> {
+                        if (lower.removePrefix("name:").isBlank()) return "Add filename glob after name:"
+                    }
+                    lower.startsWith("mime:") -> {
+                        if (lower.removePrefix("mime:").isBlank()) return "Add MIME pattern after mime:"
+                    }
+                    lower.startsWith("tag:") -> {
+                        if (lower.removePrefix("tag:").isBlank()) return "Add tag text after tag:"
+                    }
+                    lower.startsWith("size:>") -> {
+                        if (parseSizeBytes(lower.removePrefix("size:>")) == null) {
+                            return "Invalid size filter (use e.g. size:>50mb)"
+                        }
+                    }
+                    lower.startsWith("size:<") -> {
+                        if (parseSizeBytes(lower.removePrefix("size:<")) == null) {
+                            return "Invalid size filter (use e.g. size:<5mb)"
+                        }
+                    }
+                    lower.startsWith("size:") -> {
+                        return "Use size:> or size:< (e.g. size:>50mb)"
+                    }
+                }
+            }
+            return null
+        }
 
         fun matches(
             rule: SmartRuleEntity,

@@ -8,33 +8,43 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,10 +53,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tgdrive.core.db.entity.FolderEntity
+import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.SmartRulesEngine
+import com.tgdrive.designsystem.theme.TgShapes
+import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,7 +74,9 @@ fun SmartRulesScreen(
     val folders by vm.folders.collectAsStateWithLifecycle()
     val inboxStatus by vm.inboxStatus.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val runningRuleId by vm.runningRuleId.collectAsStateWithLifecycle()
+    var showEditorSheet by remember { mutableStateOf(false) }
+    var editingRule by remember { mutableStateOf<SmartRuleEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -75,7 +93,12 @@ fun SmartRulesScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
+            FloatingActionButton(
+                onClick = {
+                    editingRule = null
+                    showEditorSheet = true
+                },
+            ) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.smart_rules_add))
             }
         },
@@ -89,7 +112,10 @@ fun SmartRulesScreen(
         ) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -155,17 +181,51 @@ fun SmartRulesScreen(
                     }
                     else -> rule.actionKind
                 }
+                val isRunning = runningRuleId == rule.id
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(rule.name, fontWeight = FontWeight.Medium)
                             Text(
                                 text = "${rule.conditionPattern} → $actionSummary",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { vm.runRuleNow(rule) },
+                            enabled = runningRuleId == null,
+                        ) {
+                            if (isRunning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.smart_rules_run_now),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                editingRule = rule
+                                showEditorSheet = true
+                            },
+                        ) {
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = stringResource(R.string.smart_rules_edit),
                             )
                         }
                         Switch(checked = rule.enabled, onCheckedChange = { vm.toggleRule(rule.id, it) })
@@ -181,107 +241,231 @@ fun SmartRulesScreen(
         }
     }
 
-    if (showCreateDialog) {
-        var name by remember { mutableStateOf("") }
-        var pattern by remember { mutableStateOf("ext:pdf") }
-        var action by remember { mutableStateOf(SmartRulesEngine.ACTION_STAR) }
-        var target by remember { mutableStateOf("") }
-        val nonVaultFolders = remember(folders) { folders.filter { !it.isVault } }
-        val needsTarget = action == SmartRulesEngine.ACTION_TAG || action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER
-        val canSave = pattern.isNotBlank() && (!needsTarget || target.isNotBlank())
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = { Text(stringResource(R.string.smart_rules_new_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.smart_rules_name_label)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = pattern,
-                        onValueChange = { pattern = it },
-                        label = { Text(stringResource(R.string.smart_rules_pattern_label)) },
-                        singleLine = true,
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(
-                            SmartRulesEngine.ACTION_STAR to stringResource(R.string.smart_rules_action_star),
-                            SmartRulesEngine.ACTION_PIN_OFFLINE to stringResource(R.string.smart_rules_action_offline),
-                            SmartRulesEngine.ACTION_TAG to stringResource(R.string.smart_rules_action_tag),
-                            SmartRulesEngine.ACTION_MOVE_TO_FOLDER to stringResource(R.string.smart_rules_action_move),
-                        ).forEach { (k, label) ->
-                            FilterChip(
-                                selected = action == k,
-                                onClick = {
-                                    action = k
-                                    target = if (k == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
-                                        nonVaultFolders.firstOrNull()?.channelId?.toString().orEmpty()
-                                    } else {
-                                        ""
-                                    }
-                                },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    if (action == SmartRulesEngine.ACTION_TAG) {
-                        OutlinedTextField(
-                            value = target,
-                            onValueChange = { target = it },
-                            label = { Text(stringResource(R.string.smart_rules_tag_label)) },
-                            singleLine = true,
-                        )
-                    } else if (action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
-                        if (nonVaultFolders.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.smart_rules_no_folders),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.smart_rules_dest_folder),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(nonVaultFolders, key = { it.channelId }) { folder ->
-                                    val cidStr = folder.channelId.toString()
-                                    FilterChip(
-                                        selected = target == cidStr,
-                                        onClick = { target = cidStr },
-                                        label = { Text(folder.title) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                }
+    if (showEditorSheet) {
+        SmartRuleEditorSheet(
+            editingRule = editingRule,
+            folders = folders,
+            onPreviewPattern = { pat -> vm.previewPattern(pat) },
+            onSave = { name, pattern, action, target ->
+                val cur = editingRule
+                vm.saveRule(
+                    existingId = cur?.id,
+                    name = name,
+                    conditionPattern = pattern,
+                    actionKind = action,
+                    actionTarget = target,
+                    enabled = cur?.enabled ?: true,
+                    createdAtMs = cur?.createdAtMs ?: System.currentTimeMillis(),
+                )
+                showEditorSheet = false
+                editingRule = null
             },
-            confirmButton = {
+            onDismiss = {
+                showEditorSheet = false
+                editingRule = null
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SmartRuleEditorSheet(
+    editingRule: SmartRuleEntity?,
+    folders: List<FolderEntity>,
+    onPreviewPattern: suspend (String) -> SmartRulesEngine.RulePreviewResult,
+    onSave: (name: String, pattern: String, action: String, target: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(editingRule?.id) { mutableStateOf(editingRule?.name.orEmpty()) }
+    var pattern by remember(editingRule?.id) {
+        mutableStateOf(editingRule?.conditionPattern ?: "ext:pdf")
+    }
+    var action by remember(editingRule?.id) {
+        mutableStateOf(editingRule?.actionKind ?: SmartRulesEngine.ACTION_STAR)
+    }
+    var target by remember(editingRule?.id) { mutableStateOf(editingRule?.actionTarget.orEmpty()) }
+    var preview by remember { mutableStateOf<SmartRulesEngine.RulePreviewResult?>(null) }
+
+    val nonVaultFolders = remember(folders) { folders.filter { !it.isVault } }
+    val patternError = remember(pattern) { SmartRulesEngine.validatePattern(pattern) }
+    val needsTarget = action == SmartRulesEngine.ACTION_TAG ||
+        action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER
+    val canSave = patternError == null && (!needsTarget || target.isNotBlank())
+
+    LaunchedEffect(pattern, patternError) {
+        if (patternError != null) {
+            preview = null
+            return@LaunchedEffect
+        }
+        delay(250L)
+        preview = onPreviewPattern(pattern)
+    }
+
+    val presets = listOf(
+        R.string.smart_rules_preset_pdfs to "ext:pdf",
+        R.string.smart_rules_preset_large_videos to "mime:video/* size:>50mb",
+        R.string.smart_rules_preset_screenshots to "name:*screenshot*",
+        R.string.smart_rules_preset_receipts to "tag:receipt",
+        R.string.smart_rules_preset_archives to "ext:zip|rar|7z",
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TgShapes.BottomSheet,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (editingRule != null) R.string.smart_rules_edit_title else R.string.smart_rules_new_title,
+                ),
+                style = TgTypography.Display.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.smart_rules_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.smart_rules_presets_label),
+                style = TgTypography.Caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(presets, key = { it.second }) { (labelRes, presetPattern) ->
+                    FilterChip(
+                        selected = pattern.trim() == presetPattern,
+                        onClick = { pattern = presetPattern },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = pattern,
+                onValueChange = { pattern = it },
+                label = { Text(stringResource(R.string.smart_rules_pattern_label)) },
+                isError = patternError != null,
+                supportingText = patternError?.let { err -> { Text(err) } },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            preview?.let { snap ->
+                Surface(
+                    shape = TgShapes.Card,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (snap.matchedCount > 0) {
+                                stringResource(R.string.smart_rules_preview_matches, snap.matchedCount)
+                            } else {
+                                stringResource(R.string.smart_rules_preview_none)
+                            },
+                            style = TgTypography.Caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (snap.sampleNames.isNotEmpty()) {
+                            Text(
+                                text = snap.sampleNames.take(3).joinToString(" · "),
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    SmartRulesEngine.ACTION_STAR to stringResource(R.string.smart_rules_action_star),
+                    SmartRulesEngine.ACTION_PIN_OFFLINE to stringResource(R.string.smart_rules_action_offline),
+                    SmartRulesEngine.ACTION_TAG to stringResource(R.string.smart_rules_action_tag),
+                    SmartRulesEngine.ACTION_MOVE_TO_FOLDER to stringResource(R.string.smart_rules_action_move),
+                ).forEach { (k, label) ->
+                    FilterChip(
+                        selected = action == k,
+                        onClick = {
+                            action = k
+                            target = if (k == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
+                                nonVaultFolders.firstOrNull()?.channelId?.toString().orEmpty()
+                            } else {
+                                ""
+                            }
+                        },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            if (action == SmartRulesEngine.ACTION_TAG) {
+                OutlinedTextField(
+                    value = target,
+                    onValueChange = { target = it },
+                    label = { Text(stringResource(R.string.smart_rules_tag_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (action == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
+                if (nonVaultFolders.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.smart_rules_no_folders),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.smart_rules_dest_folder),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(nonVaultFolders, key = { it.channelId }) { folder ->
+                            val cidStr = folder.channelId.toString()
+                            FilterChip(
+                                selected = target == cidStr,
+                                onClick = { target = cidStr },
+                                label = { Text(folder.title) },
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.smart_rules_cancel))
+                }
+                Spacer(Modifier.size(8.dp))
                 val defaultRuleName = stringResource(R.string.smart_rules_default_name, pattern)
                 Button(
                     enabled = canSave,
-                    onClick = {
-                        vm.addRule(name.ifBlank { defaultRuleName }, pattern, action, target)
-                        showCreateDialog = false
-                    },
+                    onClick = { onSave(name.ifBlank { defaultRuleName }, pattern, action, target) },
                 ) {
                     Text(stringResource(R.string.smart_rules_save))
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
-                    Text(stringResource(R.string.smart_rules_cancel))
-                }
-            },
-        )
+            }
+            Spacer(Modifier.height(4.dp))
+        }
     }
 }

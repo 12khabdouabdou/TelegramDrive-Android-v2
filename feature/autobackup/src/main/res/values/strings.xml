@@ -163,4 +163,20 @@
     <string name="backup_passphrase_error_empty">Passphrase cannot be empty</string>
     <string name="backup_passphrase_error_short">Use at least 8 characters</string>
     <string name="backup_passphrase_error_mismatch">Passphrases do not match</string>
+    <string name="backup_checklist_title">Setup checklist</string>
+    <string name="backup_checklist_folders">Watched folders &amp; storage permission</string>
+    <string name="backup_checklist_destination">Backup destination ready</string>
+    <string name="backup_checklist_battery">Background battery unrestricted</string>
+    <string name="backup_checklist_add_fix">Configure</string>
+    <string name="backup_pause_schedule">Pause schedule</string>
+    <string name="backup_resume_schedule">Resume schedule</string>
+    <string name="backup_stop_active_run">Stop active run</string>
+    <string name="backup_schedule_paused_note">Scheduled runs are paused; manual runs still work.</string>
+    <string name="backup_schedule_active_note">Schedule is active; Run backup now starts an immediate upload.</string>
+    <string name="backup_failed_summary_title">%1$d file(s) failed in last run</string>
+    <string name="backup_failed_tap_inspect">Tap to inspect failing files &amp; errors</string>
+    <string name="backup_failed_tap_collapse">Tap to hide details</string>
+    <string name="backup_view_full_log">View log</string>
+    <string name="backup_smart_rules_title">Smart Automation Rules</string>
+    <string name="backup_smart_rules_desc">Auto-star, tag, or route uploaded &amp; backed-up files</string>
 </resources>

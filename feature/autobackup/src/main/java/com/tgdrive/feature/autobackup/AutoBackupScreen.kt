@@ -31,11 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
@@ -48,7 +46,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Visibility
@@ -57,12 +54,10 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,7 +76,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -98,7 +92,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.BackupMediaFilter
@@ -128,6 +121,7 @@ private val FOLDER_PRESETS = listOf(
 fun AutoBackupScreen(
     onOpenHistory: () -> Unit = {},
     onOpenFreeUpSpace: () -> Unit = {},
+    onOpenSmartRules: () -> Unit = {},
     vm: AutoBackupViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -140,6 +134,7 @@ fun AutoBackupScreen(
     var showTimePickerDialog by remember { mutableStateOf(false) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var pendingEnableEncryptAll by remember { mutableStateOf(false) }
+    var pendingEncryptFolderUri by remember { mutableStateOf<String?>(null) }
     var targetOverrideUri by remember { mutableStateOf<String?>(null) }
     var permissionVersion by remember { mutableIntStateOf(0) }
     var dismissBatteryBanner by remember { mutableStateOf(false) }
@@ -250,9 +245,14 @@ fun AutoBackupScreen(
                     pendingEnableEncryptAll = false
                     vm.setEncryptAll(true)
                 }
+                pendingEncryptFolderUri?.let { uriToEncrypt ->
+                    pendingEncryptFolderUri = null
+                    vm.toggleFolderEncrypted(uriToEncrypt)
+                }
             },
             onDismiss = {
                 pendingEnableEncryptAll = false
+                pendingEncryptFolderUri = null
                 showPassphraseDialog = false
             },
         )
@@ -470,62 +470,66 @@ fun AutoBackupScreen(
             )
         }
 
+        // ---- Smart Rules shortcut
+        item {
+            ShortcutCard(
+                icon = Icons.Filled.AutoAwesome,
+                tint = MaterialTheme.colorScheme.secondary,
+                title = stringResource(R.string.backup_smart_rules_title),
+                subtitle = stringResource(R.string.backup_smart_rules_desc),
+                onClick = onOpenSmartRules,
+            )
+        }
+
         if (prefs.backupEnabled) {
-            // ---- Run / Pause / Cancel controls
+            // ---- Setup Checklist
+            val anyPermIssue = prefs.backupFolderUris.any { uriStr ->
+                val perm = persistedPermissions[uriStr]
+                perm?.isReadPermission != true || state.folderStats[uriStr]?.permissionLost == true
+            }
             item {
-                val hasFolders = prefs.backupFolderUris.isNotEmpty()
-                val isActive = activeJob?.phase?.isActive == true
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (prefs.backupPaused) {
-                            OutlinedButton(
-                                onClick = { vm.setPaused(false) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                Text(" " + stringResource(R.string.backup_resume), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BackupSetupChecklistCard(
+                    hasFolders = prefs.backupFolderUris.isNotEmpty(),
+                    hasPermissionIssue = anyPermIssue,
+                    hasDestinationReady = true,
+                    ignoringBatteryOpt = ignoringBatteryOpt,
+                    onAddFolder = { pickFolderLauncher.launch(null) },
+                    onFixBattery = {
+                        val pkgUri = Uri.parse("package:${context.packageName}")
+                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+                        val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+                        runCatching { context.startActivity(directIntent) }
+                            .onFailure {
+                                runCatching { context.startActivity(fallbackIntent) }
+                                    .onFailure { runCatching { context.startActivity(detailsIntent) } }
                             }
-                        } else {
-                            OutlinedButton(
-                                onClick = { vm.setPaused(true) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.Pause, contentDescription = null)
-                                Text(" " + stringResource(R.string.backup_pause), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+                    },
+                )
+            }
 
-                        if (isActive) {
-                            OutlinedButton(
-                                onClick = { vm.cancelActive() },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.Cancel, contentDescription = null)
-                                Text(" " + stringResource(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        } else {
-                            Button(
-                                onClick = { vm.runNow() },
-                                enabled = hasFolders,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Filled.Bolt, contentDescription = null)
-                                Text(" " + stringResource(R.string.backup_run_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+            // ---- Schedule Pause vs Active Job Controls
+            item {
+                BackupControlsAndScheduleCard(
+                    backupPaused = prefs.backupPaused,
+                    isJobActive = activeJob?.phase?.isActive == true,
+                    hasFolders = prefs.backupFolderUris.isNotEmpty(),
+                    onToggleSchedulePaused = vm::setPaused,
+                    onRunNow = { vm.runNow() },
+                    onCancelActive = { vm.cancelActive() },
+                )
+            }
 
-                    if (!hasFolders) {
-                        Text(
-                            text = stringResource(R.string.backup_no_folders_hint),
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            // ---- Failed files inspection + Retry Failed
+            item {
+                BackupFailedFilesCard(
+                    lastLog = lastLog,
+                    isJobActive = activeJob?.phase?.isActive == true,
+                    onRetryFailed = { paths, sourceJobId ->
+                        vm.retryFailed(paths, sourceJobId = sourceJobId)
+                    },
+                    onOpenHistory = onOpenHistory,
+                )
             }
 
             // ---- Live progress card (with speed, ETA, overall progress & current file thumbnail)
@@ -675,7 +679,16 @@ fun AutoBackupScreen(
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = { vm.toggleFolderEncrypted(uriStr) }) {
+                                        IconButton(
+                                            onClick = {
+                                                if (!isEncrypted && !state.hasVaultPassphrase) {
+                                                    pendingEncryptFolderUri = uriStr
+                                                    showPassphraseDialog = true
+                                                } else {
+                                                    vm.toggleFolderEncrypted(uriStr)
+                                                }
+                                            },
+                                        ) {
                                             Icon(
                                                 imageVector = if (isEncrypted) Icons.Filled.Lock else Icons.Filled.LockOpen,
                                                 contentDescription = stringResource(R.string.backup_encrypt_folder),
@@ -1365,274 +1378,6 @@ private fun ScheduleTimePickerDialog(
             }
         },
     )
-}
-
-@Composable
-private fun ProgressCard(
-    phase: BackupPhase,
-    onCancel: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(20.dp),
-    ) {
-        Column {
-            when (phase) {
-                is BackupPhase.Idle -> Unit
-
-                is BackupPhase.Scanning -> {
-                    ProgressHeader(
-                        icon = {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.tertiary,
-                                strokeWidth = 2.dp,
-                            )
-                        },
-                        title = stringResource(R.string.backup_phase_scanning),
-                        subtitle = stringResource(
-                            R.string.backup_phase_scanning_sub,
-                            phase.foldersDone,
-                            phase.foldersTotal,
-                            phase.filesFound,
-                        ),
-                    )
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    )
-                    CancelRow(onCancel)
-                }
-
-                is BackupPhase.Diffing -> {
-                    ProgressHeader(
-                        icon = {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.tertiary,
-                                strokeWidth = 2.dp,
-                            )
-                        },
-                        title = stringResource(R.string.backup_phase_diffing),
-                        subtitle = stringResource(R.string.backup_phase_diffing_sub, phase.filesFound),
-                    )
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    )
-                    CancelRow(onCancel)
-                }
-
-                is BackupPhase.Uploading -> {
-                    val speedSuffix = buildString {
-                        if (phase.speedBytesPerSec > 0L) {
-                            append(" · ")
-                            append(phase.speedBytesPerSec.toHumanSize())
-                            append("/s")
-                        }
-                        if (phase.etaSeconds > 0L) {
-                            append(" · ~")
-                            append(BackupOrchestrator.formatEtaShort(phase.etaSeconds))
-                        }
-                    }
-                    val subtitle = if (phase.bytesTotal > 0L) {
-                        stringResource(
-                            R.string.backup_phase_uploading_sub,
-                            phase.fileName.orEmpty(),
-                            phase.bytesSent.toHumanSize(),
-                            phase.bytesTotal.toHumanSize(),
-                        ) + speedSuffix
-                    } else {
-                        phase.fileName.orEmpty() + speedSuffix
-                    }
-                    ProgressHeader(
-                        icon = {
-                            val localThumb = phase.currentLocalUri
-                            if (!localThumb.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = localThumb,
-                                    contentDescription = phase.fileName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
-                                )
-                            } else {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 2.dp,
-                                )
-                            }
-                        },
-                        title = stringResource(R.string.backup_phase_uploading, phase.current, phase.total),
-                        subtitle = subtitle,
-                    )
-                    val overallFraction = when {
-                        phase.totalBytesAll > 0L -> (phase.totalBytesUploaded.toFloat() / phase.totalBytesAll.toFloat()).coerceIn(0f, 1f)
-                        phase.bytesTotal > 0L -> (phase.bytesSent.toFloat() / phase.bytesTotal.toFloat()).coerceIn(0f, 1f)
-                        phase.total > 0 -> (phase.current.toFloat() / phase.total.toFloat()).coerceIn(0f, 1f)
-                        else -> 0f
-                    }
-                    if (phase.totalBytesAll > 0L) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.backup_overall_bytes,
-                                phase.totalBytesUploaded.toHumanSize(),
-                                phase.totalBytesAll.toHumanSize(),
-                            ),
-                            style = TgTypography.Mono,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { overallFraction },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    )
-                    CancelRow(onCancel)
-                }
-
-                is BackupPhase.Finalizing -> {
-                    ProgressHeader(
-                        icon = {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.tertiary,
-                                strokeWidth = 2.dp,
-                            )
-                        },
-                        title = stringResource(R.string.backup_phase_finalizing),
-                        subtitle = stringResource(
-                            R.string.backup_phase_finalizing_sub,
-                            phase.uploaded,
-                            phase.skipped,
-                            phase.total,
-                        ),
-                    )
-                }
-
-                is BackupPhase.Done -> {
-                    val failed = phase.failed
-                    val tint = if (failed == 0) MaterialTheme.colorScheme.secondary else WarningAmber
-                    ProgressHeader(
-                        icon = {
-                            Icon(
-                                imageVector = if (failed == 0) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        title = stringResource(if (failed == 0) R.string.backup_phase_done else R.string.backup_phase_partial),
-                        subtitle = stringResource(
-                            R.string.backup_phase_done_sub,
-                            phase.uploaded,
-                            phase.skipped,
-                            phase.failed,
-                        ),
-                    )
-                    DismissRow(onDismiss)
-                }
-
-                is BackupPhase.Cancelled -> {
-                    ProgressHeader(
-                        icon = {
-                            Icon(
-                                Icons.Filled.Cancel,
-                                contentDescription = null,
-                                tint = WarningAmber,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        title = stringResource(R.string.backup_phase_cancelled),
-                        subtitle = stringResource(
-                            R.string.backup_phase_cancelled_sub,
-                            phase.uploaded,
-                            phase.total,
-                        ),
-                    )
-                    DismissRow(onDismiss)
-                }
-
-                is BackupPhase.Failed -> {
-                    ProgressHeader(
-                        icon = {
-                            Icon(
-                                Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        title = stringResource(R.string.backup_phase_failed),
-                        subtitle = phase.message,
-                    )
-                    DismissRow(onDismiss)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProgressHeader(
-    icon: @Composable () -> Unit,
-    title: String,
-    subtitle: String,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        icon()
-        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(
-                text = title,
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = TgTypography.Display.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CancelRow(onCancel: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        TextButton(onClick = onCancel) {
-            Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.error)
-        }
-    }
-}
-
-@Composable
-private fun DismissRow(onDismiss: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        TextButton(onClick = onDismiss) {
-            Text(stringResource(R.string.backup_dismiss), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
 }
 
 @Composable

@@ -21,13 +21,15 @@ import java.util.UUID
 import javax.inject.Inject
 
 /**
- * ViewModel managing Smart Automation Rules and the Saved Messages #hashtag inbox scan.
+ * ViewModel managing Smart Automation Rules, live dry-run matching, retroactive library
+ * execution, and the Saved Messages #hashtag inbox scan.
  */
 @HiltViewModel
 class SmartRulesViewModel @Inject constructor(
     private val smartRuleDao: SmartRuleDao,
     private val folderDao: FolderDao,
     private val savedMessagesInboxService: SavedMessagesInboxService,
+    private val smartRulesEngine: SmartRulesEngine,
     private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
 
@@ -43,11 +45,32 @@ class SmartRulesViewModel @Inject constructor(
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
+    private val _runningRuleId = MutableStateFlow<String?>(null)
+    val runningRuleId: StateFlow<String?> = _runningRuleId.asStateFlow()
+
     fun addRule(name: String, conditionPattern: String, actionKind: String, actionTarget: String) {
+        saveRule(
+            existingId = null,
+            name = name,
+            conditionPattern = conditionPattern,
+            actionKind = actionKind,
+            actionTarget = actionTarget,
+        )
+    }
+
+    fun saveRule(
+        existingId: String?,
+        name: String,
+        conditionPattern: String,
+        actionKind: String,
+        actionTarget: String,
+        enabled: Boolean = true,
+        createdAtMs: Long = System.currentTimeMillis(),
+    ) {
         val cleanName = name.trim()
         val cleanPattern = conditionPattern.trim()
         val cleanTarget = actionTarget.trim()
-        if (cleanName.isBlank() || cleanPattern.isBlank()) return
+        if (cleanName.isBlank() || SmartRulesEngine.validatePattern(cleanPattern) != null) return
         if (
             (actionKind == SmartRulesEngine.ACTION_TAG || actionKind == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) &&
             cleanTarget.isBlank()
@@ -57,16 +80,36 @@ class SmartRulesViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             smartRuleDao.upsert(
                 SmartRuleEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = existingId ?: UUID.randomUUID().toString(),
                     name = cleanName,
                     triggerKind = SmartRulesEngine.TRIGGER_UPLOAD_COMPLETE,
                     conditionPattern = cleanPattern,
                     actionKind = actionKind,
                     actionTarget = cleanTarget,
-                    enabled = true,
-                    createdAtMs = System.currentTimeMillis(),
+                    enabled = enabled,
+                    createdAtMs = createdAtMs,
                 ),
             )
+        }
+    }
+
+    suspend fun previewPattern(pattern: String): SmartRulesEngine.RulePreviewResult =
+        smartRulesEngine.previewMatches(pattern)
+
+    fun runRuleNow(rule: SmartRuleEntity) {
+        if (_runningRuleId.value != null) return
+        viewModelScope.launch(dispatchers.io) {
+            _runningRuleId.value = rule.id
+            try {
+                val applied = smartRulesEngine.runRuleOnExistingLibrary(rule)
+                _inboxStatus.value = "Applied \"${rule.name}\" to $applied file(s)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _inboxStatus.value = "Rule run failed: ${t.message ?: "Unknown error"}"
+            } finally {
+                _runningRuleId.value = null
+            }
         }
     }
 

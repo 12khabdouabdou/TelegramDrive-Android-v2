@@ -141,6 +141,7 @@ fun PhotosTimelineScreen(
     },
     onOpenFreeUpSpace: () -> Unit = {},
     onOpenAutoBackup: () -> Unit = {},
+    onOpenSmartRules: () -> Unit = {},
     vm: PhotosTimelineViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -1191,6 +1192,7 @@ fun PhotosTimelineScreen(
             media = state.allMedia,
             onTrashItems = vm::trashCustomList,
             onOpenFreeUpSpace = onOpenFreeUpSpace,
+            onOpenSmartRules = onOpenSmartRules,
             onScanSimilar = vm::scanSimilarShots,
             onOpenMedia = { item ->
                 showHygieneSheet = false

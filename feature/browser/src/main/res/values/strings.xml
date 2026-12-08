@@ -658,4 +658,15 @@
     <string name="people_merge_confirm_body">All %1$d photo(s) labeled \"%2$s\" will be combined into \"%3$s\".</string>
     <string name="people_merged_snackbar">Merged into %1$s</string>
     <string name="people_undo">Undo</string>
+    <string name="smart_rules_edit_title">Edit Smart Rule</string>
+    <string name="smart_rules_presets_label">Condition presets</string>
+    <string name="smart_rules_preset_pdfs">PDFs</string>
+    <string name="smart_rules_preset_large_videos">Large videos</string>
+    <string name="smart_rules_preset_screenshots">Screenshots</string>
+    <string name="smart_rules_preset_receipts">Receipts</string>
+    <string name="smart_rules_preset_archives">Archives</string>
+    <string name="smart_rules_preview_matches">Matches %1$d file(s) in your library</string>
+    <string name="smart_rules_preview_none">No matching files in current library</string>
+    <string name="smart_rules_run_now">Run on existing library</string>
+    <string name="smart_rules_edit">Edit rule</string>
 </resources>

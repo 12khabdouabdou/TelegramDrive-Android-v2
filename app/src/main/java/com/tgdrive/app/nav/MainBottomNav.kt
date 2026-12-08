@@ -278,6 +278,7 @@ fun MainBottomNav(
                     onOpenTimelineImage = onOpenTimelineImage,
                     onOpenFreeUpSpace = onOpenFreeUpSpace,
                     onOpenAutoBackup = { navigateToTab(nav, Tab.BACKUP.route) },
+                    onOpenSmartRules = onOpenSmartRules,
                 )
             }
             composable(Tab.TRANSFERS.route) {
@@ -302,6 +303,7 @@ fun MainBottomNav(
                 AutoBackupScreen(
                     onOpenHistory = onOpenHistory,
                     onOpenFreeUpSpace = onOpenFreeUpSpace,
+                    onOpenSmartRules = onOpenSmartRules,
                 )
             }
 
