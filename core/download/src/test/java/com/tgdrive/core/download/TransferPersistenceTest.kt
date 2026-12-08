@@ -184,7 +184,7 @@ class TransferPersistenceTest {
             coEvery { getAll() } returns emptyList()
         }
         val tg = mockk<TelegramClient>(relaxed = true) {
-            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.Idle)
+            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.WaitInitialization)
         }
         val tracker = UploadTracker(ctx)
         tracker.start("ul_fail", "bad.bin", 100L, chatId = 5L)
@@ -228,7 +228,7 @@ class TransferPersistenceTest {
         val queueFile = File(ctx.filesDir, "download_queue.json")
         val store = DownloadQueueStore.createForTest(queueFile)
         val tg = mockk<TelegramClient>(relaxed = true) {
-            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.Idle)
+            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.WaitInitialization)
             every { downloadFile(any(), any()) } returns emptyFlow()
         }
         val pinStore = mockk<OfflinePinStore>(relaxed = true) {
