@@ -30,7 +30,12 @@ class UploadTracker @Inject constructor(
     constructor(ctx: Context) : this(
         ctx = ctx,
         queueStore = UploadQueueStore.createForTest(
-            File(ctx.filesDir ?: ctx.cacheDir ?: File("build/tmp"), "upload_queue.json"),
+            File(
+                ctx.filesDir?.takeIf { runCatching { it.path }.getOrNull() != null }
+                    ?: ctx.cacheDir?.takeIf { runCatching { it.path }.getOrNull() != null }
+                    ?: File("build/tmp"),
+                "upload_queue.json",
+            ),
         ),
         dispatchers = DefaultDispatchersProvider(),
     )

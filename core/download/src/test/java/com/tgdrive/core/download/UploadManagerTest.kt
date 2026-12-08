@@ -50,7 +50,9 @@ class UploadManagerTest {
         }
 
     private fun fakeContext(cacheRoot: File): Context = mockk(relaxed = true) {
+        val filesRoot = File(cacheRoot.parentFile ?: cacheRoot, "files").apply { mkdirs() }
         every { cacheDir } returns cacheRoot
+        every { filesDir } returns filesRoot
     }
 
     private fun fakeKeystoreHelper(): KeystoreHelper {
