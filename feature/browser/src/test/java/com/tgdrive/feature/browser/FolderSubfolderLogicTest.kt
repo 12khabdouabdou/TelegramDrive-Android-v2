@@ -236,6 +236,7 @@ class FolderSubfolderLogicTest {
             mediaThumbnailCache = mediaThumbnailCache,
             bulkDeleteManager = bulkDeleteManager,
             fileTransferOps = mockk<FileTransferOps>(relaxed = true),
+            batchExportManager = mockk<com.tgdrive.core.download.BatchExportManager>(relaxed = true),
             appContext = appContext,
         )
 

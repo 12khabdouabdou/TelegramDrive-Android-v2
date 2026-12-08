@@ -514,7 +514,8 @@ class RootViewModel @Inject constructor(
                     return@launch
                 }
                 val parsedUris = uris.map { android.net.Uri.parse(it) }
-                val fileItems = uploadManager.resolveFileItems(parsedUris)
+                val durableUris = uploadManager.stageSharedUris(parsedUris)
+                val fileItems = uploadManager.resolveFileItems(durableUris)
                 val encSpec = UploadEncryptionSpec(
                     enabled = encryptFiles,
                     useSavedPassphrase = useSavedPassphrase,

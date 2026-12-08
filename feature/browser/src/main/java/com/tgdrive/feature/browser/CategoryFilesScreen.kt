@@ -94,6 +94,8 @@ import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.BatchExportDraft
+import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
@@ -104,6 +106,7 @@ import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -149,6 +152,7 @@ class CategoryFilesViewModel @Inject constructor(
     private val backupCrypto: BackupCrypto,
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val quickFileActions: QuickFileActions,
+    val batchExportManager: BatchExportManager,
     private val preferences: AppPreferences,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val appContext: Context,
@@ -313,6 +317,21 @@ class CategoryFilesViewModel @Inject constructor(
         targets.forEach { quickFileActions.downloadFile(it) }
         _selected.value = emptySet()
         _snackbar.value = appContext.getString(R.string.vault_download_enqueued_count, targets.size)
+    }
+
+    fun prepareExportForSelection(categoryTitle: String): BatchExportDraft? {
+        val selected = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
+        if (targets.isEmpty()) {
+            _snackbar.value = appContext.getString(R.string.browser_export_empty)
+            return null
+        }
+        return BatchExportDraft(
+            title = if (targets.size == 1) targets.first().fileName else "${targets.size} selected files",
+            items = targets,
+            baseVirtualPath = "",
+            defaultSubfolderName = categoryTitle.ifBlank { "TelegramDrive" },
+        )
     }
 
     fun starSelected() {
@@ -549,6 +568,7 @@ fun CategoryFilesScreen(
     var showMultiMoveSheet by remember { mutableStateOf(false) }
     var detailsItem by remember { mutableStateOf<FileCacheEntity?>(null) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
+    var batchExportDraft by remember { mutableStateOf<BatchExportDraft?>(null) }
     val savedTitle = stringResource(R.string.browser_saved_messages)
     val selectionMode = state.selectedIds.isNotEmpty()
 
@@ -720,9 +740,19 @@ fun CategoryFilesScreen(
         },
         bottomBar = {
             if (selectionMode) {
+                val hasSelectedEncrypted = state.items.any {
+                    (it.chatId to it.messageId) in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
+                }
+                val categoryTitle = stringResource(titleRes)
                 FolderMultiSelectBottomBar(
-                    hasSelectedEncrypted = false,
+                    hasSelectedEncrypted = hasSelectedEncrypted,
                     onDownload = vm::downloadSelected,
+                    onSaveToFolder = {
+                        batchExportDraft = vm.prepareExportForSelection(categoryTitle)
+                    },
+                    onDecrypt = {
+                        batchExportDraft = vm.prepareExportForSelection(categoryTitle)
+                    },
                     onStar = vm::starSelected,
                     onPinOffline = vm::pinSelectedOffline,
                     onMove = { showMultiMoveSheet = true },
@@ -898,6 +928,13 @@ fun CategoryFilesScreen(
             onDismiss = { decryptedImageViewerPath = null },
         )
     }
+
+    BatchExportHost(
+        draft = batchExportDraft,
+        batchExportManager = vm.batchExportManager,
+        onClearDraft = { batchExportDraft = null },
+        onExportStarted = { vm.clearSelection() },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

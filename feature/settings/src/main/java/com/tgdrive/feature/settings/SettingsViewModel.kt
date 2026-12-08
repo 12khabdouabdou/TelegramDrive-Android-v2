@@ -410,6 +410,9 @@ class SettingsViewModel @Inject constructor(
                     try { uploadManager.cancelAll() } catch (t: Throwable) {
                         Log.w("logout: uploadManager.cancelAll failed", t)
                     }
+                    try { uploadManager.clearCompletedUploads() } catch (t: Throwable) {
+                        Log.w("logout: uploadManager.clearCompletedUploads failed", t)
+                    }
                     try { downloadManager.clearCache() } catch (t: Throwable) {
                         Log.w("logout: downloadManager.clearCache failed", t)
                     }

@@ -291,6 +291,12 @@
     <string name="browser_batch_decrypt_progress">Decrypting %1$d / %2$d…</string>
     <string name="browser_batch_decrypt_done">Decrypted %1$d file(s) to Downloads</string>
     <string name="browser_batch_decrypt_partial">Decrypted %1$d of %2$d file(s)</string>
+    <string name="browser_export_folder_action">Download &amp; Save folder…</string>
+    <string name="browser_export_subfolder_action">Download &amp; Save subfolder…</string>
+    <string name="browser_export_save_selected">Save to folder…</string>
+    <string name="browser_export_decrypt_save_selected">Decrypt &amp; Save to folder…</string>
+    <string name="browser_export_empty">No files found in this folder to export</string>
+    <string name="vault_export_all">Export entire Vault…</string>
     <string name="home_vault">Private Vault</string>
     <string name="vault_title">Private Vault</string>
     <string name="vault_locked_title">Vault locked</string>

@@ -64,7 +64,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -92,9 +91,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -112,7 +108,9 @@ import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.BatchExportDraft
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
@@ -148,7 +146,7 @@ fun VaultScreen(
     val scope = rememberCoroutineScope()
     val selectionMode = state.selectedIds.isNotEmpty()
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
-    var showBatchDecryptDialog by remember { mutableStateOf(false) }
+    var batchExportDraft by remember { mutableStateOf<BatchExportDraft?>(null) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var showVaultLockDialog by remember { mutableStateOf(false) }
     var showRamGallery by remember { mutableStateOf(false) }
@@ -289,17 +287,12 @@ fun VaultScreen(
                                     )
                                 }
                             }
-                            val hasTgenc = state.items.any {
-                                (it.chatId to it.messageId) in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
-                            }
-                            if (hasTgenc) {
-                                IconButton(onClick = { showBatchDecryptDialog = true }) {
-                                    Icon(
-                                        Icons.Filled.LockOpen,
-                                        contentDescription = stringResource(R.string.browser_batch_decrypt),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                            IconButton(onClick = { batchExportDraft = vm.prepareExportForSelection() }) {
+                                Icon(
+                                    Icons.Filled.LockOpen,
+                                    contentDescription = stringResource(R.string.browser_export_decrypt_save_selected),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             }
                             IconButton(onClick = vm::downloadSelected) {
                                 Icon(
@@ -384,6 +377,15 @@ fun VaultScreen(
                                     ),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            if (state.items.isNotEmpty()) {
+                                IconButton(onClick = { batchExportDraft = vm.prepareExportAllVault() }) {
+                                    Icon(
+                                        Icons.Filled.Download,
+                                        contentDescription = stringResource(R.string.vault_export_all),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                             IconButton(onClick = { showVaultLockDialog = true }) {
                                 Icon(
@@ -796,19 +798,12 @@ fun VaultScreen(
         )
     }
 
-    if (showBatchDecryptDialog) {
-        val tgencCount = state.items.count {
-            (it.chatId to it.messageId) in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
-        }
-        BatchDecryptPassphraseDialog(
-            count = tgencCount,
-            onConfirm = { pwd ->
-                showBatchDecryptDialog = false
-                vm.batchDecryptSelected(pwd)
-            },
-            onDismiss = { showBatchDecryptDialog = false },
-        )
-    }
+    BatchExportHost(
+        draft = batchExportDraft,
+        batchExportManager = vm.batchExportManager,
+        onClearDraft = { batchExportDraft = null },
+        onExportStarted = { vm.clearSelection() },
+    )
 
     decryptedImageViewerPath?.let { path ->
         ImageViewer(
@@ -1359,64 +1354,6 @@ private fun VaultNoPassphraseBanner(
             }
         }
     }
-}
-
-@Composable
-internal fun BatchDecryptPassphraseDialog(
-    count: Int,
-    onConfirm: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var passphrase by remember { mutableStateOf("") }
-    var showPass by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = {
-            Text(
-                text = stringResource(R.string.browser_batch_decrypt_title, count),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.browser_batch_decrypt_desc),
-                    style = TgTypography.Display.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    label = { Text(stringResource(R.string.browser_batch_decrypt_passphrase_hint)) },
-                    singleLine = true,
-                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        IconButton(onClick = { showPass = !showPass }) {
-                            Icon(
-                                if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = null,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(passphrase.trim().ifBlank { null }) }) {
-                Text(stringResource(R.string.browser_batch_decrypt_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.browser_cancel))
-            }
-        },
-    )
 }
 
 private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {

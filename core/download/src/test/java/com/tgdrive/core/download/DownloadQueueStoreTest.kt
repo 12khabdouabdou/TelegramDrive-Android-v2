@@ -58,4 +58,48 @@ class DownloadQueueStoreTest {
         assertThat(loaded[2].status).isEqualTo(DownloadStatus.DONE)
         assertThat(loaded[2].localPath).isEqualTo("/tmp/notes.txt")
     }
+
+    @Test
+    fun `decode defaults missing updatedAtMs and retains CANCELLED plus 1000 cap`() {
+        val legacyJson = """[{"id":1,"remoteId":"r1","fileName":"c.bin","status":"CANCELLED"}]"""
+        val decoded = DownloadQueueStore.decode(legacyJson)
+        assertThat(decoded).hasSize(1)
+        assertThat(decoded.first().status).isEqualTo(DownloadStatus.CANCELLED)
+        assertThat(decoded.first().updatedAtMs).isEqualTo(0L)
+
+        val preserved = listOf(
+            DownloadItem(
+                id = 1L,
+                remoteId = "r_pin",
+                fileName = "pin.jpg",
+                status = DownloadStatus.DONE,
+                pinOfflineWhenDone = true,
+                updatedAtMs = 1L,
+            ),
+            DownloadItem(
+                id = 2L,
+                remoteId = "r_pause",
+                fileName = "pause.jpg",
+                status = DownloadStatus.PAUSED,
+                updatedAtMs = 2L,
+            ),
+        )
+        val terminal = (10..1030).map { idx ->
+            DownloadItem(
+                id = idx.toLong(),
+                remoteId = "r_$idx",
+                fileName = "f_$idx.jpg",
+                status = if (idx % 2 == 0) DownloadStatus.DONE else DownloadStatus.CANCELLED,
+                updatedAtMs = idx.toLong(),
+            )
+        }
+        val capped = DownloadQueueStore.applyRetentionCap(preserved + terminal)
+        assertThat(capped).hasSize(1002)
+        assertThat(capped.any { it.id == 1L }).isTrue()
+        assertThat(capped.any { it.id == 2L }).isTrue()
+        assertThat(capped.any { it.id == 10L }).isFalse()
+        assertThat(capped.any { it.id == 30L }).isFalse()
+        assertThat(capped.any { it.id == 31L }).isTrue()
+        assertThat(capped.any { it.id == 1030L }).isTrue()
+    }
 }

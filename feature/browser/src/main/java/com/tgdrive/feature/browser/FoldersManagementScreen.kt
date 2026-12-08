@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +67,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FolderEntity
+import com.tgdrive.core.download.BatchExportDraft
+import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.FolderColorPalette
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +95,8 @@ fun FoldersManagementScreen(
     var confirmUnlockTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var confirmUnlockError by remember { mutableStateOf<String?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var batchExportDraft by remember { mutableStateOf<BatchExportDraft?>(null) }
+    val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
     val savedTitle = stringResource(R.string.browser_saved_messages)
@@ -228,6 +235,21 @@ fun FoldersManagementScreen(
                             expanded = savedMenuExpanded,
                             onDismissRequest = { savedMenuExpanded = false },
                         ) {
+                            if (!savedLocked) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.browser_export_folder_action)) },
+                                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                    onClick = {
+                                        savedMenuExpanded = false
+                                        scope.launch {
+                                            batchExportDraft = vm.prepareExportForChat(
+                                                state.savedMessagesChatId,
+                                                savedTitle,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -316,6 +338,23 @@ fun FoldersManagementScreen(
                                 expanded = menuForFolder == folder,
                                 onDismissRequest = { menuForFolder = null },
                             ) {
+                                if (!isLocked) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.browser_export_folder_action)) },
+                                        onClick = {
+                                            menuForFolder = null
+                                            scope.launch {
+                                                batchExportDraft = vm.prepareExportForChat(
+                                                    folder.channelId,
+                                                    folder.title,
+                                                )
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Download, contentDescription = null)
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -590,6 +629,12 @@ fun FoldersManagementScreen(
             },
         )
     }
+
+    BatchExportHost(
+        draft = batchExportDraft,
+        batchExportManager = vm.batchExportManager,
+        onClearDraft = { batchExportDraft = null },
+    )
 }
 
 private tailrec fun android.content.Context.findFragmentActivity(): androidx.fragment.app.FragmentActivity? = when (this) {

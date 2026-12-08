@@ -90,6 +90,9 @@ import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
+import com.tgdrive.core.download.BatchExportManager
+import com.tgdrive.core.download.BatchExportPhase
+import com.tgdrive.core.download.BatchExportState
 import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
@@ -115,6 +118,7 @@ class DownloadListViewModel @Inject constructor(
     val downloadManager: DownloadManager,
     val uploadTracker: UploadTracker,
     val uploadManager: UploadManager,
+    val batchExportManager: BatchExportManager,
     private val backupCrypto: BackupCrypto,
     private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
@@ -217,6 +221,7 @@ fun DownloadListScreen(
 ) {
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     val uploadState by vm.uploadTracker.state.collectAsStateWithLifecycle()
+    val batchExportState by vm.batchExportManager.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -583,7 +588,15 @@ fun DownloadListScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            if (list.isEmpty()) {
+            if (!showCompleted && batchExportState.isRunning) {
+                ActiveBatchExportCard(
+                    state = batchExportState,
+                    onCancel = { vm.batchExportManager.cancel() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+
+            if (list.isEmpty() && (showCompleted || !batchExportState.isRunning)) {
                 EmptyState(
                     icon = Icons.Filled.DownloadDone,
                     title = stringResource(
@@ -643,6 +656,7 @@ fun DownloadListScreen(
                                     },
                                     onCancel = { vm.downloadManager.cancel(item.chatId, item.id) },
                                     onRetry = { vm.downloadManager.enqueue(item) },
+                                    onDismiss = { vm.downloadManager.dismiss(item.chatId, item.id) },
                                 )
                             }
                             is TransferRowUi.Upload -> {
@@ -772,6 +786,88 @@ private fun TabButton(
 }
 
 @Composable
+private fun ActiveBatchExportCard(
+    state: BatchExportState,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val total = state.totalCount.coerceAtLeast(1)
+    val overallFraction = ((state.completedCount.toFloat() + state.currentItemProgress) / total.toFloat())
+        .coerceIn(0f, 1f)
+    val phaseLabel = when (state.phase) {
+        BatchExportPhase.DECRYPTING -> stringResource(R.string.transfers_export_decrypting)
+        BatchExportPhase.SAVING -> stringResource(R.string.transfers_export_saving)
+        else -> stringResource(R.string.transfers_export_downloading)
+    }
+    GlassPanel(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SaveAlt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(
+                            R.string.transfers_export_title,
+                            state.title.ifBlank { state.destinationLabel },
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val step = state.completedCount + 1
+                    Text(
+                        text = "$phaseLabel · $step/${state.totalCount} · ${state.destinationLabel}",
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.transfers_cancel),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (state.currentRelativePath.isNotBlank()) {
+                Text(
+                    text = state.currentRelativePath,
+                    style = TgTypography.Caption,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { overallFraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+            )
+        }
+    }
+}
+
+@Composable
 private fun DownloadTransferRow(
     item: DownloadItem,
     onOpen: () -> Unit,
@@ -782,6 +878,7 @@ private fun DownloadTransferRow(
     onShare: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val canOpen = item.status == DownloadStatus.DONE && !item.localPath.isNullOrBlank()
     val isEncrypted = BackupCrypto.isEncryptedFileName(item.fileName)
@@ -918,6 +1015,13 @@ private fun DownloadTransferRow(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.transfers_dismiss),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     DownloadStatus.DONE -> {
                         if (isEncrypted && canOpen) {
@@ -943,6 +1047,13 @@ private fun DownloadTransferRow(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.transfers_dismiss),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

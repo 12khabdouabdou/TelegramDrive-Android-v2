@@ -25,6 +25,20 @@ object PublicDownloadsExporter {
         return cleaned.ifBlank { fallback }
     }
 
+    internal fun resolveUniqueFile(dir: File, safeName: String): File {
+        var candidate = File(dir, safeName)
+        if (!candidate.exists()) return candidate
+        val dot = safeName.lastIndexOf('.')
+        val stem = if (dot > 0) safeName.substring(0, dot) else safeName
+        val ext = if (dot > 0) safeName.substring(dot) else ""
+        var counter = 1
+        while (candidate.exists()) {
+            candidate = File(dir, "$stem ($counter)$ext")
+            counter++
+        }
+        return candidate
+    }
+
     fun sanitizeSubDirectory(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         val illegal = Regex("[/:*?\"<>|\\u0000-\\u001F]")
@@ -93,7 +107,7 @@ object PublicDownloadsExporter {
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     relFolder,
                 ).apply { mkdirs() }
-                val dest = File(dir, safeName)
+                val dest = resolveUniqueFile(dir, safeName)
                 val ok = try {
                     FileOutputStream(dest).use { out -> writer(out) }
                 } catch (t: Throwable) {
@@ -138,7 +152,7 @@ object PublicDownloadsExporter {
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     relFolder,
                 ).apply { mkdirs() }
-                val dest = File(dir, safeName)
+                val dest = resolveUniqueFile(dir, safeName)
                 source.copyTo(dest, overwrite = true)
                 dest
             }

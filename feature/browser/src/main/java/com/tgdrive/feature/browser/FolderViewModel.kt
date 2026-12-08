@@ -21,9 +21,10 @@ import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
+import com.tgdrive.core.download.BatchExportDraft
+import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.BulkDeleteManager
 import com.tgdrive.core.download.BulkDeleteProgress
-import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
@@ -103,6 +104,7 @@ class FolderViewModel
         private val mediaThumbnailCache: MediaThumbnailCache,
         private val bulkDeleteManager: BulkDeleteManager,
         private val fileTransferOps: FileTransferOps,
+        val batchExportManager: BatchExportManager,
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
         val defaultDispatcher: kotlinx.coroutines.CoroutineDispatcher get() = dispatchers.default
@@ -2162,63 +2164,80 @@ class FolderViewModel
         }
 
         fun batchDecryptSelected(passphrase: String? = null) {
-            val targets = _items.value.filter {
-                it.messageId in _selected.value && BackupCrypto.isEncryptedFileName(it.fileName)
+            val draft = prepareExportForSelection() ?: return
+            val dest = com.tgdrive.core.download.ExportDestination.PublicDownloadsSubfolder(draft.defaultSubfolderName)
+            batchExportManager.startBatchExport(
+                com.tgdrive.core.download.BatchExportRequest(
+                    title = draft.title,
+                    items = draft.items,
+                    baseVirtualPath = draft.baseVirtualPath,
+                    destination = dest,
+                    passphrase = passphrase,
+                    decryptEncrypted = true,
+                    preserveSubfolders = true,
+                ),
+            )
+            _selected.value = emptySet()
+        }
+
+        fun prepareExportForFolder(folderTitle: String): BatchExportDraft? {
+            val curPath = _currentVirtualPath.value
+            val nonLocked = _items.value.filterNot { it.isLocked }
+            val items = if (curPath.isEmpty()) {
+                nonLocked
+            } else {
+                nonLocked.filter { FolderSubfolderHelpers.matchesSubfolderPrefix(it.virtualPath, curPath) }
             }
-            if (targets.isEmpty() || _batchDecryptProgress.value != null) return
-            viewModelScope.launch(dispatchers.io) {
-                var succeeded = 0
-                try {
-                    for ((idx, item) in targets.withIndex()) {
-                        _batchDecryptProgress.value = (idx + 1) to targets.size
-                        var localFile = getLocalPath(item.messageId)?.let(::File)?.takeIf { it.isFile }
-                        if (localFile == null && item.remoteId.isNotBlank()) {
-                            downloadFile(item)
-                            val terminal = downloadManager.state
-                                .map { st ->
-                                    st.items.find { it.id == item.messageId && (it.chatId == 0L || it.chatId == item.chatId) }
-                                }
-                                .first { dl ->
-                                    dl == null ||
-                                        dl.status == DownloadStatus.DONE ||
-                                        dl.status == DownloadStatus.FAILED ||
-                                        dl.status == DownloadStatus.PAUSED ||
-                                        dl.status == DownloadStatus.CANCELLED
-                                }
-                            if (terminal?.status == DownloadStatus.DONE) {
-                                localFile = terminal.localPath?.let(::File)?.takeIf { it.isFile }
-                            }
-                        }
-                        if (localFile == null || !localFile.isFile) continue
-                        val outcome = uploadManager.decryptLocalFile(
-                            encryptedFile = localFile,
-                            originalDisplayName = item.fileName,
-                            passphrase = passphrase,
-                            saveToDownloads = true,
-                            chatId = item.chatId,
-                            messageId = item.messageId,
-                        )
-                        if (outcome is DecryptOutcome.Success) {
-                            succeeded++
-                        }
-                    }
-                    _selected.update { cur -> cur - targets.map { it.messageId }.toSet() }
-                    showSnackbar(
-                        if (succeeded == targets.size) {
-                            appContext.getString(R.string.browser_batch_decrypt_done, succeeded)
-                        } else {
-                            appContext.getString(R.string.browser_batch_decrypt_partial, succeeded, targets.size)
-                        },
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Log.w("FolderViewModel: batchDecryptSelected failed", t)
-                    _error.value = t.message ?: "Batch decryption failed"
-                } finally {
-                    _batchDecryptProgress.value = null
-                }
+            if (items.isEmpty()) {
+                showSnackbar(appContext.getString(R.string.browser_export_empty))
+                return null
             }
+            val cleanTitle = curPath.substringAfterLast('/').ifBlank {
+                folderTitle.ifBlank { "TelegramDrive" }
+            }
+            return BatchExportDraft(
+                title = cleanTitle,
+                items = items,
+                baseVirtualPath = curPath,
+                defaultSubfolderName = cleanTitle,
+            )
+        }
+
+        fun prepareExportForSubfolder(subfolderPath: String): BatchExportDraft? {
+            val cleanPrefix = FolderSubfolderHelpers.normalizeVirtualPath(subfolderPath)
+            val items = _items.value.filter {
+                !it.isLocked && FolderSubfolderHelpers.matchesSubfolderPrefix(it.virtualPath, cleanPrefix)
+            }
+            if (items.isEmpty()) {
+                showSnackbar(appContext.getString(R.string.browser_export_empty))
+                return null
+            }
+            val leafName = cleanPrefix.substringAfterLast('/').ifBlank { "Subfolder" }
+            return BatchExportDraft(
+                title = leafName,
+                items = items,
+                baseVirtualPath = cleanPrefix,
+                defaultSubfolderName = leafName,
+            )
+        }
+
+        fun prepareExportForSelection(folderTitle: String = ""): BatchExportDraft? {
+            val selectedSet = _selected.value
+            val items = _items.value.filter { it.messageId in selectedSet }
+            if (items.isEmpty()) {
+                showSnackbar(appContext.getString(R.string.browser_export_empty))
+                return null
+            }
+            val curPath = _currentVirtualPath.value
+            val defaultName = curPath.substringAfterLast('/').ifBlank {
+                folderTitle.ifBlank { "Export" }
+            }
+            return BatchExportDraft(
+                title = if (items.size == 1) items.first().fileName else "${items.size} selected files",
+                items = items,
+                baseVirtualPath = curPath,
+                defaultSubfolderName = defaultName,
+            )
         }
 
         fun downloadFile(item: FileCacheEntity) {

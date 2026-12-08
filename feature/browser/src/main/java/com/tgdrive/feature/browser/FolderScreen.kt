@@ -156,12 +156,14 @@ import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.BatchExportDraft
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.DocumentScannerDialog
 import com.tgdrive.core.ui.FileUploadReviewDialog
@@ -233,7 +235,7 @@ fun FolderScreen(
     var zipExcludesDraft by remember { mutableStateOf("") }
     var zipPartCapDraft by remember { mutableStateOf<Long?>(null) }
     var decryptedImageViewerPath by remember { mutableStateOf<String?>(null) }
-    var showBatchDecryptDialog by remember { mutableStateOf(false) }
+    var batchExportDraft by remember { mutableStateOf<BatchExportDraft?>(null) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var showNewSubfolderDialog by remember { mutableStateOf(false) }
     var renameFileTarget by remember { mutableStateOf<FileCacheEntity?>(null) }
@@ -525,6 +527,24 @@ fun FolderScreen(
                                     text = {
                                         Text(
                                             stringResource(
+                                                if (state.currentVirtualPath.isNotEmpty()) {
+                                                    R.string.browser_export_subfolder_action
+                                                } else {
+                                                    R.string.browser_export_folder_action
+                                                },
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        batchExportDraft = vm.prepareExportForFolder(title)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
                                                 if (state.isFolderPinnedOffline) {
                                                     R.string.browser_unpin_folder_offline
                                                 } else {
@@ -630,7 +650,12 @@ fun FolderScreen(
                 FolderMultiSelectBottomBar(
                     hasSelectedEncrypted = hasSelectedEncrypted,
                     onDownload = { vm.downloadAllSelected() },
-                    onDecrypt = { showBatchDecryptDialog = true },
+                    onSaveToFolder = {
+                        batchExportDraft = vm.prepareExportForSelection(title)
+                    },
+                    onDecrypt = {
+                        batchExportDraft = vm.prepareExportForSelection(title)
+                    },
                     onStar = if (ro) null else ({ vm.starSelected() }),
                     onPinOffline = { vm.pinSelectedOffline() },
                     onExportZip = { vm.exportSelectedAsLocalZip() },
@@ -817,6 +842,9 @@ fun FolderScreen(
                     virtualPath = state.currentVirtualPath,
                     onNavigate = vm::openVirtualFolder,
                     onRefresh = vm::refresh,
+                    onExportCurrent = {
+                        batchExportDraft = vm.prepareExportForSubfolder(state.currentVirtualPath)
+                    },
                     onRenameCurrent = if (ro) null else ({ renameSubfolderTarget = state.currentVirtualPath }),
                     onDeleteCurrent = if (ro) {
                         null
@@ -897,6 +925,7 @@ fun FolderScreen(
                     thumbRefreshNonce = state.thumbRefreshNonce,
                     thumbReadyVersions = state.thumbReadyVersions,
                     onOpenSubfolder = vm::openVirtualFolder,
+                    onExportSubfolder = { path -> batchExportDraft = vm.prepareExportForSubfolder(path) },
                     onRenameSubfolder = if (ro) null else ({ path -> renameSubfolderTarget = path }),
                     onDeleteSubfolder = if (ro) {
                         null
@@ -1107,19 +1136,12 @@ fun FolderScreen(
         )
     }
 
-    if (showBatchDecryptDialog) {
-        val tgencCount = state.items.count {
-            it.messageId in state.selectedIds && BackupCrypto.isEncryptedFileName(it.fileName)
-        }
-        BatchDecryptPassphraseDialog(
-            count = tgencCount,
-            onConfirm = { pwd ->
-                showBatchDecryptDialog = false
-                vm.batchDecryptSelected(pwd)
-            },
-            onDismiss = { showBatchDecryptDialog = false },
-        )
-    }
+    BatchExportHost(
+        draft = batchExportDraft,
+        batchExportManager = vm.batchExportManager,
+        onClearDraft = { batchExportDraft = null },
+        onExportStarted = { vm.clearSelection() },
+    )
 
     state.decryptDialog?.let { dlg ->
         DecryptFileDialog(

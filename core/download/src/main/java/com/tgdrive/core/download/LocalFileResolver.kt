@@ -35,6 +35,7 @@ object LocalFileResolver {
         downloadManager: DownloadManager,
         chatId: Long,
         messageId: Long,
+        stopOnPause: Boolean = true,
     ): DownloadItem? =
         downloadManager.state
             .map { st ->
@@ -46,7 +47,8 @@ object LocalFileResolver {
                 item == null ||
                     item.status == DownloadStatus.DONE ||
                     item.status == DownloadStatus.FAILED ||
-                    item.status == DownloadStatus.CANCELLED
+                    item.status == DownloadStatus.CANCELLED ||
+                    (stopOnPause && item.status == DownloadStatus.PAUSED)
             }
 
     /**
@@ -57,6 +59,7 @@ object LocalFileResolver {
         offlinePinStore: OfflinePinStore?,
         downloadManager: DownloadManager,
         entity: FileCacheEntity,
+        stopOnPause: Boolean = true,
     ): String? {
         resolve(offlinePinStore, downloadManager, entity.chatId, entity.messageId)?.let { return it }
         if (entity.remoteId.isBlank()) return null
@@ -72,7 +75,7 @@ object LocalFileResolver {
                 ),
             )
         }
-        val terminal = awaitDownloadTerminal(downloadManager, entity.chatId, entity.messageId)
+        val terminal = awaitDownloadTerminal(downloadManager, entity.chatId, entity.messageId, stopOnPause)
         if (terminal?.status != DownloadStatus.DONE) return null
         return resolve(offlinePinStore, downloadManager, entity.chatId, entity.messageId)
     }

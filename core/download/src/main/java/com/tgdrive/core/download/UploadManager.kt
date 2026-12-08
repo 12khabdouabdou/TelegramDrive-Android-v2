@@ -37,6 +37,7 @@ import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipUploader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -122,6 +124,7 @@ class UploadManager @Inject constructor(
     private val waitingForWifiIds = ConcurrentHashMap.newKeySet<String>()
     private val interruptedOnRestartIds = ConcurrentHashMap.newKeySet<String>()
     private val activeReservations = ConcurrentHashMap<String, DuplicateDetector.InFlightReservation>()
+    private val restoreDone = CompletableDeferred<Unit>()
 
     val uploads: StateFlow<UploadQueueState> = uploadTracker.state
 
@@ -131,10 +134,14 @@ class UploadManager @Inject constructor(
     private val _batchSummaryEvents = MutableSharedFlow<UploadBatchSummary>(extraBufferCapacity = 32)
     val batchSummaryEvents: SharedFlow<UploadBatchSummary> = _batchSummaryEvents.asSharedFlow()
 
-        init {
+    init {
         scope.launch {
-            purgeStaleStaging()
-            restorePendingUploads()
+            try {
+                purgeStaleStaging()
+                restorePendingUploads()
+            } finally {
+                restoreDone.complete(Unit)
+            }
         }
         observeNetworkForWifiQueue()
         observeAuthForResumableUploads()
@@ -142,20 +149,77 @@ class UploadManager @Inject constructor(
 
     private fun observeAuthForResumableUploads() {
         scope.launch {
-            var sawNonReady = false
+            restoreDone.await()
             runCatching {
-                telegramClient.authState.collect { st ->
-                    if (st != null && st != AuthorizationState.Ready) {
-                        sawNonReady = true
-                    } else if (st == AuthorizationState.Ready && sawNonReady && interruptedOnRestartIds.isNotEmpty()) {
+                combine(
+                    telegramClient.authState,
+                    appPreferences.data,
+                    networkMonitor.isUnmetered,
+                ) { st, prefs, isUnmetered ->
+                    Triple(st, prefs.manualUploadWifiOnly, isUnmetered)
+                }.collect { (st, globalWifiOnly, isUnmetered) ->
+                    if (st == AuthorizationState.Ready && interruptedOnRestartIds.isNotEmpty()) {
                         val toResume = interruptedOnRestartIds.toList()
                         toResume.forEach { id ->
-                            interruptedOnRestartIds.remove(id)
-                            if (id in pausedIds && id !in cancelledIds && id !in waitingForWifiIds) {
-                                retry(id)
+                            val spec = retrySpecs[id]
+                            val specWifiOnly = when (spec) {
+                                is UploadRetrySpec.SingleFile -> spec.options.wifiOnly
+                                is UploadRetrySpec.FolderZip -> spec.request.wifiOnly
+                                is UploadRetrySpec.UrisZip -> spec.request.wifiOnly
+                                null -> false
+                            }
+                            if ((globalWifiOnly || specWifiOnly) && !isUnmetered) {
+                                waitingForWifiIds.add(id)
+                                pausedIds.add(id)
+                                uploadTracker.markPaused(id, detail = "Waiting for Wi-Fi…")
+                                interruptedOnRestartIds.remove(id)
+                            } else {
+                                interruptedOnRestartIds.remove(id)
+                                if (id in pausedIds && id !in cancelledIds && id !in waitingForWifiIds) {
+                                    retry(id)
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Copies transient shared `content://` URIs into durable storage under `filesDir`
+     * so shared uploads survive process kills/restarts without [SecurityException].
+     */
+    suspend fun stageSharedUris(uris: List<Uri>): List<Uri> = withContext(dispatchers.io) {
+        if (uris.isEmpty()) return@withContext emptyList()
+        val durableDir = File(ctx.filesDir, DURABLE_SHARE_DIR_NAME).apply { mkdirs() }
+        val resolved = resolveFileItems(uris)
+        resolved.mapIndexed { idx, item ->
+            val srcUri = item.uri
+            if (srcUri.scheme == "file") {
+                srcUri
+            } else {
+                val safeName = sanitizeLeafName(item.displayName.ifBlank { "shared_${idx + 1}" })
+                val uid = "${System.currentTimeMillis()}_${idx}_${UUID.randomUUID().toString().take(8)}"
+                val dest = File(durableDir, "${uid}_$safeName")
+                val copied = runCatching {
+                    openUriStream(srcUri)?.use { input ->
+                        FileOutputStream(dest).use { out ->
+                            val buf = ByteArray(COPY_BUFFER_BYTES)
+                            while (true) {
+                                val r = input.read(buf)
+                                if (r <= 0) break
+                                out.write(buf, 0, r)
+                            }
+                        }
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+                if (copied && dest.isFile) {
+                    Uri.fromFile(dest)
+                } else {
+                    runCatching { dest.delete() }
+                    srcUri
                 }
             }
         }
@@ -224,15 +288,15 @@ class UploadManager @Inject constructor(
         }
         val batchJob = scope.launch {
             try {
-                val resolvedChatId = resolveChatId(chatId)
-                if (resolvedChatId == 0L) {
-                    preparedIds.forEach { (id, _) ->
-                        if (id !in cancelledIds && id !in pausedIds) {
-                            uploadTracker.markFailed(id, "Telegram session not ready", canRetry = false)
+                    val resolvedChatId = resolveChatId(chatId)
+                    if (resolvedChatId == 0L) {
+                        preparedIds.forEach { (id, _) ->
+                            if (id !in cancelledIds && id !in pausedIds) {
+                                failAndPersistUpload(id, "Telegram session not ready", canRetry = false)
+                            }
                         }
+                        return@launch
                     }
-                    return@launch
-                }
                 val dupIndex = duplicateDetector.buildIndex(resolvedChatId)
                 val claimedNames = ConcurrentHashMap.newKeySet<String>()
                 dupIndex.allRows.forEach { claimedNames.add(logicalFolderKey(it.virtualPath, it.fileName)) }
@@ -487,7 +551,7 @@ class UploadManager @Inject constructor(
         waitingForWifiIds.remove(uploadId)
         pausedIds.remove(uploadId)
         interruptedOnRestartIds.remove(uploadId)
-        retrySpecs.remove(uploadId)
+        val specToCleanup = retrySpecs.remove(uploadId)
         val running = activeJobs.remove(uploadId)
         if (running != null) {
             cancelledIds.add(uploadId)
@@ -501,12 +565,16 @@ class UploadManager @Inject constructor(
             val taskDir = File(File(ctx.cacheDir, STAGING_DIR_NAME), safeTaskDirName(uploadId))
             if (taskDir.exists()) taskDir.deleteRecursively()
         }
+        cleanupDurableShareFiles(specToCleanup)
         scope.launch { runCatching { pendingUploadDao.deleteById(uploadId) } }
     }
 
     fun dismissUpload(uploadId: String) {
+        val spec = retrySpecs[uploadId]
         evictTerminalState(uploadId, dropRetrySpec = true)
+        cleanupDurableShareFiles(spec)
         uploadTracker.dismiss(uploadId)
+        scope.launch { runCatching { pendingUploadDao.deleteById(uploadId) } }
     }
 
     fun clearCompletedUploads() {
@@ -517,8 +585,17 @@ class UploadManager @Inject constructor(
                     it.status == UploadStatus.CANCELLED
             }
             .map { it.id }
-        terminalIds.forEach { evictTerminalState(it, dropRetrySpec = true) }
+        terminalIds.forEach { id ->
+            val spec = retrySpecs[id]
+            evictTerminalState(id, dropRetrySpec = true)
+            cleanupDurableShareFiles(spec)
+        }
         uploadTracker.clearCompleted()
+        if (terminalIds.isNotEmpty()) {
+            scope.launch {
+                terminalIds.forEach { id -> runCatching { pendingUploadDao.deleteById(id) } }
+            }
+        }
     }
 
     private fun evictTerminalState(uploadId: String, dropRetrySpec: Boolean) {
@@ -686,7 +763,14 @@ class UploadManager @Inject constructor(
             }
             var savedFile = finalOut
             if (saveToDownloads) {
-                savedFile = writeDecryptedToDownloads(finalOut, cleanName, mime) ?: finalOut
+                val exported = writeDecryptedToDownloads(finalOut, cleanName, mime)
+                    ?: run {
+                        runCatching { finalOut.delete() }
+                        return@withContext DecryptOutcome.Failed("Could not save decrypted file to Downloads")
+                    }
+                savedFile = exported
+                // Never leave Vault plaintext in cacheDir/decrypted once exported to Downloads.
+                runCatching { finalOut.delete() }
             }
             DecryptOutcome.Success(
                 file = savedFile,
@@ -880,7 +964,7 @@ class UploadManager @Inject constructor(
                         if (rawSize > maxLimit) {
                             if (!options.autoSplitOversized) {
                                 val limitGb = maxLimit / (1024L * 1024 * 1024)
-                                uploadTracker.markFailed(id, "File exceeds $limitGb GB limit", canRetry = false)
+                                failAndPersistUpload(id, "File exceeds $limitGb GB limit", canRetry = false)
                                 return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                             }
                             val capMs = extractCaptureTimestampMs(direct, item.mimeType, spec.lastModifiedMs)
@@ -918,7 +1002,7 @@ class UploadManager @Inject constructor(
                 if (canDirectStreamEncrypt) {
                     val estNeeded = item.sizeBytes + (item.sizeBytes / 50L) + 65_536L
                     if (!hasEnoughDiskSpace(stagingDir, estNeeded)) {
-                        uploadTracker.markFailed(id, "Not enough free storage space to stage file", canRetry = false)
+                        failAndPersistUpload(id, "Not enough free storage space to stage file", canRetry = false)
                         return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                     }
                     val captureDateMs = spec.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -969,7 +1053,7 @@ class UploadManager @Inject constructor(
                 } else {
                     val estNeeded = if (options.encryption.enabled) item.sizeBytes * 2L else item.sizeBytes
                     if (!hasEnoughDiskSpace(stagingDir, estNeeded)) {
-                        uploadTracker.markFailed(id, "Not enough free storage space to stage file", canRetry = false)
+                        failAndPersistUpload(id, "Not enough free storage space to stage file", canRetry = false)
                         return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                     }
 
@@ -1004,7 +1088,7 @@ class UploadManager @Inject constructor(
                     if (rawSize > maxLimit) {
                         if (!options.autoSplitOversized) {
                             val limitGb = maxLimit / (1024L * 1024 * 1024)
-                            uploadTracker.markFailed(id, "File exceeds $limitGb GB limit", canRetry = false)
+                            failAndPersistUpload(id, "File exceeds $limitGb GB limit", canRetry = false)
                             return@withPermit PreparedStage(abortOutcome = SingleTaskOutcome.OTHER)
                         }
                         val splitEncThumbBytes = if (
@@ -1368,6 +1452,7 @@ class UploadManager @Inject constructor(
 
                     evictTerminalState(id, dropRetrySpec = true)
                     uploadTracker.completeUpload(id)
+                    cleanupDurableShareFiles(spec)
                     withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     return SingleTaskOutcome.UPLOADED
                 }
@@ -1801,7 +1886,7 @@ class UploadManager @Inject constructor(
             try {
                 val chatId = resolveChatId(request.chatId)
                 if (chatId == 0L) {
-                    uploadTracker.markFailed(id, "Telegram session not ready", canRetry = true)
+                    failAndPersistUpload(id, "Telegram session not ready", canRetry = true)
                     return@withPermit
                 }
 
@@ -1899,7 +1984,7 @@ class UploadManager @Inject constructor(
                 }
 
                 if (summary.totalFilesProcessed == 0 || uploadedParts.isEmpty()) {
-                    uploadTracker.markFailed(id, "No eligible files found to archive", canRetry = false)
+                    failAndPersistUpload(id, "No eligible files found to archive", canRetry = false)
                     return@withPermit
                 }
 
@@ -1956,6 +2041,7 @@ class UploadManager @Inject constructor(
                     id = id,
                     detail = "${summary.totalFilesProcessed} files archived",
                 )
+                cleanupDurableShareFiles(spec)
                 withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                 _completedChatEvents.tryEmit(chatId)
             } catch (e: CancellationException) {
@@ -2438,6 +2524,37 @@ class UploadManager @Inject constructor(
         }
     }
 
+    private suspend fun failAndPersistUpload(
+        id: String,
+        message: String?,
+        canRetry: Boolean,
+    ) {
+        uploadTracker.markFailed(id, message, canRetry = canRetry)
+        withContext(NonCancellable) {
+            runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
+        }
+    }
+
+    private fun cleanupDurableShareFiles(spec: UploadRetrySpec?) {
+        val uris: List<Uri> = when (spec) {
+            is UploadRetrySpec.SingleFile -> listOf(spec.file.uri)
+            is UploadRetrySpec.UrisZip -> spec.files.map { it.uri }
+            is UploadRetrySpec.FolderZip, null -> emptyList()
+        }
+        if (uris.isEmpty()) return
+        val durableDir = runCatching { File(ctx.filesDir, DURABLE_SHARE_DIR_NAME).canonicalFile }.getOrNull() ?: return
+        uris.forEach { uri ->
+            if (uri.scheme == "file") {
+                runCatching {
+                    val f = uri.path?.let(::File)?.canonicalFile
+                    if (f != null && f.parentFile == durableDir) {
+                        f.delete()
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun restorePendingUploads() {
         val rows = runCatching { pendingUploadDao.getAll() }.getOrDefault(emptyList())
         if (rows.isEmpty()) return
@@ -2446,34 +2563,48 @@ class UploadManager @Inject constructor(
                 runCatching { pendingUploadDao.deleteById(row.id) }
                 continue
             }
-            if (retrySpecs.containsKey(row.id) || uploadTracker.state.value.items.any { it.id == row.id }) {
-                continue
-            }
             val spec = UploadRetrySpecCodec.deserialize(row.kind, row.payloadJson, backupCrypto) ?: continue
             val isWifiWait = row.status == STATUS_WAITING_WIFI
+            val isFailed = row.status == UploadStatus.FAILED.name
             val wasInFlight = row.status == UploadStatus.QUEUED.name ||
                 row.status == UploadStatus.UPLOADING.name ||
                 row.status == UploadStatus.PREPARING.name ||
+                row.status == UploadStatus.PACKING.name ||
                 row.status == UploadStatus.ENCRYPTING.name
-            val detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused after restart"
-            retrySpecs[row.id] = spec
-            pausedIds.add(row.id)
-            if (isWifiWait) {
-                waitingForWifiIds.add(row.id)
-            } else if (wasInFlight) {
-                interruptedOnRestartIds.add(row.id)
+            val restoredStatus = if (isFailed) UploadStatus.FAILED else UploadStatus.PAUSED
+            val detail = when {
+                isFailed -> null
+                isWifiWait -> "Waiting for Wi-Fi…"
+                else -> "Paused after restart"
             }
-            uploadTracker.start(
-                id = row.id,
-                fileName = row.displayName,
-                totalBytes = row.totalBytes,
-                chatId = row.chatId,
-                status = UploadStatus.PAUSED,
-                statusDetail = detail,
-                isEncrypted = row.isEncrypted,
-                canCancel = true,
+            retrySpecs[row.id] = spec
+            if (!isFailed) {
+                pausedIds.add(row.id)
+                if (isWifiWait) {
+                    waitingForWifiIds.add(row.id)
+                } else if (wasInFlight) {
+                    interruptedOnRestartIds.add(row.id)
+                }
+            }
+            val prevItem = uploadTracker.state.value.items.firstOrNull { it.id == row.id }
+            val errMsg = if (isFailed) prevItem?.errorMessage ?: "Upload failed" else null
+            uploadTracker.upsertRestoredPending(
+                UploadItem(
+                    id = row.id,
+                    chatId = row.chatId,
+                    fileName = row.displayName,
+                    totalBytes = row.totalBytes.coerceAtLeast(0L),
+                    uploadedBytes = prevItem?.uploadedBytes ?: 0L,
+                    progress = prevItem?.progress ?: 0f,
+                    status = restoredStatus,
+                    errorMessage = errMsg,
+                    startedAtMs = prevItem?.startedAtMs ?: row.createdAtMs,
+                    statusDetail = detail,
+                    isEncrypted = row.isEncrypted,
+                    canCancel = !isFailed,
+                    canRetry = true,
+                ),
             )
-            uploadTracker.markPaused(row.id, detail = detail)
         }
         if (waitingForWifiIds.isNotEmpty() && networkMonitor.isCurrentlyUnmetered()) {
             val toResume = waitingForWifiIds.toList()
@@ -2537,6 +2668,7 @@ class UploadManager @Inject constructor(
     companion object {
         private const val STATUS_WAITING_WIFI = "WAITING_WIFI"
         private const val STAGING_DIR_NAME = "upload_staging"
+        private const val DURABLE_SHARE_DIR_NAME = "pending_share_uploads"
         private const val SHARE_STALE_STAGING_MS = 60L * 60 * 1000
         private const val MAX_STAGE_PARALLEL = 2
         private const val MAX_SMALL_PARALLEL = 4

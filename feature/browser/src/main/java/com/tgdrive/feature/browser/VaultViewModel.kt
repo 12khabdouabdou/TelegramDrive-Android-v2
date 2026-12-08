@@ -24,10 +24,12 @@ import com.tgdrive.core.db.dao.FolderDao
 import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.TrashEntryEntity
-import com.tgdrive.core.download.DecryptOutcome
+import com.tgdrive.core.download.BatchExportDraft
+import com.tgdrive.core.download.BatchExportManager
+import com.tgdrive.core.download.BatchExportRequest
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
-import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.ExportDestination
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.PassVaultCloudVerifier
@@ -124,6 +126,7 @@ class VaultViewModel @Inject constructor(
     private val mediaAiIndexer: MediaAiIndexer,
     private val audioPlayerController: AudioPlayerController,
     private val quickFileActions: QuickFileActions,
+    val batchExportManager: BatchExportManager,
     private val dispatchers: DispatchersProvider,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -819,73 +822,48 @@ class VaultViewModel @Inject constructor(
     }
 
     fun batchDecryptSelected(passphrase: String? = null) {
-        val selectedKeys = _selected.value
-        val targets = state.value.items.filter {
-            (it.chatId to it.messageId) in selectedKeys && BackupCrypto.isEncryptedFileName(it.fileName)
-        }
-        if (targets.isEmpty() || _batchProgress.value != null) return
-        viewModelScope.launch(dispatchers.io) {
-            var succeeded = 0
-            try {
-                for ((idx, item) in targets.withIndex()) {
-                    _batchProgress.value = (idx + 1) to targets.size
-                    val localFile = ensureLocalFile(item) ?: continue
-                    val outcome = uploadManager.decryptLocalFile(
-                        encryptedFile = localFile,
-                        originalDisplayName = item.fileName,
-                        passphrase = passphrase,
-                        saveToDownloads = true,
-                        chatId = item.chatId,
-                        messageId = item.messageId,
-                    )
-                    if (outcome is DecryptOutcome.Success) {
-                        succeeded++
-                    }
-                }
-                _selected.value = emptySet()
-                _snackbar.value = if (succeeded == targets.size) {
-                    appContext.getString(R.string.browser_batch_decrypt_done, succeeded)
-                } else {
-                    appContext.getString(R.string.browser_batch_decrypt_partial, succeeded, targets.size)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.w("VaultViewModel: batchDecryptSelected failed", t)
-                _error.value = t.message ?: "Batch decryption failed"
-            } finally {
-                _batchProgress.value = null
-            }
-        }
+        val draft = prepareExportForSelection() ?: return
+        batchExportManager.startBatchExport(
+            BatchExportRequest(
+                title = draft.title,
+                items = draft.items,
+                baseVirtualPath = draft.baseVirtualPath,
+                destination = ExportDestination.PublicDownloadsSubfolder(draft.defaultSubfolderName),
+                passphrase = passphrase,
+                decryptEncrypted = true,
+                preserveSubfolders = true,
+            ),
+        )
+        _selected.value = emptySet()
     }
 
-    private suspend fun ensureLocalFile(item: FileCacheEntity): File? {
-        getLocalPath(item.chatId, item.messageId)?.let(::File)?.let { return it }
-        if (item.remoteId.isBlank()) return null
-        enqueueDownload(item)
-        val terminal = downloadManager.state
-            .map { st ->
-                st.items.find { it.id == item.messageId && (it.chatId == 0L || it.chatId == item.chatId) }
-            }
-            .first { dl ->
-                dl == null ||
-                    dl.status == DownloadStatus.DONE ||
-                    dl.status == DownloadStatus.FAILED ||
-                    dl.status == DownloadStatus.PAUSED ||
-                    dl.status == DownloadStatus.CANCELLED
-            }
-        return when (terminal?.status) {
-            DownloadStatus.DONE -> terminal.localPath?.let(::File)?.takeIf { it.isFile }
-            DownloadStatus.PAUSED -> {
-                _error.value = terminal.errorMessage ?: "Download paused (waiting for Wi-Fi)"
-                null
-            }
-            DownloadStatus.FAILED -> {
-                _error.value = terminal.errorMessage ?: "Download failed"
-                null
-            }
-            else -> null
+    fun prepareExportForSelection(): BatchExportDraft? {
+        val selectedKeys = _selected.value
+        val targets = state.value.items.filter { (it.chatId to it.messageId) in selectedKeys }
+        if (targets.isEmpty()) {
+            _snackbar.value = appContext.getString(R.string.browser_export_empty)
+            return null
         }
+        return BatchExportDraft(
+            title = if (targets.size == 1) targets.first().fileName else "${targets.size} Vault items",
+            items = targets,
+            baseVirtualPath = "",
+            defaultSubfolderName = "Vault",
+        )
+    }
+
+    fun prepareExportAllVault(): BatchExportDraft? {
+        val targets = state.value.items
+        if (targets.isEmpty()) {
+            _snackbar.value = appContext.getString(R.string.browser_export_empty)
+            return null
+        }
+        return BatchExportDraft(
+            title = appContext.getString(R.string.vault_title),
+            items = targets,
+            baseVirtualPath = "",
+            defaultSubfolderName = "Vault",
+        )
     }
 
     private fun enqueueDownload(item: FileCacheEntity) {

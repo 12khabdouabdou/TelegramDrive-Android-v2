@@ -19,7 +19,9 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.BackupSchedule
 import com.tgdrive.core.db.dao.SyncLogDao
+import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.security.KeystoreHelper
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.feature.autobackup.BackupScheduler
@@ -51,6 +53,8 @@ class TelegramDriveApp :
     @Inject lateinit var scheduledUploadScheduler: dagger.Lazy<ScheduledUploadScheduler>
     @Inject lateinit var syncLogDao: dagger.Lazy<SyncLogDao>
     @Inject lateinit var mediaThumbnailCache: dagger.Lazy<MediaThumbnailCache>
+    @Inject lateinit var downloadManager: dagger.Lazy<DownloadManager>
+    @Inject lateinit var uploadManager: dagger.Lazy<UploadManager>
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -138,7 +142,7 @@ class TelegramDriveApp :
         }
 
         // Task 2: Recover from a previous-process crash — mark stale RUNNING
-        // sync_log rows as CANCELLED. Independent of TDLib.
+        // sync_log rows as CANCELLED, and eagerly restore persisted transfer queues.
         appScope.launch {
             try {
                 val n = syncLogDao.get().markRunningAsCancelled(System.currentTimeMillis())
@@ -148,6 +152,10 @@ class TelegramDriveApp :
             } catch (t: Throwable) {
                 Log.w("TelegramDriveApp: stale RUNNING recovery failed", t)
             }
+            runCatching { downloadManager.get() }
+                .onFailure { t -> Log.w("TelegramDriveApp: downloadManager init failed", t) }
+            runCatching { uploadManager.get() }
+                .onFailure { t -> Log.w("TelegramDriveApp: uploadManager init failed", t) }
         }
 
         // Task 3: Defer non-critical WorkManager rescheduling so cold start UI & TDLib run uncontested.

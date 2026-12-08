@@ -1,29 +1,70 @@
 package com.tgdrive.core.download
 
 import android.content.Context
+import com.tgdrive.core.common.DispatchersProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Process-wide live upload queue tracker shared by [UploadManager],
+ * Process-wide live and persisted upload queue tracker shared by [UploadManager],
  * [TransferKeepAliveWorker], `FolderScreen`, and the unified Transfers tab.
  */
 @Singleton
 class UploadTracker @Inject constructor(
     @ApplicationContext private val ctx: Context,
+    private val queueStore: UploadQueueStore,
+    dispatchers: DispatchersProvider,
 ) {
+    /** Secondary constructor kept for existing JVM unit tests. */
+    constructor(ctx: Context) : this(
+        ctx = ctx,
+        queueStore = UploadQueueStore.createForTest(File(ctx.filesDir ?: ctx.cacheDir, "upload_queue.json")),
+        dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = Dispatchers.IO
+            override val default: CoroutineDispatcher = Dispatchers.Default
+            override val main: CoroutineDispatcher = Dispatchers.Main
+        },
+    )
+
+    private val persistScope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val _state = MutableStateFlow(UploadQueueState())
     val state: StateFlow<UploadQueueState> = _state.asStateFlow()
 
     private data class SpeedSample(var lastMs: Long, var lastBytes: Long, var smoothedBps: Long)
+    private data class ProgressPersistMark(var lastMs: Long, var lastProgress: Float)
+
     private val samples = ConcurrentHashMap<String, SpeedSample>()
     private val lastEmitMs = ConcurrentHashMap<String, Long>()
+    private val lastPersistMark = ConcurrentHashMap<String, ProgressPersistMark>()
+
+    init {
+        restoreFromStore()
+    }
+
+    internal fun restoreFromStore() {
+        val restored = runCatching { queueStore.load() }.getOrDefault(emptyList())
+        if (restored.isEmpty()) return
+        _state.update { cur ->
+            if (cur.items.isEmpty()) {
+                cur.copy(items = restored)
+            } else {
+                val existingIds = cur.items.mapTo(HashSet()) { it.id }
+                cur.copy(items = cur.items + restored.filterNot { it.id in existingIds })
+            }
+        }
+    }
 
     fun beginUpload(id: String, chatId: Long, fileName: String, totalBytes: Long) {
         start(
@@ -47,6 +88,7 @@ class UploadTracker @Inject constructor(
     ) {
         val now = System.currentTimeMillis()
         samples[id] = SpeedSample(lastMs = now, lastBytes = 0L, smoothedBps = 0L)
+        lastPersistMark[id] = ProgressPersistMark(lastMs = now, lastProgress = 0f)
         val item = UploadItem(
             id = id,
             chatId = chatId,
@@ -64,9 +106,39 @@ class UploadTracker @Inject constructor(
         _state.update { cur ->
             cur.copy(items = cur.items.filterNot { it.id == id } + item)
         }
+        persistNow(asyncIfMain = true)
         if (status.isActive) {
-            TransferKeepAliveWorker.ensureRunning(ctx)
+            runCatching { TransferKeepAliveWorker.ensureRunning(ctx) }
         }
+    }
+
+    /**
+     * Merges durable [pending_uploads] rows restored by [UploadManager] into tracker state
+     * without discarding already-loaded terminal history (`DONE` / `FAILED` / `CANCELLED`).
+     */
+    fun upsertRestoredPending(item: UploadItem) {
+        samples.remove(item.id)
+        lastEmitMs.remove(item.id)
+        _state.update { cur ->
+            val existing = cur.items.firstOrNull { it.id == item.id }
+            val updatedList = if (existing == null) {
+                cur.items + item
+            } else {
+                cur.items.map {
+                    if (it.id != item.id) {
+                        it
+                    } else {
+                        item.copy(
+                            uploadedBytes = existing.uploadedBytes.coerceAtLeast(item.uploadedBytes),
+                            progress = existing.progress.coerceAtLeast(item.progress),
+                            startedAtMs = existing.startedAtMs.coerceAtMost(item.startedAtMs),
+                        )
+                    }
+                }
+            }
+            cur.copy(items = updatedList)
+        }
+        persistNow(asyncIfMain = false)
     }
 
     fun updatePhase(
@@ -78,6 +150,7 @@ class UploadTracker @Inject constructor(
         fileName: String? = null,
         isEncrypted: Boolean? = null,
     ) {
+        var prevStatus: UploadStatus? = null
         if (status == UploadStatus.UPLOADING) {
             samples.computeIfAbsent(id) {
                 SpeedSample(lastMs = System.currentTimeMillis(), lastBytes = 0L, smoothedBps = 0L)
@@ -93,8 +166,10 @@ class UploadTracker @Inject constructor(
                         item.status == UploadStatus.PAUSED ||
                         item.status == UploadStatus.DONE
                     ) {
+                        prevStatus = item.status
                         item
                     } else {
+                        prevStatus = item.status
                         item.copy(
                             status = status,
                             statusDetail = detail,
@@ -109,6 +184,9 @@ class UploadTracker @Inject constructor(
                     }
                 },
             )
+        }
+        if (prevStatus != null && prevStatus != status) {
+            persistNow(asyncIfMain = false)
         }
     }
 
@@ -139,7 +217,12 @@ class UploadTracker @Inject constructor(
             return
         }
         lastEmitMs[id] = now
-        val etaSeconds = if (!isFinalizing && speedBps > 0L && safeTotal > 0L && remaining > 0L) remaining / speedBps else null
+        val etaSeconds =
+            if (!isFinalizing && speedBps > 0L && safeTotal > 0L && remaining > 0L) {
+                remaining / speedBps
+            } else {
+                null
+            }
         val progress = when {
             safeTotal <= 0L -> 0f
             isFinalizing -> 0.98f
@@ -178,11 +261,20 @@ class UploadTracker @Inject constructor(
                 },
             )
         }
+        val mark = lastPersistMark[id]
+        val shouldPersist = mark == null ||
+            now - mark.lastMs >= PROGRESS_PERSIST_INTERVAL_MS ||
+            kotlin.math.abs(progress - mark.lastProgress) >= PROGRESS_PERSIST_DELTA
+        if (shouldPersist) {
+            lastPersistMark[id] = ProgressPersistMark(lastMs = now, lastProgress = progress)
+            persistAsync()
+        }
     }
 
     fun completeUpload(id: String, detail: String? = null) {
         samples.remove(id)
         lastEmitMs.remove(id)
+        lastPersistMark.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -204,6 +296,7 @@ class UploadTracker @Inject constructor(
                 },
             )
         }
+        persistNow(asyncIfMain = false)
     }
 
     fun failUpload(id: String, message: String?) {
@@ -213,6 +306,7 @@ class UploadTracker @Inject constructor(
     fun markFailed(id: String, message: String?, canRetry: Boolean = true) {
         samples.remove(id)
         lastEmitMs.remove(id)
+        lastPersistMark.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -232,11 +326,13 @@ class UploadTracker @Inject constructor(
                 },
             )
         }
+        persistNow(asyncIfMain = false)
     }
 
     fun markPaused(id: String, detail: String = "Paused") {
         samples.remove(id)
         lastEmitMs.remove(id)
+        lastPersistMark.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -256,11 +352,13 @@ class UploadTracker @Inject constructor(
                 },
             )
         }
+        persistNow(asyncIfMain = false)
     }
 
     fun markCancelled(id: String) {
         samples.remove(id)
         lastEmitMs.remove(id)
+        lastPersistMark.remove(id)
         _state.update { cur ->
             cur.copy(
                 items = cur.items.map { item ->
@@ -280,23 +378,56 @@ class UploadTracker @Inject constructor(
                 },
             )
         }
+        persistNow(asyncIfMain = false)
     }
 
     fun dismiss(id: String) {
         samples.remove(id)
         lastEmitMs.remove(id)
+        lastPersistMark.remove(id)
         _state.update { cur -> cur.copy(items = cur.items.filterNot { it.id == id }) }
+        persistNow(asyncIfMain = false)
     }
 
     fun clearCompleted() {
         lastEmitMs.clear()
+        lastPersistMark.clear()
         _state.update { cur ->
             cur.copy(items = cur.items.filter { it.status.isInQueue })
         }
+        persistNow(asyncIfMain = false)
     }
+
+    fun clearAll() {
+        samples.clear()
+        lastEmitMs.clear()
+        lastPersistMark.clear()
+        _state.value = UploadQueueState()
+        persistNow(asyncIfMain = false)
+    }
+
+    private fun persistAsync() {
+        persistScope.launch {
+            queueStore.save(_state.value.items)
+        }
+    }
+
+    private fun persistNow(asyncIfMain: Boolean) {
+        val snapshot = _state.value.items
+        if (asyncIfMain && isMainThread()) {
+            persistScope.launch { queueStore.save(snapshot) }
+        } else {
+            queueStore.save(snapshot)
+        }
+    }
+
+    private fun isMainThread(): Boolean =
+        runCatching { android.os.Looper.getMainLooper().isCurrentThread }.getOrDefault(false)
 
     private companion object {
         const val PROGRESS_EMIT_INTERVAL_MS = 150L
+        const val PROGRESS_PERSIST_INTERVAL_MS = 3_000L
+        const val PROGRESS_PERSIST_DELTA = 0.05f
     }
 }
 

@@ -126,6 +126,7 @@ internal fun VirtualBreadcrumbBar(
     virtualPath: String,
     onNavigate: (String) -> Unit,
     onRefresh: () -> Unit = {},
+    onExportCurrent: (() -> Unit)? = null,
     onRenameCurrent: (() -> Unit)? = null,
     onDeleteCurrent: (() -> Unit)? = null,
 ) {
@@ -199,6 +200,16 @@ internal fun VirtualBreadcrumbBar(
                         onRefresh()
                     },
                 )
+                if (onExportCurrent != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.browser_export_subfolder_action)) },
+                        leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onExportCurrent()
+                        },
+                    )
+                }
                 if (onRenameCurrent != null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.browser_subfolder_rename)) },
@@ -331,6 +342,7 @@ internal fun VirtualSubfoldersRow(
     thumbRefreshNonce: Int = 0,
     thumbReadyVersions: Map<Long, Int> = emptyMap(),
     onOpenSubfolder: (String) -> Unit,
+    onExportSubfolder: ((String) -> Unit)? = null,
     onRenameSubfolder: ((String) -> Unit)? = null,
     onDeleteSubfolder: ((String) -> Unit)? = null,
     onRetryThumb: (SubfolderThumbItem) -> Unit = {},
@@ -454,7 +466,7 @@ internal fun VirtualSubfoldersRow(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                if (onRenameSubfolder != null || onDeleteSubfolder != null) {
+                    if (onExportSubfolder != null || onRenameSubfolder != null || onDeleteSubfolder != null) {
                     IconButton(
                         onClick = { menuOpen = true },
                         modifier = Modifier.size(48.dp),
@@ -467,6 +479,16 @@ internal fun VirtualSubfoldersRow(
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onExportSubfolder != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.browser_export_subfolder_action)) },
+                                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onExportSubfolder(target)
+                                },
+                            )
+                        }
                         if (onRenameSubfolder != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.browser_subfolder_rename)) },
@@ -511,6 +533,7 @@ internal fun VirtualSubfoldersRow(
 internal fun FolderMultiSelectBottomBar(
     hasSelectedEncrypted: Boolean,
     onDownload: () -> Unit,
+    onSaveToFolder: (() -> Unit)? = null,
     onDecrypt: () -> Unit = {},
     onStar: (() -> Unit)? = null,
     onPinOffline: (() -> Unit)? = null,
@@ -519,7 +542,11 @@ internal fun FolderMultiSelectBottomBar(
     onDelete: (() -> Unit)? = null,
 ) {
     var showMoreSheet by remember { mutableStateOf(false) }
-    val hasMoreActions = onStar != null || onPinOffline != null || hasSelectedEncrypted || onExportZip != null
+    val hasMoreActions = onStar != null ||
+        onPinOffline != null ||
+        onSaveToFolder != null ||
+        hasSelectedEncrypted ||
+        onExportZip != null
 
     Surface(
         tonalElevation = 3.dp,
@@ -622,7 +649,23 @@ internal fun FolderMultiSelectBottomBar(
                         },
                     )
                 }
-                if (hasSelectedEncrypted) {
+                if (onSaveToFolder != null) {
+                    MultiSelectSheetRow(
+                        icon = if (hasSelectedEncrypted) Icons.Filled.LockOpen else Icons.Filled.Download,
+                        label = stringResource(
+                            if (hasSelectedEncrypted) {
+                                R.string.browser_export_decrypt_save_selected
+                            } else {
+                                R.string.browser_export_save_selected
+                            },
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            showMoreSheet = false
+                            onSaveToFolder()
+                        },
+                    )
+                } else if (hasSelectedEncrypted) {
                     MultiSelectSheetRow(
                         icon = Icons.Filled.LockOpen,
                         label = stringResource(R.string.browser_action_decrypt_short),

@@ -4,6 +4,7 @@ import android.content.Context
 import com.tgdrive.core.common.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.locks.ReentrantLock
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,9 +36,14 @@ class DownloadQueueStore private constructor(
     fun save(items: List<DownloadItem>) = lock.withLock {
         runCatching {
             file.parentFile?.mkdirs()
-            val encoded = encode(items)
+            val bounded = applyRetentionCap(items)
+            val encoded = encode(bounded)
             val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(encoded, Charsets.UTF_8)
+            FileOutputStream(tmp, false).use { fos ->
+                fos.write(encoded.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
@@ -49,8 +55,27 @@ class DownloadQueueStore private constructor(
 
     internal companion object {
         private const val FILE_NAME = "download_queue.json"
+        internal const val MAX_TERMINAL_HISTORY = 1000
 
         fun createForTest(file: File): DownloadQueueStore = DownloadQueueStore(file)
+
+        internal fun applyRetentionCap(
+            items: List<DownloadItem>,
+            maxTerminal: Int = MAX_TERMINAL_HISTORY,
+        ): List<DownloadItem> {
+            fun isPreserved(item: DownloadItem): Boolean =
+                item.status == DownloadStatus.QUEUED ||
+                    item.status == DownloadStatus.DOWNLOADING ||
+                    item.status == DownloadStatus.PAUSED ||
+                    item.pinOfflineWhenDone
+            val terminal = items.filterNot(::isPreserved)
+            if (terminal.size <= maxTerminal) return items
+            val keepTerminalKeys = terminal
+                .sortedByDescending { it.updatedAtMs }
+                .take(maxTerminal)
+                .mapTo(HashSet()) { it.chatId to it.id }
+            return items.filter { isPreserved(it) || (it.chatId to it.id) in keepTerminalKeys }
+        }
 
         internal fun encode(items: List<DownloadItem>): String = buildString {
             append('[')
@@ -69,6 +94,7 @@ class DownloadQueueStore private constructor(
                 append(",\"errorMessage\":").append(item.errorMessage?.let(::jsonStr) ?: "null")
                 append(",\"pinOfflineWhenDone\":").append(item.pinOfflineWhenDone)
                 append(",\"autoPausedForWifi\":").append(item.autoPausedForWifi)
+                append(",\"updatedAtMs\":").append(item.updatedAtMs)
                 append('}')
             }
             append(']')
@@ -111,6 +137,7 @@ class DownloadQueueStore private constructor(
                         errorMessage = o.strVal("errorMessage"),
                         pinOfflineWhenDone = o.boolVal("pinOfflineWhenDone") ?: false,
                         autoPausedForWifi = o.boolVal("autoPausedForWifi") ?: false,
+                        updatedAtMs = o.longVal("updatedAtMs") ?: 0L,
                     ),
                 )
             }

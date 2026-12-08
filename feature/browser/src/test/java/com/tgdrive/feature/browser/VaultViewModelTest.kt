@@ -107,6 +107,7 @@ class VaultViewModelTest {
                 mediaAiIndexer = mockk<MediaAiIndexer>(relaxed = true),
                 audioPlayerController = mockk<AudioPlayerController>(relaxed = true),
                 quickFileActions = mockk<QuickFileActions>(relaxed = true),
+                batchExportManager = mockk<com.tgdrive.core.download.BatchExportManager>(relaxed = true),
                 dispatchers = dispatchers,
                 appContext = mockk<Context>(relaxed = true),
             )

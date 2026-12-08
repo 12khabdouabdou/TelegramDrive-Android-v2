@@ -46,4 +46,8 @@
     <string name="transfers_filter_uploads">Uploads</string>
     <string name="transfers_filter_downloads">Downloads</string>
     <string name="transfers_filter_failed">Failed</string>
+    <string name="transfers_export_title">Exporting %s</string>
+    <string name="transfers_export_downloading">Downloading</string>
+    <string name="transfers_export_decrypting">Decrypting</string>
+    <string name="transfers_export_saving">Saving</string>
 </resources>

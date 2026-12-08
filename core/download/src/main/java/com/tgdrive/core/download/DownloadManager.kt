@@ -59,8 +59,10 @@ class DownloadManager @Inject constructor(
     @Volatile private var autoSavePublic: Boolean = false
 
     private data class SpeedSample(var lastMs: Long, var lastBytes: Long, var smoothedBps: Long)
+    private data class ProgressPersistMark(var lastMs: Long, var lastProgress: Float)
     private val speedSamples = ConcurrentHashMap<String, SpeedSample>()
     private val lastProgressEmitMs = ConcurrentHashMap<String, Long>()
+    private val lastProgressPersistMark = ConcurrentHashMap<String, ProgressPersistMark>()
     private val persistSignal = Channel<Unit>(Channel.CONFLATED)
 
     private val _state = MutableStateFlow(DownloadQueueState())
@@ -132,12 +134,13 @@ class DownloadManager @Inject constructor(
                 etaSeconds = null,
                 autoPausedForWifi = false,
                 errorMessage = null,
+                updatedAtMs = System.currentTimeMillis(),
             )
             _state.update { s ->
                 val without = s.items.filterNot { matchesKey(it, item.chatId, item.id) }
                 s.copy(items = without + doneItem)
             }
-            persistQueue()
+            persistQueue(immediate = true)
             return
         }
 
@@ -198,7 +201,7 @@ class DownloadManager @Inject constructor(
             }
             jobs[key]?.cancel()
             jobs.remove(key)
-            persistQueue()
+            persistQueue(immediate = true)
             if (!waitForWifi) {
                 TransferKeepAliveWorker.ensureRunning(ctx)
                 dispatchQueue()
@@ -211,9 +214,10 @@ class DownloadManager @Inject constructor(
             status = initialStatus,
             errorMessage = initialErr,
             autoPausedForWifi = waitForWifi,
+            updatedAtMs = System.currentTimeMillis(),
         )
         _state.update { it.copy(items = it.items + queuedItem) }
-        persistQueue()
+        persistQueue(immediate = true)
         if (!waitForWifi) {
             TransferKeepAliveWorker.ensureRunning(ctx)
             dispatchQueue()
@@ -262,7 +266,7 @@ class DownloadManager @Inject constructor(
             val without = s.items.filterNot { matchesKey(it, item.chatId, item.id) }
             s.copy(items = without + freshItem)
         }
-        persistQueue()
+        persistQueue(immediate = true)
         if (!waitForWifi) {
             TransferKeepAliveWorker.ensureRunning(ctx)
             dispatchQueue()
@@ -290,7 +294,7 @@ class DownloadManager @Inject constructor(
                 it
             }
         }
-        persistQueue()
+        persistQueue(immediate = true)
         updateNotification(force = true)
         dispatchQueue()
     }
@@ -312,7 +316,7 @@ class DownloadManager @Inject constructor(
             }
         }
         if (resumedAny) {
-            persistQueue()
+            persistQueue(immediate = true)
             TransferKeepAliveWorker.ensureRunning(ctx)
             dispatchQueue()
             updateNotification(force = true)
@@ -348,7 +352,7 @@ class DownloadManager @Inject constructor(
                 },
             )
         }
-        persistQueue()
+        persistQueue(immediate = true)
         updateNotification(force = true)
     }
 
@@ -373,7 +377,7 @@ class DownloadManager @Inject constructor(
             )
         }
         if (resumedAny) {
-            persistQueue()
+            persistQueue(immediate = true)
             TransferKeepAliveWorker.ensureRunning(ctx)
             dispatchQueue()
             updateNotification(force = true)
@@ -393,17 +397,30 @@ class DownloadManager @Inject constructor(
             jobs[k]?.cancel()
             jobs.remove(k)
             speedSamples.remove(k)
+            lastProgressPersistMark.remove(k)
         }
         _state.update { s ->
             s.copy(
-                items = s.items.filterNot {
-                    it.status == DownloadStatus.QUEUED ||
+                items = s.items.map {
+                    if (it.status == DownloadStatus.QUEUED ||
                         it.status == DownloadStatus.DOWNLOADING ||
                         it.status == DownloadStatus.PAUSED
+                    ) {
+                        it.copy(
+                            status = DownloadStatus.CANCELLED,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = null,
+                            autoPausedForWifi = false,
+                            errorMessage = null,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        it
+                    }
                 },
             )
         }
-        persistQueue()
+        persistQueue(immediate = true)
         updateNotification(force = true)
     }
 
@@ -498,9 +515,31 @@ class DownloadManager @Inject constructor(
             jobs[k]?.cancel()
             jobs.remove(k)
             speedSamples.remove(k)
+            lastProgressPersistMark.remove(k)
         }
-        _state.update { s -> s.copy(items = s.items.filter { it.id != id }) }
-        persistQueue()
+        _state.update { s ->
+            s.copy(
+                items = s.items.map {
+                    if (it.id == id &&
+                        (it.status == DownloadStatus.QUEUED ||
+                            it.status == DownloadStatus.DOWNLOADING ||
+                            it.status == DownloadStatus.PAUSED)
+                    ) {
+                        it.copy(
+                            status = DownloadStatus.CANCELLED,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = null,
+                            autoPausedForWifi = false,
+                            errorMessage = null,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        persistQueue(immediate = true)
         updateNotification(force = true)
         dispatchQueue()
     }
@@ -511,8 +550,42 @@ class DownloadManager @Inject constructor(
         jobs[k]?.cancel()
         jobs.remove(k)
         speedSamples.remove(k)
+        lastProgressPersistMark.remove(k)
+        _state.update { s ->
+            s.copy(
+                items = s.items.map {
+                    if (matchesKey(it, chatId, id) &&
+                        (it.status == DownloadStatus.QUEUED ||
+                            it.status == DownloadStatus.DOWNLOADING ||
+                            it.status == DownloadStatus.PAUSED)
+                    ) {
+                        it.copy(
+                            status = DownloadStatus.CANCELLED,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = null,
+                            autoPausedForWifi = false,
+                            errorMessage = null,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        persistQueue(immediate = true)
+        updateNotification(force = true)
+        dispatchQueue()
+    }
+
+    fun dismiss(chatId: Long, id: Long) {
+        val k = keyFor(chatId, id)
+        manuallyPausedKeys.remove(k)
+        jobs.remove(k)?.cancel()
+        speedSamples.remove(k)
+        lastProgressPersistMark.remove(k)
         _state.update { s -> s.copy(items = s.items.filterNot { matchesKey(it, chatId, id) }) }
-        persistQueue()
+        persistQueue(immediate = true)
         updateNotification(force = true)
         dispatchQueue()
     }
@@ -527,7 +600,7 @@ class DownloadManager @Inject constructor(
                 },
             )
         }
-        persistQueue()
+        persistQueue(immediate = true)
     }
 
     private suspend fun runDownload(item: DownloadItem) {
@@ -603,6 +676,7 @@ class DownloadManager @Inject constructor(
                                             etaSeconds = eta,
                                         )
                                     }
+                                    maybePersistProgress(key, now)
                                     updateNotification(force = false)
                                 }
                             }
@@ -635,7 +709,7 @@ class DownloadManager @Inject constructor(
                                         saveCompletedToDownloads(latestItem.copy(localPath = finalPath, status = DownloadStatus.DONE))
                                     }
                                 }
-                                persistQueue()
+                                persistQueue(immediate = true)
                                 updateNotification(force = true)
                             }
                             is DownloadUpdate.Failed -> {
@@ -653,7 +727,7 @@ class DownloadManager @Inject constructor(
                                             autoPausedForWifi = false,
                                         )
                                     }
-                                    persistQueue()
+                                    persistQueue(immediate = true)
                                     updateNotification(force = true)
                                 }
                             }
@@ -678,7 +752,7 @@ class DownloadManager @Inject constructor(
                             autoPausedForWifi = false,
                         )
                     }
-                    persistQueue()
+                    persistQueue(immediate = true)
                     updateNotification(force = true)
                 } else if (!terminalReached && !needsRefreshRetry) {
                     break
@@ -702,13 +776,14 @@ class DownloadManager @Inject constructor(
                     autoPausedForWifi = false,
                 )
             }
-            persistQueue()
+            persistQueue(immediate = true)
             updateNotification(force = true)
         } finally {
             jobs.remove(key)
             speedSamples.remove(key)
             lastProgressEmitMs.remove(key)
-            persistQueue()
+            lastProgressPersistMark.remove(key)
+            persistQueue(immediate = true)
             updateNotification(force = true)
             dispatchQueue()
         }
@@ -787,6 +862,7 @@ class DownloadManager @Inject constructor(
                                                 etaSeconds = eta,
                                             )
                                         }
+                                        maybePersistProgress(key, now)
                                         updateNotification(force = false)
                                     }
                                 }
@@ -867,7 +943,7 @@ class DownloadManager @Inject constructor(
                     saveCompletedToDownloads(latestItem.copy(localPath = finalPath, status = DownloadStatus.DONE))
                 }
             }
-            persistQueue()
+            persistQueue(immediate = true)
             updateNotification(force = true)
         } catch (e: CancellationException) {
             abortedByCancellation = true
@@ -894,8 +970,32 @@ class DownloadManager @Inject constructor(
         )
     }
 
-    private fun persistQueue() {
-        persistSignal.trySend(Unit)
+    private fun maybePersistProgress(key: String, nowMs: Long) {
+        val progress = _state.value.items.firstOrNull { keyFor(it.chatId, it.id) == key }?.progress ?: return
+        val mark = lastProgressPersistMark[key]
+        val shouldPersist = mark == null ||
+            nowMs - mark.lastMs >= PROGRESS_PERSIST_INTERVAL_MS ||
+            kotlin.math.abs(progress - mark.lastProgress) >= PROGRESS_PERSIST_DELTA
+        if (shouldPersist) {
+            lastProgressPersistMark[key] = ProgressPersistMark(lastMs = nowMs, lastProgress = progress)
+            persistQueue(immediate = false)
+        }
+    }
+
+    private fun persistQueue(immediate: Boolean = false) {
+        if (!immediate) {
+            persistSignal.trySend(Unit)
+            return
+        }
+        val snapshot = _state.value.items
+        val onMain = runCatching { android.os.Looper.getMainLooper().isCurrentThread }.getOrDefault(false)
+        if (onMain) {
+            scope.launch(dispatchers.io) {
+                queueStore.save(_state.value.items)
+            }
+        } else {
+            queueStore.save(snapshot)
+        }
     }
 
     /**
@@ -966,6 +1066,8 @@ class DownloadManager @Inject constructor(
 
     companion object {
         private const val PROGRESS_EMIT_INTERVAL_MS = 150L
+        private const val PROGRESS_PERSIST_INTERVAL_MS = 3_000L
+        private const val PROGRESS_PERSIST_DELTA = 0.05f
         private const val DOWNLOAD_NOTIF_ID = 50001
         private const val WIFI_WAIT_MESSAGE = "Waiting for Wi-Fi…"
 
@@ -974,8 +1076,22 @@ class DownloadManager @Inject constructor(
     }
 
     private fun updateItem(chatId: Long, id: Long, transform: (DownloadItem) -> DownloadItem) {
+        val now = System.currentTimeMillis()
         _state.update { cur ->
-            cur.copy(items = cur.items.map { if (matchesKey(it, chatId, id)) transform(it) else it })
+            cur.copy(
+                items = cur.items.map { item ->
+                    if (!matchesKey(item, chatId, id)) {
+                        item
+                    } else {
+                        val updated = transform(item)
+                        if (updated.updatedAtMs == item.updatedAtMs && updated != item) {
+                            updated.copy(updatedAtMs = now)
+                        } else {
+                            updated
+                        }
+                    }
+                },
+            )
         }
     }
 
@@ -999,7 +1115,7 @@ class DownloadManager @Inject constructor(
                 },
             )
         }
-        persistQueue()
+        persistQueue(immediate = true)
         updateNotification(force = true)
 
         scope.launch {
@@ -1026,6 +1142,7 @@ data class DownloadItem(
     val errorMessage: String? = null,
     val pinOfflineWhenDone: Boolean = false,
     val autoPausedForWifi: Boolean = false,
+    val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
 enum class DownloadStatus { QUEUED, DOWNLOADING, PAUSED, DONE, FAILED, CANCELLED }

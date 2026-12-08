@@ -21,6 +21,8 @@ import com.tgdrive.core.db.dao.TrashEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.PinnedSmartFolderEntity
+import com.tgdrive.core.download.BatchExportDraft
+import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.BulkDeleteManager
 import com.tgdrive.core.download.BulkDeleteProgress
 import com.tgdrive.core.download.DownloadItem
@@ -136,6 +138,7 @@ class HomeViewModel
         private val preferences: AppPreferences,
         private val bulkDeleteManager: BulkDeleteManager,
         private val quickFileActions: QuickFileActions,
+        val batchExportManager: BatchExportManager,
         private val dispatchers: DispatchersProvider,
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
@@ -959,5 +962,23 @@ class HomeViewModel
 
         fun cancelBulkDelete(jobId: Long) {
             bulkDeleteManager.cancelJob(jobId)
+        }
+
+        suspend fun prepareExportForChat(
+            chatId: Long,
+            title: String,
+        ): BatchExportDraft? = kotlinx.coroutines.withContext(dispatchers.io) {
+            val items = fileCacheDao.forChat(chatId).filterNot { it.isLocked }
+            if (items.isEmpty()) {
+                _snackbar.value = appContext.getString(R.string.browser_export_empty)
+                return@withContext null
+            }
+            val cleanTitle = title.ifBlank { "TelegramDrive" }
+            BatchExportDraft(
+                title = cleanTitle,
+                items = items,
+                baseVirtualPath = "",
+                defaultSubfolderName = cleanTitle,
+            )
         }
     }

@@ -36,6 +36,7 @@ class TransferKeepAliveWorker @AssistedInject constructor(
     private val downloadManager: DownloadManager,
     private val uploadTracker: UploadTracker,
     private val bulkDeleteManager: BulkDeleteManager,
+    private val batchExportManager: BatchExportManager,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -56,23 +57,39 @@ class TransferKeepAliveWorker @AssistedInject constructor(
                 downloadManager.state,
                 uploadTracker.state,
                 bulkDeleteManager.activeJobs,
-            ) { dlState, ulState, activeDeletes ->
+                batchExportManager.state,
+            ) { dlState, ulState, activeDeletes, exportState ->
                 val activeDl = dlState.items.filter {
                     it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
                 }
                 val activeUl = ulState.items.filter { it.status.isActive }
-                val activeCount = activeDl.size + activeUl.size + activeDeletes.size
+                val exportActive = if (exportState.isRunning) 1 else 0
+                val activeCount = activeDl.size + activeUl.size + activeDeletes.size + exportActive
                 val now = System.currentTimeMillis()
                 if (activeCount > 0 && (activeCount != lastActiveCount || now - lastUpdateMs >= 400L)) {
                     lastUpdateMs = now
                     lastActiveCount = activeCount
-                    val (label, progressPct) = if (activeUl.isEmpty() && activeDl.isEmpty() && activeDeletes.isNotEmpty()) {
-                        val first = activeDeletes.first()
-                        val pct = ((first.completed * 100) / first.total.coerceAtLeast(1)).coerceIn(0, 100)
-                        val verb = if (first.permanent) "Deleting" else "Moving to Trash"
-                        "$verb ${first.label} (${first.completed}/${first.total})…" to pct
-                    } else {
-                        formatTransferSummary(activeUl, activeDl)
+                    val (label, progressPct) = when {
+                        exportState.isRunning && activeUl.isEmpty() -> {
+                            val total = exportState.totalCount.coerceAtLeast(1)
+                            val frac = (exportState.completedCount.toFloat() + exportState.currentItemProgress) /
+                                total.toFloat()
+                            val pct = (frac * 100f).roundToInt().coerceIn(0, 100)
+                            val idxLabel = "${exportState.completedCount + 1}/${exportState.totalCount}"
+                            val verb = if (exportState.phase == BatchExportPhase.DECRYPTING) {
+                                "Decrypting"
+                            } else {
+                                "Exporting"
+                            }
+                            "$verb $idxLabel: ${exportState.currentFileName}" to pct
+                        }
+                        activeUl.isEmpty() && activeDl.isEmpty() && activeDeletes.isNotEmpty() -> {
+                            val first = activeDeletes.first()
+                            val pct = ((first.completed * 100) / first.total.coerceAtLeast(1)).coerceIn(0, 100)
+                            val verb = if (first.permanent) "Deleting" else "Moving to Trash"
+                            "$verb ${first.label} (${first.completed}/${first.total})…" to pct
+                        }
+                        else -> formatTransferSummary(activeUl, activeDl)
                     }
                     runCatching {
                         setForeground(
@@ -92,7 +109,8 @@ class TransferKeepAliveWorker @AssistedInject constructor(
             isForegroundActive.set(false)
             val hasPending = downloadManager.state.value.items.any {
                 it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
-            } || uploadTracker.state.value.items.any { it.status.isActive }
+            } || uploadTracker.state.value.items.any { it.status.isActive } ||
+                batchExportManager.state.value.isRunning
             if (hasPending) {
                 Log.i("TransferKeepAliveWorker: stopped/timed out with active transfers; scheduling retry")
                 return Result.retry()
