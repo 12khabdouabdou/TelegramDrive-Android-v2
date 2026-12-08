@@ -25,6 +25,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.OutputStream
 import java.util.UUID
+import javax.crypto.AEADBadTagException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
@@ -539,7 +540,7 @@ class BatchExportManager @Inject constructor(
             activeContext.ensureActive()
             val err = writeError
             if (err is CancellationException) throw err
-            if (err is WrongPassphraseException) {
+            if (err is WrongPassphraseException || err is AEADBadTagException) {
                 return SingleExportResult.Failure(
                     kind = BatchExportErrorKind.WRONG_PASSPHRASE,
                     detail = err.message ?: "Incorrect passphrase",

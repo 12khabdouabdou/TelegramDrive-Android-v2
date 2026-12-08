@@ -145,33 +145,53 @@ class TransferPersistenceTest {
             backupCrypto = crypto,
             dispatchers = testDispatchers(d),
         )
-        val manager = UploadManager(
-            ctx = ctx,
-            telegramClient = tg,
-            fileCacheDao = mockk(relaxed = true) { coEvery { forChat(any()) } returns emptyList() },
-            zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
-            pendingUploadDao = pendingDao,
-            mediaThumbnailCache = mockk(relaxed = true),
-            uploadTracker = tracker,
-            backupCrypto = crypto,
-            cloudSyncManager = mockk<CloudSyncManager>(relaxed = true),
-            duplicateDetector = detector,
-            appPreferences = mockk<AppPreferences>(relaxed = true) {
-                every { data } returns flowOf(AppPreferencesData())
-            },
-            networkMonitor = mockk<NetworkMonitor>(relaxed = true) {
-                every { isUnmetered } returns MutableStateFlow(true)
-                every { isCurrentlyUnmetered() } returns true
-            },
-            smartRulesEngine = mockk(relaxed = true),
-            dispatchers = testDispatchers(d),
-        )
+        io.mockk.mockkStatic(Uri::class)
+        try {
+            every { Uri.parse(any()) } answers {
+                val raw = firstArg<String>()
+                if (raw.startsWith("file:")) {
+                    val f = File(raw.removePrefix("file:"))
+                    mockk<Uri>(relaxed = true) {
+                        every { scheme } returns "file"
+                        every { path } returns f.absolutePath
+                        every { lastPathSegment } returns f.name
+                        every { this@mockk.toString() } returns raw
+                    }
+                } else {
+                    uri
+                }
+            }
+            every { uri.toString() } returns "file://${src.absolutePath}"
+            val manager = UploadManager(
+                ctx = ctx,
+                telegramClient = tg,
+                fileCacheDao = mockk(relaxed = true) { coEvery { forChat(any()) } returns emptyList() },
+                zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
+                pendingUploadDao = pendingDao,
+                mediaThumbnailCache = mockk(relaxed = true),
+                uploadTracker = tracker,
+                backupCrypto = crypto,
+                cloudSyncManager = mockk<CloudSyncManager>(relaxed = true),
+                duplicateDetector = detector,
+                appPreferences = mockk<AppPreferences>(relaxed = true) {
+                    every { data } returns flowOf(AppPreferencesData())
+                },
+                networkMonitor = mockk<NetworkMonitor>(relaxed = true) {
+                    every { isUnmetered } returns MutableStateFlow(true)
+                    every { isCurrentlyUnmetered() } returns true
+                },
+                smartRulesEngine = mockk(relaxed = true),
+                dispatchers = testDispatchers(d),
+            )
 
-        advanceUntilIdle()
+            advanceUntilIdle()
 
-        val restored = manager.uploads.value.items.firstOrNull { it.id == "ul_restart_1" }
-        assertThat(restored?.status).isEqualTo(UploadStatus.DONE)
-        coVerify { pendingDao.deleteById("ul_restart_1") }
+            val restored = manager.uploads.value.items.firstOrNull { it.id == "ul_restart_1" }
+            assertThat(restored?.status).isEqualTo(UploadStatus.DONE)
+            coVerify { pendingDao.deleteById("ul_restart_1") }
+        } finally {
+            io.mockk.unmockkStatic(Uri::class)
+        }
     }
 
     @Test

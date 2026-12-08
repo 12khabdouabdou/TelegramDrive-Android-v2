@@ -29,7 +29,9 @@ class UploadTracker @Inject constructor(
     /** Secondary constructor kept for existing JVM unit tests. */
     constructor(ctx: Context) : this(
         ctx = ctx,
-        queueStore = UploadQueueStore.createForTest(File(ctx.filesDir ?: ctx.cacheDir, "upload_queue.json")),
+        queueStore = UploadQueueStore.createForTest(
+            File(ctx.filesDir ?: ctx.cacheDir ?: File("build/tmp"), "upload_queue.json"),
+        ),
         dispatchers = DefaultDispatchersProvider(),
     )
 
