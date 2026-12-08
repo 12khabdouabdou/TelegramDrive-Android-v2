@@ -109,8 +109,8 @@ class TransferPersistenceTest {
             file = UploadFileItem(
                 uri = uri,
                 displayName = "resume.txt",
-                sizeBytes = src.length(),
                 mimeType = "text/plain",
+                sizeBytes = src.length(),
             ),
             options = NormalUploadOptions(conflictStrategy = UploadConflictStrategy.KEEP_BOTH),
         )
@@ -130,10 +130,10 @@ class TransferPersistenceTest {
             coEvery { getAll() } returns listOf(row)
         }
         val tg = mockk<TelegramClient>(relaxed = true) {
-            every { authState } returns MutableStateFlow<AuthorizationState?>(AuthorizationState.Ready)
+            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.Ready)
             coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
-            coEvery { uploadDocument(any(), any(), any(), any(), any(), any()) } returns
-                UploadResult(messageId = 9001L, chatId = 77L, remoteId = "rem_9001")
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } returns
+                UploadResult(messageId = 9001L, remoteId = "rem_9001")
         }
         val tracker = UploadTracker(ctx)
         val detector = DuplicateDetector(
@@ -184,7 +184,7 @@ class TransferPersistenceTest {
             coEvery { getAll() } returns emptyList()
         }
         val tg = mockk<TelegramClient>(relaxed = true) {
-            every { authState } returns MutableStateFlow(null)
+            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.Idle)
         }
         val tracker = UploadTracker(ctx)
         tracker.start("ul_fail", "bad.bin", 100L, chatId = 5L)
@@ -228,7 +228,7 @@ class TransferPersistenceTest {
         val queueFile = File(ctx.filesDir, "download_queue.json")
         val store = DownloadQueueStore.createForTest(queueFile)
         val tg = mockk<TelegramClient>(relaxed = true) {
-            every { authState } returns MutableStateFlow(null)
+            every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.Idle)
             every { downloadFile(any(), any()) } returns emptyFlow()
         }
         val pinStore = mockk<OfflinePinStore>(relaxed = true) {

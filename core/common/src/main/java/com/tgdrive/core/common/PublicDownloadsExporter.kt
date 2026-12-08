@@ -25,7 +25,7 @@ object PublicDownloadsExporter {
         return cleaned.ifBlank { fallback }
     }
 
-    internal fun resolveUniqueFile(dir: File, safeName: String): File {
+    fun resolveUniqueFile(dir: File, safeName: String): File {
         var candidate = File(dir, safeName)
         if (!candidate.exists()) return candidate
         val dot = safeName.lastIndexOf('.')
