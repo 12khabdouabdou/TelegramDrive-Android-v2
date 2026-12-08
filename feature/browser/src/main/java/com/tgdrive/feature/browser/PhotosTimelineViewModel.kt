@@ -1,9 +1,7 @@
 package com.tgdrive.feature.browser
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Immutable
-import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
@@ -26,6 +24,7 @@ import com.tgdrive.core.download.BackupProgressSnapshot
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.FileTransferOps
 import com.tgdrive.core.download.LocalFileResolver
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
@@ -155,6 +154,7 @@ data class PhotosTimelineUiState(
     val snackbarEvent: FolderSnackbarEvent? = null,
     val albumSort: AlbumSortOrder = AlbumSortOrder.NEWEST,
     val backupProgress: BackupProgressSnapshot = BackupProgressSnapshot(),
+    val scanningFaces: Boolean = false,
 ) {
     val activeAlbum: AlbumCollection?
         get() = openedAlbumId?.let { id -> albums.firstOrNull { it.id == id } }
@@ -180,6 +180,7 @@ class PhotosTimelineViewModel @Inject constructor(
     private val similarPhotoDetector: SimilarPhotoDetector,
     private val videoDurationCache: VideoDurationCache,
     private val backupProgressBridge: BackupProgressBridge,
+    private val fileTransferOps: FileTransferOps,
     private val telegramClient: TelegramClient,
     private val preferences: AppPreferences,
     private val dispatchers: DispatchersProvider,
@@ -206,6 +207,7 @@ class PhotosTimelineViewModel @Inject constructor(
     private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _isRefreshing = MutableStateFlow(false)
     private val _scanningExif = MutableStateFlow(false)
+    private val _scanningFaces = MutableStateFlow(false)
     private val _videoDurations = MutableStateFlow<Map<Pair<Long, Long>, String>>(emptyMap())
     private val _similarScanRunning = MutableStateFlow(false)
     private val _similarGroups = MutableStateFlow<List<SimilarPhotoGroup>?>(null)
@@ -214,6 +216,7 @@ class PhotosTimelineViewModel @Inject constructor(
     private var latestItemsByKey: Map<Pair<Long, Long>, FileCacheEntity> = emptyMap()
     private var latestActiveMedia: List<FileCacheEntity> = emptyList()
     private var lastTrashedBatch: List<TrashEntryEntity> = emptyList()
+    private var lastMergedFaceRows: List<FaceClusterEntity> = emptyList()
 
     init {
         viewModelScope.launch(dispatchers.io) {
@@ -262,6 +265,7 @@ class PhotosTimelineViewModel @Inject constructor(
         val similarGroups: List<SimilarPhotoGroup>?,
         val snackbar: FolderSnackbarEvent?,
         val backupProgress: BackupProgressSnapshot,
+        val scanningFaces: Boolean,
     )
 
     private data class HeavyMediaState(
@@ -342,8 +346,9 @@ class PhotosTimelineViewModel @Inject constructor(
         _similarGroups,
         _snackbarEvent,
         backupProgressBridge.snapshot,
-    ) { running, groups, snackbar, backupSnap ->
-        OverlayControls(running, groups, snackbar, backupSnap)
+        _scanningFaces,
+    ) { running, groups, snackbar, backupSnap, scanningFaces ->
+        OverlayControls(running, groups, snackbar, backupSnap, scanningFaces)
     }
 
     private val nextGenControlsFlow = combine(
@@ -539,6 +544,7 @@ class PhotosTimelineViewModel @Inject constructor(
             snackbarEvent = ovCtrl.snackbar,
             albumSort = heavy.albumSort,
             backupProgress = ovCtrl.backupProgress,
+            scanningFaces = ovCtrl.scanningFaces,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhotosTimelineUiState())
 
@@ -726,14 +732,16 @@ class PhotosTimelineViewModel @Inject constructor(
         clearSelection()
     }
 
-    fun setZoomLevel(level: TimelineZoomLevel) {
+    fun setZoomLevel(level: TimelineZoomLevel, applySuggestedColumns: Boolean = true) {
         _zoomLevel.value = level
-        val suggestedCols = when (level) {
-            TimelineZoomLevel.DAY -> 3
-            TimelineZoomLevel.MONTH -> 4
-            TimelineZoomLevel.YEAR -> 5
+        if (applySuggestedColumns) {
+            val suggestedCols = when (level) {
+                TimelineZoomLevel.DAY -> 3
+                TimelineZoomLevel.MONTH -> 4
+                TimelineZoomLevel.YEAR -> 5
+            }
+            setColumns(suggestedCols)
         }
-        setColumns(suggestedCols)
     }
 
     fun openPersonCluster(clusterId: String?) {
@@ -752,23 +760,55 @@ class PhotosTimelineViewModel @Inject constructor(
     fun mergePersonClusters(sourceId: String, targetId: String, targetName: String) {
         if (sourceId == targetId) return
         viewModelScope.launch(dispatchers.io) {
-            runCatching { faceClusterDao.mergeClusters(sourceId, targetId, targetName) }
+            runCatching {
+                val previousRows = faceClusterDao.getByCluster(sourceId)
+                faceClusterDao.mergeClusters(sourceId, targetId, targetName)
+                lastMergedFaceRows = previousRows
+                _snackbarEvent.value = FolderSnackbarEvent(
+                    id = System.nanoTime(),
+                    message = appContext.getString(R.string.people_merged_snackbar, targetName),
+                    canUndoMerge = previousRows.isNotEmpty(),
+                )
+            }
+        }
+    }
+
+    fun undoLastFaceMerge() {
+        val rows = lastMergedFaceRows
+        if (rows.isEmpty()) return
+        lastMergedFaceRows = emptyList()
+        viewModelScope.launch(dispatchers.io) {
+            runCatching { faceClusterDao.insertAll(rows) }
         }
     }
 
     fun scanFacesNow() {
+        if (_scanningFaces.value) return
         viewModelScope.launch(dispatchers.io) {
-            val sysId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull()
-            val excluded = sysId?.let { setOf(it) } ?: emptySet()
-            val count = runCatching { mediaAiIndexer.indexUnindexedBatch(excluded, maxCount = 40) }.getOrDefault(0)
-            showMessage(if (count > 0) "Indexed $count photo(s) for People & Hygiene" else "All local photos already indexed")
+            _scanningFaces.value = true
+            try {
+                val sysId = runCatching { telegramClient.getOrCreateSystemChannel() }.getOrNull()
+                val excluded = sysId?.let { setOf(it) } ?: emptySet()
+                val count = runCatching { mediaAiIndexer.indexUnindexedBatch(excluded, maxCount = 40) }.getOrDefault(0)
+                val msg = if (count > 0) {
+                    "Indexed $count photo(s) for People & Hygiene"
+                } else {
+                    "All local photos already indexed"
+                }
+                showMessage(msg)
+            } finally {
+                _scanningFaces.value = false
+            }
         }
     }
 
+    fun setShowDeviceMedia(enabled: Boolean) {
+        _showLocalDeviceMedia.value = enabled
+        if (enabled) refreshLocalMedia()
+    }
+
     fun toggleShowDeviceMedia() {
-        val next = !_showLocalDeviceMedia.value
-        _showLocalDeviceMedia.value = next
-        if (next) refreshLocalMedia()
+        setShowDeviceMedia(!_showLocalDeviceMedia.value)
     }
 
     fun refreshLocalMedia() {
@@ -1183,30 +1223,44 @@ class PhotosTimelineViewModel @Inject constructor(
         LocalFileResolver.resolveOrDownload(offlinePinStore, downloadManager, item)
     }
 
-    suspend fun listFoldersForMove(): List<TelegramFolder> =
+    suspend fun listFoldersForMove(): List<TelegramFolder> = withContext(dispatchers.io) {
         try {
             telegramClient.listFolders()
         } catch (t: Throwable) {
             Log.w("PhotosTimelineViewModel: listFoldersForMove failed", t)
             emptyList()
         }
+    }
 
-    fun moveSelectedToFolder(targetChatId: Long) {
+    suspend fun loadSubfoldersForChat(chatId: Long): List<String> = withContext(dispatchers.io) {
+        runCatching { cloudSyncManager.getVirtualPathsInChat(chatId) }.getOrDefault(emptyList())
+    }
+
+    fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
+        cloudSyncManager.noteCustomVirtualFolderChanged(chatId, fullVirtualPath, deleted = false)
+    }
+
+    fun moveSelectedToFolder(targetChatId: Long, targetVirtualPath: String = "") {
         val keys = _selected.value.toList()
         if (keys.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
             var moved = 0
             try {
-                for ((chatId, msgId) in keys) {
-                    if (chatId == targetChatId) continue
-                    runCatching {
-                        telegramClient.moveFile(chatId, msgId, targetChatId)
-                        fileCacheDao.deleteById(chatId, msgId)
+                for (key in keys) {
+                    val entity = latestItemsByKey[key] ?: continue
+                    val res = fileTransferOps.moveFile(entity, targetChatId, targetVirtualPath)
+                    if (res is FileTransferOps.TransferResult.Success) {
                         moved++
                     }
                 }
                 _selected.value = emptySet()
-                showMessage(appContext.getString(R.string.photos_moved_folder, moved))
+                showMessage(
+                    if (moved > 0) {
+                        appContext.getString(R.string.photos_moved_folder, moved)
+                    } else {
+                        appContext.getString(R.string.photos_moved_folder_failed)
+                    },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

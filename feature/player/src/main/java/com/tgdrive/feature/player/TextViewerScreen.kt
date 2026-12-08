@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -53,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -215,15 +219,76 @@ fun TextViewerScreen(
         showDiscardEditDialog = true
     }
     val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val filteredLines = remember(content, query) {
-        val all = content?.lines ?: emptyList()
-        if (query.isBlank()) {
-            all.mapIndexed { idx, line -> idx + 1 to line }
-        } else {
-            val q = query.trim()
-            all.mapIndexedNotNull { idx, line ->
-                if (line.contains(q, ignoreCase = true)) (idx + 1 to line) else null
+    val listState = rememberLazyListState()
+    val trimmedQuery = query.trim()
+
+    val markdownParagraphs by produceState<List<AnnotatedString>>(
+        initialValue = emptyList(),
+        key1 = content?.fullText,
+        key2 = isMarkdown && markdownMode,
+    ) {
+        val text = content?.fullText
+        value = if (text != null && isMarkdown && markdownMode) {
+            withContext(Dispatchers.Default) {
+                splitMarkdownParagraphs(text).map(::renderSimpleMarkdown)
             }
+        } else {
+            emptyList()
+        }
+    }
+
+    val keyColor = MaterialTheme.colorScheme.primary
+    val strColor = MaterialTheme.colorScheme.tertiary
+    val numColor = MaterialTheme.colorScheme.secondary
+    val prettyJsonLines by produceState<List<AnnotatedString>>(
+        initialValue = emptyList(),
+        key1 = content?.fullText,
+        key2 = isJson && jsonPrettyMode,
+        key3 = keyColor,
+    ) {
+        val text = content?.fullText
+        value = if (text != null && isJson && jsonPrettyMode) {
+            withContext(Dispatchers.Default) {
+                prettyPrintJson(text).lines().map { line ->
+                    highlightJsonText(line, keyColor, strColor, numColor)
+                }
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    val activeSearchLines = remember(
+        content,
+        markdownParagraphs,
+        prettyJsonLines,
+        isMarkdown,
+        markdownMode,
+        isJson,
+        jsonPrettyMode,
+    ) {
+        when {
+            isMarkdown && markdownMode -> markdownParagraphs.map { it.text }
+            isJson && jsonPrettyMode -> prettyJsonLines.map { it.text }
+            else -> content?.lines.orEmpty()
+        }
+    }
+    val matchIndices = remember(activeSearchLines, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            activeSearchLines.mapIndexedNotNull { idx, text ->
+                if (text.contains(trimmedQuery, ignoreCase = true)) idx else null
+            }
+        }
+    }
+    var activeMatchCursor by remember(trimmedQuery, matchIndices) { mutableIntStateOf(0) }
+    val activeMatchItemIdx = matchIndices.getOrNull(activeMatchCursor)
+
+    LaunchedEffect(trimmedQuery, matchIndices) {
+        val first = matchIndices.firstOrNull()
+        if (first != null && trimmedQuery.isNotEmpty()) {
+            listState.animateScrollToItem(first)
         }
     }
 
@@ -357,12 +422,51 @@ fun TextViewerScreen(
                     singleLine = true,
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.player_text_matches, filteredLines.size),
-                                style = TgTypography.Caption,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 10.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(end = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (matchIndices.isNotEmpty()) {
+                                        stringResource(
+                                            R.string.player_text_match_position,
+                                            activeMatchCursor + 1,
+                                            matchIndices.size,
+                                        )
+                                    } else {
+                                        stringResource(R.string.player_text_matches, 0)
+                                    },
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(end = 4.dp),
+                                )
+                                IconButton(
+                                    enabled = matchIndices.size > 1,
+                                    onClick = {
+                                        val next = (activeMatchCursor - 1 + matchIndices.size) % matchIndices.size
+                                        activeMatchCursor = next
+                                        scope.launch { listState.animateScrollToItem(matchIndices[next]) }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = stringResource(R.string.player_pdf_prev_match),
+                                    )
+                                }
+                                IconButton(
+                                    enabled = matchIndices.size > 1,
+                                    onClick = {
+                                        val next = (activeMatchCursor + 1) % matchIndices.size
+                                        activeMatchCursor = next
+                                        scope.launch { listState.animateScrollToItem(matchIndices[next]) }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = stringResource(R.string.player_pdf_next_match),
+                                    )
+                                }
+                            }
                         }
                     },
                     modifier = Modifier
@@ -477,31 +581,34 @@ fun TextViewerScreen(
                         )
                     }
                     loaded != null && isMarkdown && markdownMode -> {
-                        val renderedMd by produceState<AnnotatedString?>(
-                            initialValue = null,
-                            key1 = loaded.fullText,
-                        ) {
-                            value = withContext(Dispatchers.Default) {
-                                renderSimpleMarkdown(loaded.fullText)
-                            }
-                        }
-                        if (renderedMd == null) {
+                        if (markdownParagraphs.isEmpty() && loaded.fullText.isNotEmpty()) {
                             CircularProgressIndicator(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.align(Alignment.Center),
                             )
                         } else {
+                            val matchBg = MaterialTheme.colorScheme.tertiaryContainer
+                            val activeBg = MaterialTheme.colorScheme.primaryContainer
                             SelectionContainer {
                                 LazyColumn(
+                                    state = listState,
                                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                                         top = 8.dp,
                                         bottom = navPad + 24.dp,
                                     ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    item {
+                                    itemsIndexed(markdownParagraphs, key = { idx, _ -> "md_$idx" }) { idx, para ->
+                                        val styledPara = remember(para, trimmedQuery, activeMatchItemIdx == idx) {
+                                            applyQueryHighlight(
+                                                source = para,
+                                                query = trimmedQuery,
+                                                highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
+                                            )
+                                        }
                                         Text(
-                                            text = renderedMd!!,
+                                            text = styledPara,
                                             fontSize = fontSizeSp.sp,
                                             lineHeight = (fontSizeSp + 7f).sp,
                                             color = MaterialTheme.colorScheme.onBackground,
@@ -512,42 +619,58 @@ fun TextViewerScreen(
                         }
                     }
                     loaded != null && isJson && jsonPrettyMode -> {
-                        val keyColor = MaterialTheme.colorScheme.primary
-                        val strColor = MaterialTheme.colorScheme.tertiary
-                        val numColor = MaterialTheme.colorScheme.secondary
-                        val highlighted by produceState<AnnotatedString?>(
-                            initialValue = null,
-                            key1 = loaded.fullText,
-                            key2 = keyColor,
-                            key3 = strColor,
-                        ) {
-                            value = withContext(Dispatchers.Default) {
-                                highlightJsonText(prettyPrintJson(loaded.fullText), keyColor, strColor, numColor)
-                            }
-                        }
-                        if (highlighted == null) {
+                        if (prettyJsonLines.isEmpty() && loaded.fullText.isNotEmpty()) {
                             CircularProgressIndicator(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.align(Alignment.Center),
                             )
                         } else {
+                            val matchBg = MaterialTheme.colorScheme.tertiaryContainer
+                            val activeBg = MaterialTheme.colorScheme.primaryContainer
+                            val hScroll = rememberScrollState()
+                            val jsonModifier = if (wrapLines) {
+                                Modifier.fillMaxSize().padding(horizontal = 14.dp)
+                            } else {
+                                Modifier.fillMaxSize().horizontalScroll(hScroll).padding(horizontal = 14.dp)
+                            }
                             SelectionContainer {
                                 LazyColumn(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                    state = listState,
+                                    modifier = jsonModifier,
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                                         top = 8.dp,
                                         bottom = navPad + 24.dp,
                                     ),
                                 ) {
-                                    item {
-                                        Text(
-                                            text = highlighted!!,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = fontSizeSp.sp,
-                                            lineHeight = (fontSizeSp + 6f).sp,
-                                            softWrap = wrapLines,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                        )
+                                    itemsIndexed(prettyJsonLines, key = { idx, _ -> "json_$idx" }) { idx, line ->
+                                        val styledLine = remember(line, trimmedQuery, activeMatchItemIdx == idx) {
+                                            applyQueryHighlight(
+                                                source = line,
+                                                query = trimmedQuery,
+                                                highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
+                                            )
+                                        }
+                                        Row(modifier = Modifier.padding(vertical = 1.dp)) {
+                                            if (showLineNumbers) {
+                                                Text(
+                                                    text = (idx + 1).toString().padStart(4, ' '),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
+                                                    color = MaterialTheme.colorScheme
+                                                        .onSurfaceVariant
+                                                        .copy(alpha = 0.6f),
+                                                    modifier = Modifier.padding(end = 10.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = styledLine,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = fontSizeSp.sp,
+                                                lineHeight = (fontSizeSp + 6f).sp,
+                                                softWrap = wrapLines,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -555,6 +678,8 @@ fun TextViewerScreen(
                     }
                     loaded != null -> {
                         val hScroll = rememberScrollState()
+                        val matchBg = MaterialTheme.colorScheme.tertiaryContainer
+                        val activeBg = MaterialTheme.colorScheme.primaryContainer
                         val listModifier = if (wrapLines) {
                             Modifier.fillMaxSize().padding(horizontal = 14.dp)
                         } else {
@@ -562,20 +687,28 @@ fun TextViewerScreen(
                         }
                         SelectionContainer {
                             LazyColumn(
+                                state = listState,
                                 modifier = listModifier,
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                                     top = 8.dp,
                                     bottom = navPad + 24.dp,
                                 ),
                             ) {
-                                itemsIndexed(filteredLines, key = { _, pair -> pair.first }) { _, (lineNo, lineText) ->
+                                itemsIndexed(loaded.lines, key = { idx, _ -> "raw_$idx" }) { idx, lineText ->
+                                    val styledLine = remember(lineText, trimmedQuery, activeMatchItemIdx == idx) {
+                                        applyQueryHighlight(
+                                            source = AnnotatedString(lineText),
+                                            query = trimmedQuery,
+                                            highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
+                                        )
+                                    }
                                     Row(
                                         modifier = Modifier.padding(vertical = 1.dp),
                                         verticalAlignment = Alignment.Top,
                                     ) {
                                         if (showLineNumbers) {
                                             Text(
-                                                text = lineNo.toString().padStart(4, ' '),
+                                                text = (idx + 1).toString().padStart(4, ' '),
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
@@ -583,7 +716,7 @@ fun TextViewerScreen(
                                             )
                                         }
                                         Text(
-                                            text = lineText,
+                                            text = styledLine,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = fontSizeSp.sp,
                                             lineHeight = (fontSizeSp + 6f).sp,
@@ -800,4 +933,48 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(line: String) {
         cursor = m.range.last + 1
     }
     if (cursor < line.length) append(line.substring(cursor))
+}
+
+private fun splitMarkdownParagraphs(md: String): List<String> {
+    val lines = md.lines()
+    val chunks = ArrayList<String>()
+    val current = ArrayList<String>()
+    for (line in lines) {
+        if (line.isBlank()) {
+            if (current.isNotEmpty()) {
+                chunks += current.joinToString("\n")
+                current.clear()
+            }
+        } else {
+            current += line
+            if (current.size >= 16) {
+                chunks += current.joinToString("\n")
+                current.clear()
+            }
+        }
+    }
+    if (current.isNotEmpty()) chunks += current.joinToString("\n")
+    return chunks.ifEmpty { listOf("") }
+}
+
+private fun applyQueryHighlight(
+    source: AnnotatedString,
+    query: String,
+    highlightColor: Color,
+): AnnotatedString {
+    if (query.isBlank() || source.isEmpty()) return source
+    val lower = source.text.lowercase()
+    val needle = query.lowercase()
+    var idx = lower.indexOf(needle)
+    if (idx < 0) return source
+    val builder = AnnotatedString.Builder(source)
+    while (idx >= 0) {
+        builder.addStyle(
+            style = SpanStyle(background = highlightColor, fontWeight = FontWeight.Bold),
+            start = idx,
+            end = (idx + needle.length).coerceAtMost(source.length),
+        )
+        idx = lower.indexOf(needle, startIndex = idx + needle.length.coerceAtLeast(1))
+    }
+    return builder.toAnnotatedString()
 }

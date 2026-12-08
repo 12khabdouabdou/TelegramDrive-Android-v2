@@ -635,4 +635,27 @@
     <string name="folders_saved_count_size_subtitle">%1$d file(s) · %2$s · Sync files here directly</string>
     <string name="browser_starred_count">Updated starred status for %1$d item(s)</string>
     <string name="browser_pinned_offline_count">Updated offline pin for %1$d item(s)</string>
+    <string name="hygiene_select_visible">Select visible</string>
+    <string name="hygiene_deselect_visible">Deselect</string>
+    <string name="hygiene_trash_confirm_title">Move %1$d item(s) to Trash?</string>
+    <string name="hygiene_trash_confirm_body">Move %1$d selected item(s) (%2$s) to Trash? You can undo right after or restore within 30 days.</string>
+    <string name="photos_zoom_hud_cols">%1$s · %2$d col</string>
+    <string name="photos_grid_hud_cols">%1$d columns</string>
+    <string name="photos_backup_open_desc">Open auto backup settings</string>
+    <string name="photos_device_media_perm_denied">Media permission is required to show device photos</string>
+    <string name="photos_moved_folder_failed">Could not move selected items</string>
+    <string name="story_mute_video">Mute video</string>
+    <string name="story_unmute_video">Unmute video</string>
+    <string name="story_pause_cd">Pause story</string>
+    <string name="story_resume_cd">Resume story</string>
+    <string name="story_close_cd">Close story</string>
+    <string name="places_tiles_toggle_on">Disable OSM map tiles</string>
+    <string name="places_tiles_toggle_off">Enable OSM map tiles</string>
+    <string name="places_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="places_cluster_badge">%1$d places (%2$d)</string>
+    <string name="people_scanning_faces">Scanning…</string>
+    <string name="people_merge_confirm_title">Merge \"%1$s\" into \"%2$s\"?</string>
+    <string name="people_merge_confirm_body">All %1$d photo(s) labeled \"%2$s\" will be combined into \"%3$s\".</string>
+    <string name="people_merged_snackbar">Merged into %1$s</string>
+    <string name="people_undo">Undo</string>
 </resources>

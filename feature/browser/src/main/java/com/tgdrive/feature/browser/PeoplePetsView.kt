@@ -3,7 +3,6 @@ package com.tgdrive.feature.browser
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,11 +29,11 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +72,7 @@ data class PeopleClusterUi(
 @Composable
 internal fun PeoplePetsGridView(
     clusters: List<PeopleClusterUi>,
+    scanningFaces: Boolean = false,
     onOpenCluster: (PeopleClusterUi) -> Unit,
     onRenameCluster: (clusterId: String, newName: String) -> Unit,
     onMergeClusters: (sourceId: String, targetId: String, targetName: String) -> Unit,
@@ -79,6 +80,7 @@ internal fun PeoplePetsGridView(
 ) {
     var renameTarget by remember { mutableStateOf<PeopleClusterUi?>(null) }
     var mergeSourceId by remember { mutableStateOf<String?>(null) }
+    var mergeConfirmPair by remember { mutableStateOf<Pair<PeopleClusterUi, PeopleClusterUi>?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -102,8 +104,20 @@ internal fun PeoplePetsGridView(
                     Text(stringResource(R.string.people_cancel_merge))
                 }
             } else {
-                TextButton(onClick = onScanFacesNow) {
-                    Text(stringResource(R.string.people_scan_faces))
+                TextButton(
+                    onClick = onScanFacesNow,
+                    enabled = !scanningFaces,
+                ) {
+                    if (scanningFaces) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.people_scanning_faces))
+                    } else {
+                        Text(stringResource(R.string.people_scan_faces))
+                    }
                 }
             }
         }
@@ -139,10 +153,10 @@ internal fun PeoplePetsGridView(
                             .clip(RoundedCornerShape(14.dp))
                             .combinedClickable(
                                 onClick = {
-                                    val src = mergeSourceId
-                                    if (src != null && src != cluster.clusterId) {
-                                        onMergeClusters(src, cluster.clusterId, cluster.displayName)
-                                        mergeSourceId = null
+                                    val srcId = mergeSourceId
+                                    val srcCluster = srcId?.let { id -> clusters.firstOrNull { it.clusterId == id } }
+                                    if (srcCluster != null && srcCluster.clusterId != cluster.clusterId) {
+                                        mergeConfirmPair = srcCluster to cluster
                                     } else {
                                         onOpenCluster(cluster)
                                     }
@@ -207,22 +221,22 @@ internal fun PeoplePetsGridView(
                             )
                             IconButton(
                                 onClick = { renameTarget = cluster },
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Edit,
                                     contentDescription = stringResource(R.string.people_action_rename),
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                             IconButton(
                                 onClick = { mergeSourceId = cluster.clusterId },
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Merge,
                                     contentDescription = stringResource(R.string.people_action_merge),
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -264,6 +278,47 @@ internal fun PeoplePetsGridView(
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
+                    Text(stringResource(R.string.people_cancel))
+                }
+            },
+        )
+    }
+
+    mergeConfirmPair?.let { (source, target) ->
+        AlertDialog(
+            onDismissRequest = { mergeConfirmPair = null },
+            title = {
+                Text(
+                    stringResource(
+                        R.string.people_merge_confirm_title,
+                        source.displayName,
+                        target.displayName,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.people_merge_confirm_body,
+                        source.photoCount,
+                        source.displayName,
+                        target.displayName,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onMergeClusters(source.clusterId, target.clusterId, target.displayName)
+                        mergeSourceId = null
+                        mergeConfirmPair = null
+                    },
+                ) {
+                    Text(stringResource(R.string.people_action_merge))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mergeConfirmPair = null }) {
                     Text(stringResource(R.string.people_cancel))
                 }
             },

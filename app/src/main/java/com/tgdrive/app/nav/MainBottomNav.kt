@@ -277,6 +277,7 @@ fun MainBottomNav(
                     onOpenSettings = onOpenSettings,
                     onOpenTimelineImage = onOpenTimelineImage,
                     onOpenFreeUpSpace = onOpenFreeUpSpace,
+                    onOpenAutoBackup = { navigateToTab(nav, Tab.BACKUP.route) },
                 )
             }
             composable(Tab.TRANSFERS.route) {

@@ -111,6 +111,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -251,6 +252,34 @@ fun PdfViewerScreen(
     }
     var bookmarkedPages by remember(bookmarkKey) {
         mutableStateOf(PdfBookmarkCodec.decode(bookmarkPrefs.getString(bookmarkKey, null)))
+    }
+    var restoredLastPage by remember(bookmarkKey) { mutableStateOf(false) }
+    var renderScale by remember(chatId, messageId, initialLocalPath) { mutableFloatStateOf(1.5f) }
+
+    LaunchedEffect(pageCount, bookmarkKey) {
+        if (pageCount > 0 && !restoredLastPage) {
+            restoredLastPage = true
+            val savedIdx = bookmarkPrefs.getInt("last_page_$bookmarkKey", 0)
+                .coerceIn(0, pageCount - 1)
+            if (savedIdx > 0) {
+                listState.scrollToItem(savedIdx)
+            }
+        }
+    }
+
+    LaunchedEffect(currentPage, pageCount, restoredLastPage, bookmarkKey) {
+        if (restoredLastPage && pageCount > 0 && currentPage >= 1) {
+            bookmarkPrefs.edit().putInt("last_page_$bookmarkKey", currentPage - 1).apply()
+        }
+    }
+
+    LaunchedEffect(scale) {
+        delay(180L)
+        renderScale = when {
+            scale >= 2.3f -> 3.0f
+            scale >= 1.4f -> 2.25f
+            else -> 1.5f
+        }
     }
     val bottomNavPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val displayTitle = initialTitle?.takeIf { it.isNotBlank() }
@@ -777,10 +806,14 @@ fun PdfViewerScreen(
                                                 offset = if (nextScale <= 1.02f) {
                                                     Offset.Zero
                                                 } else {
-                                                    Offset(
-                                                        x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                                        y = (offset.y + pan.y).coerceIn(-maxY, maxY),
-                                                    )
+                                                    val nextX = (offset.x + pan.x).coerceIn(-maxX, maxX)
+                                                    val rawY = offset.y + pan.y
+                                                    val clampedY = rawY.coerceIn(-maxY, maxY)
+                                                    val overflowY = rawY - clampedY
+                                                    if (pointerCount == 1 && kotlin.math.abs(overflowY) > 0.5f) {
+                                                        listState.dispatchRawDelta(-overflowY)
+                                                    }
+                                                    Offset(x = nextX, y = clampedY)
                                                 }
                                                 if (pointerCount >= 2 ||
                                                     (scale > 1.02f && (pan.getDistanceSquared() > 0.5f || kotlin.math.abs(zoom - 1f) > 0.001f))
@@ -810,6 +843,7 @@ fun PdfViewerScreen(
                                     session = activeSession,
                                     path = path,
                                     pageIndex = pageIndex,
+                                    renderScale = renderScale,
                                     nightMode = nightMode,
                                 )
                             }
@@ -901,6 +935,7 @@ private fun PdfPage(
     session: PdfRendererSession,
     path: String,
     pageIndex: Int,
+    renderScale: Float = 1.5f,
     nightMode: Boolean = false,
 ) {
     var bitmap by remember(session, path, pageIndex) { mutableStateOf<Bitmap?>(null) }
@@ -911,16 +946,16 @@ private fun PdfPage(
         }
     }
 
-    LaunchedEffect(session, path, pageIndex) {
+    LaunchedEffect(session, path, pageIndex, renderScale) {
         val bmp = withContext(Dispatchers.IO) {
             try {
                 session.mutex.withLock {
                     if (session.isClosed) return@withContext null
                     val page = session.renderer.openPage(pageIndex)
                     try {
-                        val targetW = (page.width * 1.5f).toInt().coerceIn(1, 2048)
+                        val targetW = (page.width * renderScale).toInt().coerceIn(1, 3072)
                         val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
-                        val targetH = (targetW * aspect).toInt().coerceIn(1, 3072)
+                        val targetH = (targetW * aspect).toInt().coerceIn(1, 4096)
                         val b = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
                         Canvas(b).drawColor(Color.WHITE)
                         page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -936,7 +971,9 @@ private fun PdfPage(
                 null
             }
         }
-        bitmap = bmp
+        if (bmp != null) {
+            bitmap = bmp
+        }
     }
 
     val bmp = bitmap

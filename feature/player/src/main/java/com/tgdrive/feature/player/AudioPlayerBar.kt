@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -141,10 +143,20 @@ fun MiniAudioPlayerBar(
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableFloatStateOf(0f) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showExpandedSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.path, state.isPlaying) {
         if (state.path == null) return@LaunchedEffect
+        val initPos = controller.currentPosition().coerceAtLeast(0)
+        val initDur = controller.duration().coerceAtLeast(1)
+        positionMs = initPos
+        durationMs = initDur
+        if (!isSeeking) {
+            seekFraction = (initPos.toFloat() / initDur.toFloat()).coerceIn(0f, 1f)
+        }
+        if (!state.isPlaying) return@LaunchedEffect
         while (isActive) {
+            delay(250L)
             val pos = controller.currentPosition().coerceAtLeast(0)
             val dur = controller.duration().coerceAtLeast(1)
             positionMs = pos
@@ -152,7 +164,6 @@ fun MiniAudioPlayerBar(
             if (!isSeeking) {
                 seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             }
-            delay(250L)
         }
     }
 
@@ -176,56 +187,76 @@ fun MiniAudioPlayerBar(
                     .padding(start = 10.dp, top = 4.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                Column(
+                val expandDesc = stringResource(R.string.player_audio_expand)
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 10.dp),
-                ) {
-                    Text(
-                        text = state.title ?: "",
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val subtitle = if (hasQueue) {
-                            "${state.currentIndex + 1} / ${state.queue.size}"
-                        } else {
-                            stringResource(R.string.player_audio_now_playing)
+                        .clip(RoundedCornerShape(10.dp))
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = expandDesc
                         }
-                        Text(
-                            text = subtitle,
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        val displayedPosMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
-                        Text(
-                            text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(durationMs)}",
-                            style = TgTypography.Mono,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                        .clickable { showExpandedSheet = true }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = state.title ?: "",
+                            style = TgTypography.Display.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val subtitle = if (hasQueue) {
+                                "${state.currentIndex + 1} / ${state.queue.size}"
+                            } else {
+                                stringResource(R.string.player_audio_now_playing)
+                            }
+                            Text(
+                                text = subtitle,
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            val displayedPosMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
+                            Text(
+                                text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(durationMs)}",
+                                style = TgTypography.Mono,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
 
                 if (!hasQueue) {
@@ -368,6 +399,183 @@ fun MiniAudioPlayerBar(
                     .padding(horizontal = 12.dp, vertical = 0.dp)
                     .semantics { contentDescription = seekDesc },
             )
+        }
+    }
+
+    if (showExpandedSheet && isVisible) {
+        ModalBottomSheet(
+            onDismissRequest = { showExpandedSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (hasQueue) {
+                            "${state.currentIndex + 1} / ${state.queue.size}"
+                        } else {
+                            stringResource(R.string.player_audio_now_playing)
+                        },
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(onClick = { showExpandedSheet = false }) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.player_audio_collapse),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(52.dp),
+                    )
+                }
+                Text(
+                    text = state.title ?: "",
+                    style = TgTypography.Display.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Slider(
+                        value = seekFraction.coerceIn(0f, 1f),
+                        onValueChange = {
+                            isSeeking = true
+                            seekFraction = it
+                        },
+                        onValueChangeFinished = {
+                            controller.seekTo((seekFraction * durationMs).toInt())
+                            isSeeking = false
+                        },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val curMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
+                        Text(formatAudioMs(curMs), style = TgTypography.Mono)
+                        Text(formatAudioMs(durationMs), style = TgTypography.Mono)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasQueue) {
+                        IconButton(onClick = { controller.playPrevious() }) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.player_audio_prev),
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            controller.seekTo((controller.currentPosition() - 10_000).coerceAtLeast(0))
+                        },
+                    ) {
+                        Icon(
+                            Icons.Filled.Replay10,
+                            contentDescription = stringResource(R.string.player_audio_seek_back_10),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        IconButton(
+                            onClick = { controller.togglePlayPause() },
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (state.isPlaying) R.string.player_audio_pause else R.string.player_audio_play,
+                                ),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            val maxPos = controller.duration().coerceAtLeast(1)
+                            controller.seekTo((controller.currentPosition() + 10_000).coerceAtMost(maxPos))
+                        },
+                    ) {
+                        Icon(
+                            Icons.Filled.Forward10,
+                            contentDescription = stringResource(R.string.player_audio_seek_forward_10),
+                        )
+                    }
+                    if (hasQueue) {
+                        IconButton(onClick = { controller.playNext() }) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.player_audio_next),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AudioSpeedChip(
+                        speed = state.playbackSpeed,
+                        onClick = { controller.cyclePlaybackSpeed() },
+                    )
+                    if (hasQueue) {
+                        IconButton(onClick = { controller.toggleRepeatAll() }) {
+                            Icon(
+                                Icons.Filled.Repeat,
+                                contentDescription = stringResource(R.string.player_audio_repeat),
+                                tint = if (state.repeatAll) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            showExpandedSheet = false
+                            showQueueSheet = true
+                        },
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = stringResource(R.string.player_audio_queue_title),
+                        )
+                    }
+                }
+            }
         }
     }
 

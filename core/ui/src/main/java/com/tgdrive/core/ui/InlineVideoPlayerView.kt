@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -25,6 +27,8 @@ import androidx.media3.ui.PlayerView
 import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.io.File
 
 @Immutable
@@ -49,16 +53,22 @@ fun InlineVideoPlayerView(
     muted: Boolean = true,
     modifier: Modifier = Modifier,
     useController: Boolean = false,
+    loop: Boolean = true,
+    onProgressChanged: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
+    onVideoEnded: (() -> Unit)? = null,
     telegramClient: TelegramClient? = null,
     ioDispatcher: CoroutineDispatcher? = null,
 ) {
     val context = LocalContext.current
+    val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
+    val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
     val player = remember(
         source.localPath,
         source.remoteId,
         source.chatId,
         source.messageId,
         source.chunkManifestJson,
+        loop,
     ) {
         ExoPlayer.Builder(context).build().apply {
             val localFile = source.localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
@@ -81,7 +91,7 @@ fun InlineVideoPlayerView(
                     .createMediaSource(MediaItem.fromUri("tgstream://${source.chatId}/${source.messageId}"))
                 setMediaSource(mediaSource)
             }
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = if (muted) 0f else 1f
             prepare()
         }
@@ -90,6 +100,31 @@ fun InlineVideoPlayerView(
     LaunchedEffect(player, playWhenReady, muted) {
         player.volume = if (muted) 0f else 1f
         player.playWhenReady = playWhenReady
+    }
+
+    LaunchedEffect(player, playWhenReady, onProgressChanged != null) {
+        if (onProgressChanged == null || !playWhenReady) return@LaunchedEffect
+        while (isActive) {
+            currentOnProgressChanged?.invoke(
+                player.currentPosition.coerceAtLeast(0L),
+                player.duration.coerceAtLeast(0L),
+            )
+            delay(100L)
+        }
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    currentOnVideoEnded?.invoke()
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current

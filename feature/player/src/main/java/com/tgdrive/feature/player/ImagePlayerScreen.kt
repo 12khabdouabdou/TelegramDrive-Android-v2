@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +38,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -58,6 +55,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +66,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,10 +75,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,7 +85,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -99,6 +96,7 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.ui.InlineVideoPlayerView
 import com.tgdrive.core.ui.InlineVideoSource
+import com.tgdrive.core.ui.SwipeDismissGalleryPager
 import com.tgdrive.core.ui.ZoomableImagePage
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
@@ -140,7 +138,8 @@ fun ImagePlayerScreen(
     var showEditorSheet by remember { mutableStateOf(false) }
     var inlineVideoMuted by remember { mutableStateOf(true) }
     var exifInfo by remember { mutableStateOf<ImageExifInfo?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val undoTrashLabel = stringResource(R.string.player_trash_undo)
 
     LaunchedEffect(chatId, messageId, timeline, albumId) {
         val target = vm.getCachedEntry(chatId, messageId)
@@ -184,7 +183,6 @@ fun ImagePlayerScreen(
 
     LaunchedEffect(pagerState.currentPage, pages) {
         isCurrentZoomed = false
-        dragOffsetY = 0f
         val cur = pages.getOrNull(pagerState.currentPage)
         cur?.entity?.let { entry ->
             val isVid = classifyFile(entry.mimeType, entry.fileName) == FileBucket.VIDEOS
@@ -222,40 +220,19 @@ fun ImagePlayerScreen(
         }
     }
 
-    val bgAlpha = if (dragOffsetY > 0f) (1f - (dragOffsetY / 500f)).coerceIn(0.35f, 1f) else 1f
     val shareChooserTitle = stringResource(R.string.player_share_chooser)
     val trashedMsg = stringResource(R.string.player_trashed_toast)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = bgAlpha))
-            .pointerInput(pagerState.currentPage, isCurrentZoomed) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        when {
-                            !isCurrentZoomed && dragOffsetY > 180f -> onBack()
-                            !isCurrentZoomed && dragOffsetY < -140f -> showExifSheet = true
-                        }
-                        dragOffsetY = 0f
-                    },
-                    onDragCancel = { dragOffsetY = 0f },
-                ) { _, dragAmount ->
-                    if (!isCurrentZoomed) {
-                        dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-220f, 500f)
-                    }
-                }
-            },
+            .background(Color.Black),
     ) {
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            userScrollEnabled = !isCurrentZoomed && pages.size > 1,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = dragOffsetY.coerceAtLeast(0f)
-                },
+        SwipeDismissGalleryPager(
+            pagerState = pagerState,
+            isCurrentZoomed = isCurrentZoomed,
+            onSwipeDownDismiss = onBack,
+            onSwipeUp = { showExifSheet = true },
         ) { page ->
             val ref = pages[page]
             val isVideoPage = ref.entity?.let {
@@ -319,7 +296,7 @@ fun ImagePlayerScreen(
                                         } else {
                                             Icons.AutoMirrored.Filled.VolumeUp
                                         },
-                                        contentDescription = "Toggle audio",
+                                        contentDescription = stringResource(R.string.player_toggle_audio),
                                         tint = Color.White,
                                     )
                                 }
@@ -512,7 +489,7 @@ fun ImagePlayerScreen(
                     ) {
                         Icon(
                             Icons.Filled.Edit,
-                            contentDescription = "Edit media",
+                            contentDescription = stringResource(R.string.player_edit_media),
                             tint = Color.White,
                         )
                     }
@@ -680,15 +657,29 @@ fun ImagePlayerScreen(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             scope.launch {
+                                val removedIdx = siblings.indexOfFirst {
+                                    it.chatId == entity.chatId && it.messageId == entity.messageId
+                                }.coerceAtLeast(0)
+                                val removedRef = GalleryItemRef(entity.chatId, entity.messageId, entity)
                                 vm.moveToTrash(entity)
-                                Toast.makeText(context, trashedMsg, Toast.LENGTH_SHORT).show()
                                 val remaining = siblings.filterNot {
                                     it.chatId == entity.chatId && it.messageId == entity.messageId
                                 }
-                                if (remaining.isEmpty()) {
+                                siblings = remaining
+                                val res = snackbarHostState.showSnackbar(
+                                    message = trashedMsg,
+                                    actionLabel = undoTrashLabel,
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    vm.restoreFromTrash(entity)
+                                    val restoredList = remaining.toMutableList().apply {
+                                        add(removedIdx.coerceIn(0, size), removedRef)
+                                    }
+                                    siblings = restoredList
+                                    pagerState.scrollToPage(removedIdx.coerceIn(0, restoredList.lastIndex))
+                                } else if (remaining.isEmpty()) {
                                     onBack()
-                                } else {
-                                    siblings = remaining
                                 }
                             }
                         },
@@ -696,6 +687,14 @@ fun ImagePlayerScreen(
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 84.dp),
+        )
     }
 
     if (showCropDialog && activePath != null) {
@@ -777,14 +776,20 @@ fun ImagePlayerScreen(
                     val ok = vm.exportLocalFileToDownloads(file, name, "video/mp4")
                     Toast.makeText(
                         context,
-                        if (ok) "Saved trimmed copy to Downloads" else "Export failed",
+                        context.getString(
+                            if (ok) R.string.player_saved_trimmed_copy else R.string.player_export_failed,
+                        ),
                         Toast.LENGTH_SHORT,
                     ).show()
                     ok
                 },
                 onSaveCopyToDrive = { file, name ->
                     vm.uploadEditedMediaFile(targetChatId, file, name, "video/mp4", targetVpath)
-                    Toast.makeText(context, "Uploading edited video copy…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.player_uploading_trimmed_copy),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 },
                 onDismiss = { showEditorSheet = false },
             )
@@ -798,14 +803,20 @@ fun ImagePlayerScreen(
                     val ok = vm.exportLocalFileToDownloads(file, name, "image/jpeg")
                     Toast.makeText(
                         context,
-                        if (ok) "Saved edited copy to Downloads" else "Export failed",
+                        context.getString(
+                            if (ok) R.string.player_saved_edited_copy else R.string.player_export_failed,
+                        ),
                         Toast.LENGTH_SHORT,
                     ).show()
                     ok
                 },
                 onSaveCopyToDrive = { file, name ->
                     vm.uploadEditedMediaFile(targetChatId, file, name, "image/jpeg", targetVpath)
-                    Toast.makeText(context, "Uploading edited photo copy…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.player_uploading_edited_copy),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 },
                 onDismiss = { showEditorSheet = false },
             )

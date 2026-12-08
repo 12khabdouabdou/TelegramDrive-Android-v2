@@ -33,9 +33,10 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -510,24 +513,24 @@ internal fun MemoryStoryViewer(
     var currentIndex by remember(memory) { mutableIntStateOf(0) }
     var manualPaused by remember { mutableStateOf(false) }
     var holdingPause by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(true) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var videoPositionMs by remember(memory, currentIndex) { mutableLongStateOf(0L) }
+    var videoDurationMs by remember(memory, currentIndex) { mutableLongStateOf(0L) }
     val paused = manualPaused || holdingPause
     val progressAnim = remember(memory, currentIndex) { Animatable(0f) }
 
     val currentItem = storyItems[currentIndex.coerceIn(0, storyItems.lastIndex)]
+    val isVideo = remember(currentItem) {
+        classifyFile(currentItem.mimeType, currentItem.fileName) == FileBucket.VIDEOS
+    }
     var fullLocalPath by remember(currentItem.chatId, currentItem.messageId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentItem.chatId, currentItem.messageId) {
         fullLocalPath = resolveFullMediaPath(currentItem)
     }
 
-    LaunchedEffect(currentIndex, paused, storyItems.size) {
-        if (paused) return@LaunchedEffect
-        val remainingMs = ((1f - progressAnim.value) * 4_000f).roundToInt().coerceAtLeast(100)
-        progressAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
-        )
+    fun advanceToNextOrDismiss() {
         if (currentIndex + 1 < storyItems.size) {
             currentIndex++
         } else {
@@ -535,9 +538,16 @@ internal fun MemoryStoryViewer(
         }
     }
 
-    val isVideo = remember(currentItem) {
-        classifyFile(currentItem.mimeType, currentItem.fileName) == FileBucket.VIDEOS
+    LaunchedEffect(currentIndex, paused, isVideo, storyItems.size) {
+        if (isVideo || paused) return@LaunchedEffect
+        val remainingMs = ((1f - progressAnim.value) * 4_000f).roundToInt().coerceAtLeast(100)
+        progressAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
+        )
+        advanceToNextOrDismiss()
     }
+
     val displayImageFile = remember(fullLocalPath, currentItem.thumbnailPath) {
         val candidate = fullLocalPath ?: currentItem.thumbnailPath
         candidate?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
@@ -570,15 +580,11 @@ internal fun MemoryStoryViewer(
                             holdingPause = false
                         },
                         onTap = { offset ->
-                            val isLeft = offset.x < size.width * 0.35f
-                            if (isLeft) {
-                                if (currentIndex > 0) currentIndex--
-                            } else {
-                                if (currentIndex + 1 < storyItems.size) {
-                                    currentIndex++
-                                } else {
-                                    onDismiss()
-                                }
+                            val relX = if (size.width > 0) offset.x / size.width.toFloat() else 0.5f
+                            when {
+                                relX < 0.28f -> if (currentIndex > 0) currentIndex--
+                                relX <= 0.72f -> manualPaused = !manualPaused
+                                else -> advanceToNextOrDismiss()
                             }
                         },
                     )
@@ -589,16 +595,33 @@ internal fun MemoryStoryViewer(
                     InlineVideoPlayerView(
                         source = InlineVideoSource(localPath = fullLocalPath!!),
                         playWhenReady = !paused,
-                        muted = true,
+                        muted = muted,
+                        loop = false,
+                        onProgressChanged = { pos, dur ->
+                            videoPositionMs = pos
+                            videoDurationMs = dur
+                        },
+                        onVideoEnded = { advanceToNextOrDismiss() },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
                 displayImageFile != null -> {
-                    AsyncImage(
-                        model = displayImageFile,
-                        contentDescription = currentItem.fileName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        AsyncImage(
+                            model = displayImageFile,
+                            contentDescription = currentItem.fileName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isVideo) {
+                            CircularProgressIndicator(color = Color.White)
+                        }
+                    }
+                }
+                isVideo -> {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 else -> {
@@ -629,10 +652,19 @@ internal fun MemoryStoryViewer(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    val activeFrac = if (isVideo) {
+                        if (videoDurationMs > 0L) {
+                            (videoPositionMs.toFloat() / videoDurationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    } else {
+                        progressAnim.value.coerceIn(0f, 1f)
+                    }
                     storyItems.indices.forEach { idx ->
                         val frac = when {
                             idx < currentIndex -> 1f
-                            idx == currentIndex -> progressAnim.value.coerceIn(0f, 1f)
+                            idx == currentIndex -> activeFrac
                             else -> 0f
                         }
                         Box(
@@ -669,10 +701,27 @@ internal fun MemoryStoryViewer(
                             color = Color.White.copy(alpha = 0.78f),
                         )
                     }
+                    if (isVideo) {
+                        IconButton(onClick = { muted = !muted }) {
+                            Icon(
+                                imageVector = if (muted) {
+                                    Icons.AutoMirrored.Filled.VolumeOff
+                                } else {
+                                    Icons.AutoMirrored.Filled.VolumeUp
+                                },
+                                contentDescription = stringResource(
+                                    if (muted) R.string.story_unmute_video else R.string.story_mute_video,
+                                ),
+                                tint = Color.White,
+                            )
+                        }
+                    }
                     IconButton(onClick = { manualPaused = !manualPaused }) {
                         Icon(
                             imageVector = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = null,
+                            contentDescription = stringResource(
+                                if (paused) R.string.story_resume_cd else R.string.story_pause_cd,
+                            ),
                             tint = Color.White,
                         )
                     }
@@ -684,7 +733,11 @@ internal fun MemoryStoryViewer(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.browser_clear), tint = Color.White)
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.story_close_cd),
+                            tint = Color.White,
+                        )
                     }
                 }
             }

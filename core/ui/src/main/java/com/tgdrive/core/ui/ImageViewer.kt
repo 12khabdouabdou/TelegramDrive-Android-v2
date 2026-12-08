@@ -2,27 +2,16 @@ package com.tgdrive.core.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -36,34 +25,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.roundToInt
 
 /**
  * Full-screen swipeable image viewer with bounded pinch-zoom, double-tap
@@ -83,56 +62,16 @@ fun ImageViewer(
     val safeInitial = initialPage.coerceIn(0, (imagePaths.size - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(initialPage = safeInitial) { imagePaths.size }
     var isCurrentZoomed by remember { mutableStateOf(false) }
-    val dragOffsetY = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
         isCurrentZoomed = false
-        dragOffsetY.snapTo(0f)
     }
 
-    val bgAlpha = (1f - (dragOffsetY.value / 480f)).coerceIn(0.3f, 1f)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = bgAlpha))
-            .pointerInput(pagerState.currentPage, isCurrentZoomed) {
-                if (!isCurrentZoomed) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (dragOffsetY.value > 180f) {
-                                onDismiss()
-                            } else {
-                                scope.launch {
-                                    dragOffsetY.animateTo(
-                                        0f,
-                                        spring(stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                dragOffsetY.animateTo(
-                                    0f,
-                                    spring(stiffness = Spring.StiffnessMediumLow),
-                                )
-                            }
-                        },
-                    ) { _, dragAmount ->
-                        scope.launch {
-                            dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceIn(0f, 520f))
-                        }
-                    }
-                }
-            },
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = !isCurrentZoomed && imagePaths.size > 1,
-            modifier = Modifier
-                .fillMaxSize()
-                .offset { IntOffset(0, dragOffsetY.value.roundToInt().coerceAtLeast(0)) },
+    Box(modifier = Modifier.fillMaxSize()) {
+        SwipeDismissGalleryPager(
+            pagerState = pagerState,
+            isCurrentZoomed = isCurrentZoomed,
+            onSwipeDownDismiss = onDismiss,
         ) { page ->
             val path = imagePaths[page]
             ZoomableImagePage(
@@ -176,10 +115,7 @@ fun ZoomableImagePage(
     onTap: () -> Unit,
     rotationDegrees: Float = 0f,
 ) {
-    var scale by remember(path) { mutableFloatStateOf(1f) }
-    var offset by remember(path) { mutableStateOf(Offset.Zero) }
     val animatedRotation by animateFloatAsState(targetValue = rotationDegrees, label = "photo_rotation")
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     var decodeFailed by remember(path) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -188,13 +124,6 @@ fun ZoomableImagePage(
         ext == "gif" || ext == "webp"
     }
     val sharedLoader = remember(context) { Coil.imageLoader(context) }
-
-    LaunchedEffect(isActive) {
-        if (!isActive && scale != 1f) {
-            scale = 1f
-            offset = Offset.Zero
-        }
-    }
 
     LaunchedEffect(path, isAnimatedFormat) {
         if (isAnimatedFormat) return@LaunchedEffect
@@ -208,61 +137,12 @@ fun ZoomableImagePage(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { containerSize = it }
-            .pointerInput(path) {
-                detectTapGestures(
-                    onTap = { onTap() },
-                    onDoubleTap = { tapOffset ->
-                        if (scale > 1.05f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                            onZoomChanged(false)
-                        } else {
-                            val targetScale = 2.5f
-                            val cx = containerSize.width / 2f
-                            val cy = containerSize.height / 2f
-                            val maxX = ((containerSize.width * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
-                            val maxY = ((containerSize.height * (targetScale - 1f)) / 2f).coerceAtLeast(0f)
-                            val dx = ((cx - tapOffset.x) * (targetScale - 1f)).coerceIn(-maxX, maxX)
-                            val dy = ((cy - tapOffset.y) * (targetScale - 1f)).coerceIn(-maxY, maxY)
-                            scale = targetScale
-                            offset = Offset(dx, dy)
-                            onZoomChanged(true)
-                        }
-                    },
-                )
-            }
-            .pointerInput(path) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        val pointerCount = event.changes.count { it.pressed }
-                        if (pointerCount >= 2 || scale > 1.02f) {
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                            val maxX = ((containerSize.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                            val maxY = ((containerSize.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                            scale = nextScale
-                            offset = if (nextScale <= 1.02f) {
-                                Offset.Zero
-                            } else {
-                                Offset(
-                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY),
-                                )
-                            }
-                            onZoomChanged(nextScale > 1.05f)
-                            event.changes.forEach { it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            },
-        contentAlignment = Alignment.Center,
+    ZoomableContentContainer(
+        isActive = isActive,
+        onZoomChanged = onZoomChanged,
+        onTap = onTap,
+        resetKey = path,
+        rotationDegrees = animatedRotation,
     ) {
         val bmp = bitmap
         when {
@@ -275,15 +155,7 @@ fun ZoomableImagePage(
                     contentDescription = stringResource(R.string.ui_viewer_image_desc),
                     contentScale = ContentScale.Fit,
                     onError = { decodeFailed = true },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y,
-                            rotationZ = animatedRotation,
-                        ),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             bmp != null && !bmp.isRecycled -> {
@@ -291,20 +163,12 @@ fun ZoomableImagePage(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = stringResource(R.string.ui_viewer_image_desc),
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y,
-                            rotationZ = animatedRotation,
-                        ),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             decodeFailed -> {
                 Box(contentAlignment = Alignment.Center) {
-                    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             Icons.Filled.BrokenImage,
                             contentDescription = null,

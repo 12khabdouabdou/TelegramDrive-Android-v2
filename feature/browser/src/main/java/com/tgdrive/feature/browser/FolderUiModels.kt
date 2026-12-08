@@ -118,4 +118,5 @@ data class FolderSnackbarEvent(
     val id: Long,
     val message: String,
     val canUndoTrash: Boolean = false,
+    val canUndoMerge: Boolean = false,
 )

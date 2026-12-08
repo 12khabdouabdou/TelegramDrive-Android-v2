@@ -13,10 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,6 +105,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -125,6 +124,7 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
@@ -140,6 +140,7 @@ fun PhotosTimelineScreen(
         onOpenImage(chatId, msgId)
     },
     onOpenFreeUpSpace: () -> Unit = {},
+    onOpenAutoBackup: () -> Unit = {},
     vm: PhotosTimelineViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -148,6 +149,8 @@ fun PhotosTimelineScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.trash_undo)
+    val undoMergeLabel = stringResource(R.string.people_undo)
+    val permDeniedMsg = stringResource(R.string.photos_device_media_perm_denied)
     val selectionMode = state.selectedIds.isNotEmpty()
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -164,12 +167,25 @@ fun PhotosTimelineScreen(
     var activeMemory by remember { mutableStateOf<MemoryHighlight?>(null) }
     var showHygieneSheet by remember { mutableStateOf(false) }
     var placesMapMode by remember { mutableStateOf(true) }
+    var showZoomHud by remember { mutableStateOf(false) }
+    var hudTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(hudTrigger) {
+        if (hudTrigger > 0) {
+            showZoomHud = true
+            delay(900L)
+            showZoomHud = false
+        }
+    }
 
     val mediaPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
         if (granted.values.any { it }) {
-            vm.refreshLocalMedia()
+            vm.setShowDeviceMedia(true)
+        } else {
+            vm.setShowDeviceMedia(false)
+            scope.launch { snackbarHostState.showSnackbar(permDeniedMsg) }
         }
     }
     val localDeleteLauncher = rememberLauncherForActivityResult(
@@ -180,13 +196,21 @@ fun PhotosTimelineScreen(
 
     LaunchedEffect(state.snackbarEvent?.id) {
         val ev = state.snackbarEvent ?: return@LaunchedEffect
+        val actionLabel = when {
+            ev.canUndoTrash -> undoLabel
+            ev.canUndoMerge -> undoMergeLabel
+            else -> null
+        }
         val result = snackbarHostState.showSnackbar(
             message = ev.message,
-            actionLabel = if (ev.canUndoTrash) undoLabel else null,
-            duration = if (ev.canUndoTrash) SnackbarDuration.Long else SnackbarDuration.Short,
+            actionLabel = actionLabel,
+            duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
         )
-        if (result == SnackbarResult.ActionPerformed && ev.canUndoTrash) {
-            vm.undoLastTrash()
+        if (result == SnackbarResult.ActionPerformed) {
+            when {
+                ev.canUndoTrash -> vm.undoLastTrash()
+                ev.canUndoMerge -> vm.undoLastFaceMerge()
+            }
         }
         vm.clearSnackbar()
     }
@@ -562,6 +586,7 @@ fun PhotosTimelineScreen(
                 PhotosLiveBackupPill(
                     backupProgress = state.backupProgress,
                     totalCount = state.totalCount,
+                    onOpenAutoBackup = onOpenAutoBackup,
                     onFreeUpSpace = onOpenFreeUpSpace,
                 )
             }
@@ -573,6 +598,10 @@ fun PhotosTimelineScreen(
                         columns = state.columns,
                         selectedIds = state.selectedIds,
                         videoDurations = state.videoDurations,
+                        onColumnsChanged = { cols ->
+                            vm.setColumns(cols)
+                            hudTrigger++
+                        },
                         onRequestThumb = vm::requestThumbnail,
                         onRequestVideoDuration = vm::ensureVideoDuration,
                         onItemClick = { item ->
@@ -586,6 +615,9 @@ fun PhotosTimelineScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.toggleSelect(item.chatId, item.messageId)
                         },
+                        onSelectItem = { cId, mId -> vm.selectItem(cId, mId) },
+                        zoomHudLabel = stringResource(R.string.photos_grid_hud_cols, state.columns),
+                        showZoomHud = showZoomHud,
                     )
                 }
                 openedPlace != null -> {
@@ -594,6 +626,10 @@ fun PhotosTimelineScreen(
                         columns = state.columns,
                         selectedIds = state.selectedIds,
                         videoDurations = state.videoDurations,
+                        onColumnsChanged = { cols ->
+                            vm.setColumns(cols)
+                            hudTrigger++
+                        },
                         onRequestThumb = vm::requestThumbnail,
                         onRequestVideoDuration = vm::ensureVideoDuration,
                         onItemClick = { item ->
@@ -607,6 +643,9 @@ fun PhotosTimelineScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.toggleSelect(item.chatId, item.messageId)
                         },
+                        onSelectItem = { cId, mId -> vm.selectItem(cId, mId) },
+                        zoomHudLabel = stringResource(R.string.photos_grid_hud_cols, state.columns),
+                        showZoomHud = showZoomHud,
                     )
                 }
                 openedPerson != null -> {
@@ -615,6 +654,10 @@ fun PhotosTimelineScreen(
                         columns = state.columns,
                         selectedIds = state.selectedIds,
                         videoDurations = state.videoDurations,
+                        onColumnsChanged = { cols ->
+                            vm.setColumns(cols)
+                            hudTrigger++
+                        },
                         onRequestThumb = vm::requestThumbnail,
                         onRequestVideoDuration = vm::ensureVideoDuration,
                         onItemClick = { item ->
@@ -628,6 +671,9 @@ fun PhotosTimelineScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.toggleSelect(item.chatId, item.messageId)
                         },
+                        onSelectItem = { cId, mId -> vm.selectItem(cId, mId) },
+                        zoomHudLabel = stringResource(R.string.photos_grid_hud_cols, state.columns),
+                        showZoomHud = showZoomHud,
                     )
                 }
                 state.viewMode == PhotosViewMode.ALBUMS -> {
@@ -640,6 +686,7 @@ fun PhotosTimelineScreen(
                 state.viewMode == PhotosViewMode.PEOPLE -> {
                     PeoplePetsGridView(
                         clusters = state.peopleClusters,
+                        scanningFaces = state.scanningFaces,
                         onOpenCluster = { vm.openPersonCluster(it.clusterId) },
                         onRenameCluster = vm::renamePersonCluster,
                         onMergeClusters = vm::mergePersonClusters,
@@ -703,8 +750,9 @@ fun PhotosTimelineScreen(
                                             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                                         }
                                         mediaPermLauncher.launch(perms)
+                                    } else {
+                                        vm.setShowDeviceMedia(!state.showLocalDeviceMedia)
                                     }
-                                    vm.toggleShowDeviceMedia()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -809,86 +857,64 @@ fun PhotosTimelineScreen(
                                 )
                             }
                         } else {
-                            var currentCols by remember { mutableIntStateOf(state.columns) }
-                            LaunchedEffect(state.columns) { currentCols = state.columns }
+                            val gridFlatKeys = remember(state.sections, headerSlotCount) {
+                                buildList<Pair<Long, Long>?> {
+                                    repeat(headerSlotCount) { add(null) }
+                                    for (section in state.sections) {
+                                        add(null)
+                                        for (entry in section.items) {
+                                            add(entry.chatId to entry.messageId)
+                                        }
+                                    }
+                                }
+                            }
+                            val zoomLabelRes = when (state.zoomLevel) {
+                                TimelineZoomLevel.DAY -> R.string.photos_zoom_day
+                                TimelineZoomLevel.MONTH -> R.string.photos_zoom_month
+                                TimelineZoomLevel.YEAR -> R.string.photos_zoom_year
+                            }
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .onSizeChanged { gridHeightPx = it.height.coerceAtLeast(1) }
-                                    .pointerInput(Unit) {
-                                        awaitEachGesture {
-                                            awaitFirstDown(requireUnconsumed = false)
-                                            var cumulativeZoom = 1f
-                                            do {
-                                                val event = awaitPointerEvent()
-                                                val pressed = event.changes.count { it.pressed }
-                                                if (pressed >= 2) {
-                                                    cumulativeZoom *= event.calculateZoom()
-                                                    if (cumulativeZoom >= 1.25f) {
-                                                        val next = (currentCols - 1).coerceAtLeast(2)
-                                                        if (next != currentCols) {
-                                                            currentCols = next
-                                                            vm.setColumns(next)
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        } else if (state.zoomLevel != TimelineZoomLevel.DAY) {
-                                                            val nextZoom = if (state.zoomLevel == TimelineZoomLevel.YEAR) {
-                                                                TimelineZoomLevel.MONTH
-                                                            } else {
-                                                                TimelineZoomLevel.DAY
-                                                            }
-                                                            vm.setZoomLevel(nextZoom)
-                                                        }
-                                                        cumulativeZoom = 1f
-                                                    } else if (cumulativeZoom <= 0.78f) {
-                                                        val next = (currentCols + 1).coerceAtMost(5)
-                                                        if (next != currentCols) {
-                                                            currentCols = next
-                                                            vm.setColumns(next)
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        } else if (state.zoomLevel != TimelineZoomLevel.YEAR) {
-                                                            val nextZoom = if (state.zoomLevel == TimelineZoomLevel.DAY) {
-                                                                TimelineZoomLevel.MONTH
-                                                            } else {
-                                                                TimelineZoomLevel.YEAR
-                                                            }
-                                                            vm.setZoomLevel(nextZoom)
-                                                        }
-                                                        cumulativeZoom = 1f
-                                                    }
-                                                    event.changes.forEach { it.consume() }
+                                    .pinchToAdjustColumns(
+                                        currentColumns = { state.columns },
+                                        onColumnsChanged = { cols ->
+                                            vm.setColumns(cols)
+                                            hudTrigger++
+                                        },
+                                        onCrossMinBound = {
+                                            if (state.zoomLevel != TimelineZoomLevel.DAY) {
+                                                val nextZoom = if (state.zoomLevel == TimelineZoomLevel.YEAR) {
+                                                    TimelineZoomLevel.MONTH
+                                                } else {
+                                                    TimelineZoomLevel.DAY
                                                 }
-                                            } while (event.changes.any { it.pressed })
-                                        }
-                                    }
-                                    .pointerInput(selectionMode, state.columns) {
-                                        if (selectionMode) {
-                                            detectDragGesturesAfterLongPress { change, _ ->
-                                                val pos = change.position
-                                                val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                                                    val k = info.key as? String
-                                                    k != null && k.startsWith("media_") &&
-                                                        pos.x >= info.offset.x &&
-                                                        pos.x <= info.offset.x + info.size.width &&
-                                                        pos.y >= info.offset.y &&
-                                                        pos.y <= info.offset.y + info.size.height
-                                                }
-                                                val keyStr = hit?.key as? String
-                                                if (keyStr != null) {
-                                                    val raw = keyStr.removePrefix("media_")
-                                                    val splitIdx = raw.lastIndexOf('_')
-                                                    if (splitIdx > 0) {
-                                                        val cId = raw.substring(0, splitIdx).toLongOrNull()
-                                                        val mId = raw.substring(splitIdx + 1).toLongOrNull()
-                                                        if (cId != null && mId != null) {
-                                                            vm.selectItem(cId, mId)
-                                                        }
-                                                    }
-                                                }
-                                                change.consume()
+                                                vm.setZoomLevel(nextZoom, applySuggestedColumns = false)
+                                                hudTrigger++
                                             }
-                                        }
-                                    },
+                                        },
+                                        onCrossMaxBound = {
+                                            if (state.zoomLevel != TimelineZoomLevel.YEAR) {
+                                                val nextZoom = if (state.zoomLevel == TimelineZoomLevel.DAY) {
+                                                    TimelineZoomLevel.MONTH
+                                                } else {
+                                                    TimelineZoomLevel.YEAR
+                                                }
+                                                vm.setZoomLevel(nextZoom, applySuggestedColumns = false)
+                                                hudTrigger++
+                                            }
+                                        },
+                                    )
+                                    .dragSelectGridItems(
+                                        gridState = gridState,
+                                        selectionActive = selectionMode,
+                                        itemKeyAtIndex = { idx -> gridFlatKeys.getOrNull(idx) },
+                                        onSetSelected = { (cId, mId), select ->
+                                            if (select) vm.selectItem(cId, mId)
+                                        },
+                                    ),
                             ) {
                                 LazyVerticalGrid(
                                     state = gridState,
@@ -1093,6 +1119,15 @@ fun PhotosTimelineScreen(
                                         }
                                     }
                                 }
+
+                                ZoomColumnsHudOverlay(
+                                    label = stringResource(
+                                        R.string.photos_zoom_hud_cols,
+                                        stringResource(zoomLabelRes),
+                                        state.columns,
+                                    ),
+                                    visible = showZoomHud,
+                                )
                             }
                         }
                     }
@@ -1138,12 +1173,14 @@ fun PhotosTimelineScreen(
     }
 
     if (showMovePicker) {
-        MoveTargetPickerDialog(
-            excludeChatId = null,
+        MoveToFolderSheet(
+            isCopy = false,
             loadFolders = { vm.listFoldersForMove() },
-            onPick = { folder ->
+            loadSubfolders = { cId -> vm.loadSubfoldersForChat(cId) },
+            onCreateSubfolder = { cId, path -> vm.createSubfolderInChat(cId, path) },
+            onConfirm = { targetChatId, targetVirtualPath ->
                 showMovePicker = false
-                vm.moveSelectedToFolder(folder.chatId)
+                vm.moveSelectedToFolder(targetChatId, targetVirtualPath)
             },
             onDismiss = { showMovePicker = false },
         )
@@ -1226,7 +1263,7 @@ fun PhotosTimelineScreen(
                         vm.renameCustomAlbum(alb.id, nameDraft)
                         renameAlbumTarget = null
                     },
-                ) { Text(stringResource(R.string.browser_clear)) }
+                ) { Text(stringResource(R.string.photos_action_save)) }
             },
             dismissButton = {
                 TextButton(onClick = { renameAlbumTarget = null }) { Text(stringResource(R.string.browser_cancel)) }
@@ -1282,8 +1319,10 @@ fun PhotosTimelineScreen(
 private fun PhotosLiveBackupPill(
     backupProgress: com.tgdrive.core.download.BackupProgressSnapshot,
     totalCount: Int,
+    onOpenAutoBackup: () -> Unit,
     onFreeUpSpace: () -> Unit,
 ) {
+    val openBackupCd = stringResource(R.string.photos_backup_open_desc)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1298,6 +1337,10 @@ private fun PhotosLiveBackupPill(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             },
+            modifier = Modifier
+                .clip(TgShapes.Pill)
+                .semantics { contentDescription = openBackupCd }
+                .clickable(role = Role.Button, onClick = onOpenAutoBackup),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1422,10 +1465,14 @@ private fun SimpleMediaGrid(
     columns: Int,
     selectedIds: Set<Pair<Long, Long>>,
     videoDurations: Map<Pair<Long, Long>, String>,
+    onColumnsChanged: (Int) -> Unit = {},
     onRequestThumb: (FileCacheEntity) -> Unit = {},
     onRequestVideoDuration: (FileCacheEntity) -> Unit,
     onItemClick: (FileCacheEntity) -> Unit,
     onItemLongClick: (FileCacheEntity) -> Unit,
+    onSelectItem: (Long, Long) -> Unit = { _, _ -> },
+    zoomHudLabel: String = "",
+    showZoomHud: Boolean = false,
 ) {
     if (items.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1437,28 +1484,61 @@ private fun SimpleMediaGrid(
         }
         return
     }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
-        contentPadding = PaddingValues(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        items(items, key = { "sub_${it.chatId}_${it.messageId}" }) { item ->
-            val key = item.chatId to item.messageId
-            val isVideo = classifyFile(item.mimeType, item.fileName) == FileBucket.VIDEOS
-            if (isVideo) {
-                LaunchedEffect(key) { onRequestVideoDuration(item) }
-            }
-            MediaGridTile(
-                item = item,
-                isSelected = key in selectedIds,
-                durationLabel = videoDurations[key],
-                onRequestThumb = { onRequestThumb(item) },
-                onClick = { onItemClick(item) },
-                onLongClick = { onItemLongClick(item) },
+    val gridState = rememberLazyGridState()
+    val selectionActive = selectedIds.isNotEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pinchToAdjustColumns(
+                currentColumns = { columns },
+                onColumnsChanged = onColumnsChanged,
             )
+            .dragSelectGridItems(
+                gridState = gridState,
+                selectionActive = selectionActive,
+                itemKeyAtIndex = { idx -> items.getOrNull(idx)?.let { it.chatId to it.messageId } },
+                onSetSelected = { (cId, mId), select ->
+                    if (select) onSelectItem(cId, mId)
+                },
+            ),
+    ) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(columns),
+            contentPadding = PaddingValues(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(
+                items = items,
+                key = { "sub_${it.chatId}_${it.messageId}" },
+                contentType = { "sub_media_tile" },
+            ) { item ->
+                val key = item.chatId to item.messageId
+                val isVideo = classifyFile(item.mimeType, item.fileName) == FileBucket.VIDEOS
+                if (isVideo) {
+                    LaunchedEffect(key) { onRequestVideoDuration(item) }
+                }
+                MediaGridTile(
+                    item = item,
+                    isSelected = key in selectedIds,
+                    durationLabel = videoDurations[key],
+                    onRequestThumb = { onRequestThumb(item) },
+                    onClick = { onItemClick(item) },
+                    onLongClick = { onItemLongClick(item) },
+                )
+            }
         }
+        SimpleFastScrollBar(
+            gridState = gridState,
+            itemCount = items.size,
+            labelForIndex = { idx -> items.getOrNull(idx)?.fileName.orEmpty() },
+        )
+        ZoomColumnsHudOverlay(
+            label = zoomHudLabel,
+            visible = showZoomHud && zoomHudLabel.isNotBlank(),
+        )
     }
 }
 

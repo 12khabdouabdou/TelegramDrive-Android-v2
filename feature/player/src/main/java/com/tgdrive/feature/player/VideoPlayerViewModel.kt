@@ -492,6 +492,16 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    suspend fun restoreFromTrash(entry: FileCacheEntity) = withContext(dispatchers.io) {
+        try {
+            trashEntryDao.deleteById(entry.chatId, entry.messageId)
+            fileCacheDao.upsert(entry)
+            cloudSyncManager.schedulePushMetadata()
+        } catch (e: CancellationException) {
+            throw e
+        }
+    }
+
     suspend fun readImageExif(localPath: String?, entry: FileCacheEntity?): ImageExifInfo = withContext(dispatchers.io) {
         var width = 0
         var height = 0
