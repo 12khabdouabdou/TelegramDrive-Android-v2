@@ -97,6 +97,9 @@ import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.ui.InlineVideoPlayerView
+import com.tgdrive.core.ui.InlineVideoSource
+import com.tgdrive.core.ui.ZoomableImagePage
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import java.io.File
@@ -282,14 +285,16 @@ fun ImagePlayerScreen(
                     ) {
                         if (canInlinePlay) {
                             InlineVideoPlayerView(
-                                localPath = pagePath,
+                                source = InlineVideoSource(
+                                    localPath = pagePath,
+                                    remoteId = remoteId,
+                                    chatId = ref.chatId,
+                                    messageId = ref.messageId,
+                                    fallbackBytes = ref.entity?.fileSize ?: 0L,
+                                ),
                                 playWhenReady = isCurrent,
                                 muted = inlineVideoMuted,
                                 useController = isCurrent,
-                                remoteId = remoteId,
-                                chatId = ref.chatId,
-                                messageId = ref.messageId,
-                                fallbackBytes = ref.entity?.fileSize ?: 0L,
                                 telegramClient = vm.telegramClient,
                                 ioDispatcher = vm.ioDispatcher,
                                 modifier = Modifier.fillMaxSize(),

@@ -1,4 +1,4 @@
-package com.tgdrive.feature.player
+package com.tgdrive.core.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -160,7 +160,7 @@ fun ImageViewer(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.player_back),
+                    contentDescription = stringResource(R.string.ui_viewer_back),
                     tint = Color.White,
                 )
             }
@@ -169,7 +169,7 @@ fun ImageViewer(
 }
 
 @Composable
-internal fun ZoomableImagePage(
+fun ZoomableImagePage(
     path: String,
     isActive: Boolean,
     onZoomChanged: (Boolean) -> Unit,
@@ -272,7 +272,7 @@ internal fun ZoomableImagePage(
                         .data(File(path))
                         .build(),
                     imageLoader = sharedLoader,
-                    contentDescription = stringResource(R.string.player_image_desc),
+                    contentDescription = stringResource(R.string.ui_viewer_image_desc),
                     contentScale = ContentScale.Fit,
                     onError = { decodeFailed = true },
                     modifier = Modifier
@@ -289,7 +289,7 @@ internal fun ZoomableImagePage(
             bmp != null && !bmp.isRecycled -> {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = stringResource(R.string.player_image_desc),
+                    contentDescription = stringResource(R.string.ui_viewer_image_desc),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -312,7 +312,7 @@ internal fun ZoomableImagePage(
                             modifier = Modifier.size(48.dp),
                         )
                         Text(
-                            text = stringResource(R.string.player_image_error),
+                            text = stringResource(R.string.ui_viewer_image_error),
                             color = Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.padding(top = 8.dp),
                         )

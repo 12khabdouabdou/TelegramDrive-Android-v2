@@ -23,7 +23,7 @@ dependencies {
     implementation(project(":core:telegram"))
     implementation(project(":core:download"))
     implementation(project(":core:security"))
-    implementation(project(":feature:upload"))
+    implementation(project(":core:ui"))
     implementation(project(":designsystem"))
 
     implementation(platform(libs.compose.bom))

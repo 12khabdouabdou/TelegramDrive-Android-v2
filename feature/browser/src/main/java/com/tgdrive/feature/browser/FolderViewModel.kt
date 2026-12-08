@@ -44,14 +44,14 @@ import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.core.telegram.TelegramMessage
+import com.tgdrive.core.ui.FileReviewAction
+import com.tgdrive.core.ui.ZipUploadOptions
 import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipSelectionSummary
 import com.tgdrive.core.zip.ZipUploader
 import com.tgdrive.feature.browser.search.SearchScopeFilter
 import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.browser.search.SmartSearchHit
-import com.tgdrive.feature.upload.FileReviewAction
-import com.tgdrive.feature.upload.ZipUploadOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -80,112 +80,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Collections
 import javax.inject.Inject
-
-private const val MAX_FOLDER_DECRYPTED_THUMBS = 60
-private const val MAX_PENDING_THUMBS = 160
-
-private val THUMBNAILABLE_EXTS =
-    setOf(
-        "jpg",
-        "jpeg",
-        "png",
-        "gif",
-        "webp",
-        "heic",
-        "bmp",
-        "heif",
-        "avif",
-        "mp4",
-        "m4v",
-        "mkv",
-        "mov",
-        "webm",
-        "avi",
-        "3gp",
-        "pdf",
-    )
-
-data class DecryptDialogState(
-    val item: FileCacheEntity,
-    val localFile: File? = null,
-    val format: EncryptedFileFormat? = null,
-    val downloading: Boolean = false,
-    val decrypting: Boolean = false,
-    val error: String? = null,
-)
-
-data class DecryptedOpenEvent(
-    val id: Long,
-    val outcome: DecryptOutcome.Success,
-)
-
-@Immutable
-data class FolderUiState(
-    val items: List<FileCacheEntity> = emptyList(),
-    val selectedIds: Set<Long> = emptySet(),
-    val loading: Boolean = false,
-    val refreshing: Boolean = false,
-    val syncingHistory: Boolean = false,
-    val hasMoreMessages: Boolean = false,
-    val error: String? = null,
-    val search: String = "",
-    val viewMode: FileViewMode = FileViewMode.GRID,
-    val fileFilter: FileFilter = FileFilter.ALL,
-    val fileSort: FileSort = FileSort.DATE_DESC,
-    val uploads: List<UploadItem> = emptyList(),
-    val pendingReviewFiles: List<com.tgdrive.core.download.UploadFileItem> = emptyList(),
-    val pendingZipTreeUri: Uri? = null,
-    val pendingZipFolderName: String? = null,
-    val zipPreviewSummary: ZipSelectionSummary? = null,
-    val zipPreviewLoading: Boolean = false,
-    val decryptDialog: DecryptDialogState? = null,
-    val hasSavedBackupPassphrase: Boolean = false,
-    val manualUploadWifiOnly: Boolean = false,
-    val batchDecryptProgress: Pair<Int, Int>? = null,
-    val currentVirtualPath: String = "",
-    val childVirtualFolders: List<Pair<String, Int>> = emptyList(),
-    val childVirtualFolderThumbs: Map<String, List<SubfolderThumbItem>> = emptyMap(),
-    val allVirtualPaths: List<String> = emptyList(),
-    val encryptedPreviewFingerprint: String? = null,
-    val thumbRefreshNonce: Int = 0,
-    val thumbReadyVersions: Map<Long, Int> = emptyMap(),
-    val activeBulkDeletes: List<BulkDeleteProgress> = emptyList(),
-    val isFolderLockedByPref: Boolean = false,
-    val isFolderLockRequired: Boolean = false,
-    val isFolderUnlocked: Boolean = true,
-    val folderLockReady: Boolean = false,
-    val hasAccessPassword: Boolean = false,
-    val canUseBiometricLock: Boolean = false,
-    val biometricAvailable: Boolean = false,
-    val accessLockBiometricEnabled: Boolean = true,
-    val lockError: String? = null,
-    val isFolderPinnedOffline: Boolean = false,
-    val isReadOnlyMember: Boolean = false,
-    val folderAccessRole: String = "OWNER",
-    val folderInviteLink: String? = null,
-)
-
-@Immutable
-data class SubfolderThumbItem(
-    val chatId: Long,
-    val messageId: Long,
-    val localPath: String?,
-    val isEncrypted: Boolean,
-)
-
-@Immutable
-data class SubfolderDeleteStats(
-    val virtualPath: String,
-    val displayName: String,
-    val fileCount: Int,
-    val nestedSubfolderCount: Int,
-)
-
-data class FolderSnackbarEvent(
-    val id: Long,
-    val message: String,
-    val canUndoTrash: Boolean = false,
-)
 
 @HiltViewModel
 class FolderViewModel

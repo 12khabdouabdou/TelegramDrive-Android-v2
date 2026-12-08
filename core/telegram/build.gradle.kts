@@ -31,7 +31,7 @@ dependencies {
 
     // TDLib — prebuilt AAR from FaiBah/tdlib-android-prebuilt (v1.8.65, official
     // tdlib/td@ a17f87c, Java interface) exposed via :core:tdlib wrapper module.
-    api(project(":core:tdlib"))
+    implementation(project(":core:tdlib"))
 
     // Hilt
     implementation(libs.hilt.android)

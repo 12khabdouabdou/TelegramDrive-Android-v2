@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":core:db"))
     implementation(project(":core:download"))
     implementation(project(":core:audio"))
+    implementation(project(":core:ui"))
     implementation(project(":designsystem"))
 
     implementation(platform(libs.compose.bom))

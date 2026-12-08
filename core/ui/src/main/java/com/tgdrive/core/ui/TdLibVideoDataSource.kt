@@ -1,4 +1,4 @@
-package com.tgdrive.feature.player
+package com.tgdrive.core.ui
 
 import android.net.Uri
 import androidx.annotation.OptIn

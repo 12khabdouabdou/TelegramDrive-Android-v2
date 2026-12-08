@@ -108,26 +108,6 @@ class UploadManager @Inject constructor(
         OTHER,
     }
 
-    private sealed interface RetrySpec {
-        data class SingleFile(
-            val chatId: Long,
-            val file: UploadFileItem,
-            val options: NormalUploadOptions,
-            val virtualPath: String = "",
-            val lastModifiedMs: Long = 0L,
-        ) : RetrySpec
-
-        data class FolderZip(
-            val treeUri: Uri,
-            val request: ZipUploadRequest,
-        ) : RetrySpec
-
-        data class UrisZip(
-            val files: List<UploadFileItem>,
-            val request: ZipUploadRequest,
-        ) : RetrySpec
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val stagingSemaphore = Semaphore(MAX_STAGE_PARALLEL)
     private val smallFileSemaphore = Semaphore(MAX_SMALL_PARALLEL)
@@ -136,7 +116,7 @@ class UploadManager @Inject constructor(
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val batchJobs = ConcurrentHashMap<String, Job>()
-    private val retrySpecs = ConcurrentHashMap<String, RetrySpec>()
+    private val retrySpecs = ConcurrentHashMap<String, UploadRetrySpec>()
     private val pausedIds = ConcurrentHashMap.newKeySet<String>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
     private val waitingForWifiIds = ConcurrentHashMap.newKeySet<String>()
@@ -230,7 +210,7 @@ class UploadManager @Inject constructor(
             val id = "ul_${System.currentTimeMillis()}_${idx}_${UUID.randomUUID().toString().take(8)}"
             pausedIds.remove(id)
             cancelledIds.remove(id)
-            retrySpecs[id] = RetrySpec.SingleFile(chatId, f, options, virtualPath = options.virtualPath)
+            retrySpecs[id] = UploadRetrySpec.SingleFile(chatId, f, options, virtualPath = options.virtualPath)
             val shownName = if (options.encryption.enabled) "${sanitizeLeafName(f.displayName)}.tgenc" else sanitizeLeafName(f.displayName)
             uploadTracker.start(
                 id = id,
@@ -259,7 +239,7 @@ class UploadManager @Inject constructor(
 
                 val results = supervisorScope {
                     val jobs = preparedIds.mapNotNull { (id, file) ->
-                        val spec = RetrySpec.SingleFile(resolvedChatId, file, options, virtualPath = options.virtualPath)
+                        val spec = UploadRetrySpec.SingleFile(resolvedChatId, file, options, virtualPath = options.virtualPath)
                         retrySpecs[id] = spec
                         val shownName = if (options.encryption.enabled) {
                             "${sanitizeLeafName(file.displayName)}.tgenc"
@@ -337,7 +317,7 @@ class UploadManager @Inject constructor(
                     val combinedVpath = listOf(basePrefix, entry.virtualPath.trim('/'))
                         .filter { it.isNotEmpty() }
                         .joinToString("/")
-                    val spec = RetrySpec.SingleFile(
+                    val spec = UploadRetrySpec.SingleFile(
                         chatId = resolvedChatId,
                         file = entry.item,
                         options = options,
@@ -423,7 +403,7 @@ class UploadManager @Inject constructor(
         val safeBase = ZipUploader.sanitizeZipBaseName(request.baseName).removeSuffix(".zip")
         pausedIds.remove(id)
         cancelledIds.remove(id)
-        val spec = RetrySpec.FolderZip(treeUri, request.copy(baseName = safeBase))
+        val spec = UploadRetrySpec.FolderZip(treeUri, request.copy(baseName = safeBase))
         retrySpecs[id] = spec
         uploadTracker.start(
             id = id,
@@ -458,7 +438,7 @@ class UploadManager @Inject constructor(
         val safeBase = ZipUploader.sanitizeZipBaseName(request.baseName).removeSuffix(".zip")
         pausedIds.remove(id)
         cancelledIds.remove(id)
-        val spec = RetrySpec.UrisZip(files, request.copy(baseName = safeBase))
+        val spec = UploadRetrySpec.UrisZip(files, request.copy(baseName = safeBase))
         retrySpecs[id] = spec
         val totalZipBytes = files.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         uploadTracker.start(
@@ -578,7 +558,7 @@ class UploadManager @Inject constructor(
         pausedIds.remove(uploadId)
         cancelledIds.remove(uploadId)
         when (spec) {
-            is RetrySpec.SingleFile -> {
+            is UploadRetrySpec.SingleFile -> {
                 val shownName = if (spec.options.encryption.enabled) {
                     "${sanitizeLeafName(spec.file.displayName)}.tgenc"
                 } else {
@@ -620,7 +600,7 @@ class UploadManager @Inject constructor(
                 }
                 activeJobs[uploadId] = job
             }
-            is RetrySpec.FolderZip -> {
+            is UploadRetrySpec.FolderZip -> {
                 uploadTracker.start(
                     id = uploadId,
                     fileName = "${spec.request.baseName}.zip",
@@ -635,7 +615,7 @@ class UploadManager @Inject constructor(
                 }
                 activeJobs[uploadId] = job
             }
-            is RetrySpec.UrisZip -> {
+            is UploadRetrySpec.UrisZip -> {
                 uploadTracker.start(
                     id = uploadId,
                     fileName = "${spec.request.baseName}.zip",
@@ -729,7 +709,7 @@ class UploadManager @Inject constructor(
 
     private suspend fun executeSingleFileTask(
         id: String,
-        spec: RetrySpec.SingleFile,
+        spec: UploadRetrySpec.SingleFile,
         claimedNames: MutableSet<String>,
         dupIndex: DuplicateDetector.ChatDuplicateIndex,
     ): SingleTaskOutcome {
@@ -1763,11 +1743,11 @@ class UploadManager @Inject constructor(
 
     private suspend fun executeZipTask(
         id: String,
-        spec: RetrySpec,
+        spec: UploadRetrySpec,
     ) {
         val request = when (spec) {
-            is RetrySpec.FolderZip -> spec.request
-            is RetrySpec.UrisZip -> spec.request
+            is UploadRetrySpec.FolderZip -> spec.request
+            is UploadRetrySpec.UrisZip -> spec.request
             else -> return
         }
         if (id in cancelledIds) {
@@ -1838,7 +1818,7 @@ class UploadManager @Inject constructor(
                 val uploadedParts = mutableListOf<UploadedZipPartRecord>()
 
                 val summary = when (spec) {
-                    is RetrySpec.FolderZip -> {
+                    is UploadRetrySpec.FolderZip -> {
                         ZipUploader.zipFolderInParts(
                             context = ctx,
                             treeUri = spec.treeUri,
@@ -1878,7 +1858,7 @@ class UploadManager @Inject constructor(
                             )
                         }
                     }
-                    is RetrySpec.UrisZip -> {
+                    is UploadRetrySpec.UrisZip -> {
                         val customNames = spec.files.associate { it.uri to it.displayName }
                         ZipUploader.zipUrisInParts(
                             context = ctx,
@@ -2444,9 +2424,9 @@ class UploadManager @Inject constructor(
                         .filter { it.status.isActive }
                         .forEach { item ->
                             val specWifiOnly = when (val spec = retrySpecs[item.id]) {
-                                is RetrySpec.SingleFile -> spec.options.wifiOnly
-                                is RetrySpec.FolderZip -> spec.request.wifiOnly
-                                is RetrySpec.UrisZip -> spec.request.wifiOnly
+                                is UploadRetrySpec.SingleFile -> spec.options.wifiOnly
+                                is UploadRetrySpec.FolderZip -> spec.request.wifiOnly
+                                is UploadRetrySpec.UrisZip -> spec.request.wifiOnly
                                 null -> false
                             }
                             if (specWifiOnly || globalWifiOnly) {
@@ -2469,7 +2449,7 @@ class UploadManager @Inject constructor(
             if (retrySpecs.containsKey(row.id) || uploadTracker.state.value.items.any { it.id == row.id }) {
                 continue
             }
-            val spec = deserializeSpec(row.kind, row.payloadJson) ?: continue
+            val spec = UploadRetrySpecCodec.deserialize(row.kind, row.payloadJson, backupCrypto) ?: continue
             val isWifiWait = row.status == STATUS_WAITING_WIFI
             val wasInFlight = row.status == UploadStatus.QUEUED.name ||
                 row.status == UploadStatus.UPLOADING.name ||
@@ -2507,16 +2487,16 @@ class UploadManager @Inject constructor(
 
     private suspend fun persistPendingSpec(
         id: String,
-        spec: RetrySpec,
+        spec: UploadRetrySpec,
         displayName: String,
         totalBytes: Long,
         status: String,
     ) {
-        val (kind, payload) = serializeSpec(spec) ?: return
+        val (kind, payload) = UploadRetrySpecCodec.serialize(spec, backupCrypto) ?: return
         val (chatId, isEncrypted) = when (spec) {
-            is RetrySpec.SingleFile -> spec.chatId to spec.options.encryption.enabled
-            is RetrySpec.FolderZip -> spec.request.chatId to spec.request.encryption.enabled
-            is RetrySpec.UrisZip -> spec.request.chatId to spec.request.encryption.enabled
+            is UploadRetrySpec.SingleFile -> spec.chatId to spec.options.encryption.enabled
+            is UploadRetrySpec.FolderZip -> spec.request.chatId to spec.request.encryption.enabled
+            is UploadRetrySpec.UrisZip -> spec.request.chatId to spec.request.encryption.enabled
         }
         runCatching {
             pendingUploadDao.upsert(
@@ -2531,240 +2511,6 @@ class UploadManager @Inject constructor(
                     isEncrypted = isEncrypted,
                 ),
             )
-        }
-    }
-
-    private fun serializeSpec(spec: RetrySpec): Pair<String, String>? {
-        return when (spec) {
-            is RetrySpec.SingleFile -> {
-                val map = linkedMapOf(
-                    "chatId" to spec.chatId.toString(),
-                    "uri" to spec.file.uri.toString(),
-                    "name" to spec.file.displayName,
-                    "mime" to spec.file.mimeType,
-                    "size" to spec.file.sizeBytes.toString(),
-                    "vpath" to spec.virtualPath,
-                    "mtime" to spec.lastModifiedMs.toString(),
-                    "conflict" to spec.options.conflictStrategy.name,
-                    "split" to spec.options.autoSplitOversized.toString(),
-                    "wifi" to spec.options.wifiOnly.toString(),
-                    "enc" to spec.options.encryption.enabled.toString(),
-                    "saved_pass" to spec.options.encryption.useSavedPassphrase.toString(),
-                )
-                val pass = spec.options.encryption.customPassphrase
-                if (spec.options.encryption.enabled && !spec.options.encryption.useSavedPassphrase && !pass.isNullOrBlank()) {
-                    encryptSecretHex(pass)?.let { map["pass"] = it }
-                }
-                KIND_SINGLE to encodeKvMap(map)
-            }
-            is RetrySpec.FolderZip -> {
-                val req = spec.request
-                val map = linkedMapOf(
-                    "treeUri" to spec.treeUri.toString(),
-                    "chatId" to req.chatId.toString(),
-                    "baseName" to req.baseName,
-                    "mode" to req.compressionMode.name,
-                    "excl" to req.excludePatterns,
-                    "wifi" to req.wifiOnly.toString(),
-                    "vpath" to req.virtualPath,
-                    "enc" to req.encryption.enabled.toString(),
-                    "saved_pass" to req.encryption.useSavedPassphrase.toString(),
-                )
-                req.maxPartBytesOverride?.let { map["maxPart"] = it.toString() }
-                val pass = req.encryption.customPassphrase
-                if (req.encryption.enabled && !req.encryption.useSavedPassphrase && !pass.isNullOrBlank()) {
-                    encryptSecretHex(pass)?.let { map["pass"] = it }
-                }
-                KIND_FOLDER_ZIP to encodeKvMap(map)
-            }
-            is RetrySpec.UrisZip -> {
-                if (spec.files.isEmpty()) return null
-                val req = spec.request
-                val map = linkedMapOf(
-                    "chatId" to req.chatId.toString(),
-                    "baseName" to req.baseName,
-                    "mode" to req.compressionMode.name,
-                    "excl" to req.excludePatterns,
-                    "wifi" to req.wifiOnly.toString(),
-                    "vpath" to req.virtualPath,
-                    "enc" to req.encryption.enabled.toString(),
-                    "saved_pass" to req.encryption.useSavedPassphrase.toString(),
-                    "count" to spec.files.size.toString(),
-                )
-                req.maxPartBytesOverride?.let { map["maxPart"] = it.toString() }
-                val pass = req.encryption.customPassphrase
-                if (req.encryption.enabled && !req.encryption.useSavedPassphrase && !pass.isNullOrBlank()) {
-                    encryptSecretHex(pass)?.let { map["pass"] = it }
-                }
-                spec.files.forEachIndexed { idx, f ->
-                    map["f_${idx}_uri"] = f.uri.toString()
-                    map["f_${idx}_name"] = f.displayName
-                    map["f_${idx}_mime"] = f.mimeType
-                    map["f_${idx}_size"] = f.sizeBytes.toString()
-                }
-                KIND_URIS_ZIP to encodeKvMap(map)
-            }
-        }
-    }
-
-    private fun deserializeSpec(kind: String, payload: String): RetrySpec? {
-        val map = decodeKvMap(payload)
-        if (map.isEmpty()) return null
-        val customPass = map["pass"]?.let { decryptSecretHex(it) }
-        val encSpec = UploadEncryptionSpec(
-            enabled = map["enc"]?.toBooleanStrictOrNull() ?: false,
-            useSavedPassphrase = (map["saved_pass"] ?: map["vault"])?.toBooleanStrictOrNull() ?: true,
-            customPassphrase = customPass,
-        )
-        return when (kind) {
-            KIND_SINGLE -> {
-                val uriStr = map["uri"]?.takeIf { it.isNotBlank() } ?: return null
-                val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return null
-                val conflict = map["conflict"]?.let { name ->
-                    UploadConflictStrategy.entries.firstOrNull { it.name == name }
-                } ?: UploadConflictStrategy.SKIP
-                RetrySpec.SingleFile(
-                    chatId = map["chatId"]?.toLongOrNull() ?: 0L,
-                    file = UploadFileItem(
-                        uri = uri,
-                        displayName = map["name"].orEmpty().ifBlank { "file" },
-                        mimeType = map["mime"].orEmpty().ifBlank { "application/octet-stream" },
-                        sizeBytes = map["size"]?.toLongOrNull() ?: 0L,
-                    ),
-                    options = NormalUploadOptions(
-                        conflictStrategy = conflict,
-                        encryption = encSpec,
-                        autoSplitOversized = map["split"]?.toBooleanStrictOrNull() ?: true,
-                        wifiOnly = map["wifi"]?.toBooleanStrictOrNull() ?: false,
-                    ),
-                    virtualPath = map["vpath"].orEmpty(),
-                    lastModifiedMs = map["mtime"]?.toLongOrNull() ?: 0L,
-                )
-            }
-            KIND_FOLDER_ZIP -> {
-                val treeStr = map["treeUri"]?.takeIf { it.isNotBlank() } ?: return null
-                val treeUri = runCatching { Uri.parse(treeStr) }.getOrNull() ?: return null
-                val mode = map["mode"]?.let { m ->
-                    ZipCompressionMode.entries.firstOrNull { it.name == m }
-                } ?: ZipCompressionMode.SMART
-                RetrySpec.FolderZip(
-                    treeUri = treeUri,
-                    request = ZipUploadRequest(
-                        chatId = map["chatId"]?.toLongOrNull() ?: 0L,
-                        baseName = map["baseName"].orEmpty().ifBlank { "archive" },
-                        compressionMode = mode,
-                        maxPartBytesOverride = map["maxPart"]?.toLongOrNull(),
-                        excludePatterns = map["excl"].orEmpty(),
-                        encryption = encSpec,
-                        wifiOnly = map["wifi"]?.toBooleanStrictOrNull() ?: false,
-                        virtualPath = map["vpath"].orEmpty(),
-                    ),
-                )
-            }
-            KIND_URIS_ZIP -> {
-                val count = map["count"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-                if (count <= 0) return null
-                val files = buildList {
-                    for (i in 0 until count) {
-                        val uStr = map["f_${i}_uri"]?.takeIf { it.isNotBlank() } ?: continue
-                        val uri = runCatching { Uri.parse(uStr) }.getOrNull() ?: continue
-                        add(
-                            UploadFileItem(
-                                uri = uri,
-                                displayName = map["f_${i}_name"].orEmpty().ifBlank { "file_$i" },
-                                mimeType = map["f_${i}_mime"].orEmpty().ifBlank { "application/octet-stream" },
-                                sizeBytes = map["f_${i}_size"]?.toLongOrNull() ?: 0L,
-                            ),
-                        )
-                    }
-                }
-                if (files.isEmpty()) return null
-                val mode = map["mode"]?.let { m ->
-                    ZipCompressionMode.entries.firstOrNull { it.name == m }
-                } ?: ZipCompressionMode.SMART
-                RetrySpec.UrisZip(
-                    files = files,
-                    request = ZipUploadRequest(
-                        chatId = map["chatId"]?.toLongOrNull() ?: 0L,
-                        baseName = map["baseName"].orEmpty().ifBlank { "archive" },
-                        compressionMode = mode,
-                        maxPartBytesOverride = map["maxPart"]?.toLongOrNull(),
-                        excludePatterns = map["excl"].orEmpty(),
-                        encryption = encSpec,
-                        wifiOnly = map["wifi"]?.toBooleanStrictOrNull() ?: false,
-                        virtualPath = map["vpath"].orEmpty(),
-                    ),
-                )
-            }
-            else -> null
-        }
-    }
-
-    private fun encryptSecretHex(raw: String): String? = backupCrypto.encryptLocalQueueSecret(raw)
-
-    private fun decryptSecretHex(hex: String): String? = backupCrypto.decryptLocalQueueSecret(hex)
-
-    private fun encodeKvMap(map: Map<String, String>): String =
-        map.entries.joinToString("\n") { (k, v) ->
-            "${escapeKv(k)}=${escapeKv(v)}"
-        }
-
-    private fun escapeKv(raw: String): String = buildString(raw.length) {
-        for (ch in raw) {
-            when (ch) {
-                '\\' -> append("\\\\")
-                '=' -> append("\\=")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                else -> append(ch)
-            }
-        }
-    }
-
-    private fun decodeKvMap(raw: String): Map<String, String> {
-        if (raw.isBlank()) return emptyMap()
-        val result = LinkedHashMap<String, String>()
-        raw.split('\n').forEach { line ->
-            if (line.isEmpty()) return@forEach
-            var eqIdx = -1
-            var escaped = false
-            for (i in line.indices) {
-                val c = line[i]
-                if (escaped) {
-                    escaped = false
-                } else if (c == '\\') {
-                    escaped = true
-                } else if (c == '=') {
-                    eqIdx = i
-                    break
-                }
-            }
-            if (eqIdx > 0) {
-                val k = unescapeKv(line.substring(0, eqIdx))
-                val v = unescapeKv(line.substring(eqIdx + 1))
-                result[k] = v
-            }
-        }
-        return result
-    }
-
-    private fun unescapeKv(raw: String): String = buildString(raw.length) {
-        var i = 0
-        while (i < raw.length) {
-            val ch = raw[i]
-            if (ch == '\\' && i + 1 < raw.length) {
-                when (raw[i + 1]) {
-                    '\\' -> append('\\')
-                    '=' -> append('=')
-                    'n' -> append('\n')
-                    'r' -> append('\r')
-                    else -> append(raw[i + 1])
-                }
-                i += 2
-            } else {
-                append(ch)
-                i += 1
-            }
         }
     }
 
@@ -2789,9 +2535,6 @@ class UploadManager @Inject constructor(
     }
 
     companion object {
-        private const val KIND_SINGLE = "SINGLE"
-        private const val KIND_FOLDER_ZIP = "FOLDER_ZIP"
-        private const val KIND_URIS_ZIP = "URIS_ZIP"
         private const val STATUS_WAITING_WIFI = "WAITING_WIFI"
         private const val STAGING_DIR_NAME = "upload_staging"
         private const val SHARE_STALE_STAGING_MS = 60L * 60 * 1000

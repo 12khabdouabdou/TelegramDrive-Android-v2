@@ -124,6 +124,7 @@ dependencies {
     implementation(project(":core:zip"))
     implementation(project(":core:security"))
     implementation(project(":core:audio"))
+    implementation(project(":core:ui"))
 
     // Feature modules
     implementation(project(":feature:auth"))

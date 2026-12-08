@@ -103,8 +103,8 @@ import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-import com.tgdrive.feature.player.ImageViewer
-import com.tgdrive.feature.upload.DecryptFileDialog
+import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.core.ui.ImageViewer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException

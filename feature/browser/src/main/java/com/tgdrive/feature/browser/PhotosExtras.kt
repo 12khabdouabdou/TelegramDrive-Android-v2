@@ -94,10 +94,11 @@ import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.ai.SimilarPhotoGroup
+import com.tgdrive.core.ui.InlineVideoPlayerView
+import com.tgdrive.core.ui.InlineVideoSource
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgTypography
-import com.tgdrive.feature.player.InlineVideoPlayerView
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -586,7 +587,7 @@ internal fun MemoryStoryViewer(
             when {
                 isVideo && fullLocalPath != null -> {
                     InlineVideoPlayerView(
-                        localPath = fullLocalPath!!,
+                        source = InlineVideoSource(localPath = fullLocalPath!!),
                         playWhenReady = !paused,
                         muted = true,
                         modifier = Modifier.fillMaxSize(),

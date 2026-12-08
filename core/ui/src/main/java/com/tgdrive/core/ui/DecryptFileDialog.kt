@@ -1,4 +1,4 @@
-package com.tgdrive.feature.upload
+package com.tgdrive.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

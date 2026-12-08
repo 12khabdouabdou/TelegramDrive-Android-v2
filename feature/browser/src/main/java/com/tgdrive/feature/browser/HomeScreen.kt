@@ -80,8 +80,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.tgdrive.core.security.BackupCrypto
-import com.tgdrive.feature.player.ImageViewer
-import com.tgdrive.feature.upload.DecryptFileDialog
+import com.tgdrive.core.ui.CreateFolderSheet
+import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.core.ui.DocumentScannerDialog
+import com.tgdrive.core.ui.FileUploadReviewDialog
+import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.core.ui.ZipUploadOptionsDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -123,10 +127,6 @@ import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-import com.tgdrive.feature.folders.CreateFolderSheet
-import com.tgdrive.feature.upload.DocumentScannerDialog
-import com.tgdrive.feature.upload.FileUploadReviewDialog
-import com.tgdrive.feature.upload.ZipUploadOptionsDialog
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)

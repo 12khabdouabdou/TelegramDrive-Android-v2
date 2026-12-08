@@ -38,11 +38,11 @@ import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.BiometricHelper
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.ui.FileReviewAction
+import com.tgdrive.core.ui.ZipUploadOptions
 import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipSelectionSummary
 import com.tgdrive.core.zip.ZipUploader
-import com.tgdrive.feature.upload.FileReviewAction
-import com.tgdrive.feature.upload.ZipUploadOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException

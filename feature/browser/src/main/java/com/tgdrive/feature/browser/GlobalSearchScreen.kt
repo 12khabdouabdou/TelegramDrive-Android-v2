@@ -97,6 +97,8 @@ import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.download.EncryptedThumbRequest
+import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgShapes
@@ -105,8 +107,6 @@ import com.tgdrive.feature.browser.search.SearchScopeFilter
 import com.tgdrive.feature.browser.search.SearchSortOrder
 import com.tgdrive.feature.browser.search.SmartSearchEngine
 import com.tgdrive.feature.browser.search.SmartSearchHit
-import com.tgdrive.feature.player.ImageViewer
-import com.tgdrive.feature.upload.DecryptFileDialog
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)

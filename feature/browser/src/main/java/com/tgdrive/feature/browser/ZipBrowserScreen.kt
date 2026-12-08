@@ -606,7 +606,7 @@ fun ZipBrowserScreen(
             }
 
             if (imageViewerPaths.isNotEmpty()) {
-                com.tgdrive.feature.player.ImageViewer(
+                com.tgdrive.core.ui.ImageViewer(
                     imagePaths = imageViewerPaths,
                     initialPage = imageViewerInitialIndex,
                     onDismiss = { imageViewerPaths = emptyList() },

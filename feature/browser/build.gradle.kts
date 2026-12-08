@@ -37,10 +37,8 @@ dependencies {
     implementation(project(":core:zip"))
     implementation(project(":core:audio"))
     implementation(project(":core:security"))
+    implementation(project(":core:ui"))
     implementation(project(":designsystem"))
-    implementation(project(":feature:upload"))
-    implementation(project(":feature:player"))
-    implementation(project(":feature:folders"))
 
     // zip4j — needed by di.BrowserModule for single-entry extraction.
     // :core:zip uses `implementation` (not `api`) so consumers must

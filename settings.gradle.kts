@@ -35,6 +35,7 @@ include(":core:security")
 include(":core:download")
 include(":core:zip")
 include(":core:audio")
+include(":core:ui")
 
 // Feature modules
 include(":feature:auth")

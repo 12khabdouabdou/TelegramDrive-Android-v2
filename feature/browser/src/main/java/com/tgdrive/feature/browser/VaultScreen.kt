@@ -107,9 +107,10 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.EncryptedThumbRequest
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgTypography
-import com.tgdrive.feature.upload.DecryptFileDialog
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -698,7 +699,7 @@ fun VaultScreen(
     }
 
     decryptedImageViewerPath?.let { path ->
-        com.tgdrive.feature.player.ImageViewer(
+        ImageViewer(
             imagePaths = listOf(path),
             onDismiss = { decryptedImageViewerPath = null },
         )

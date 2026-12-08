@@ -88,10 +88,10 @@ import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.download.UploadTracker
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
+import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.designsystem.components.EmptyState
 import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.theme.TgTypography
-import com.tgdrive.feature.upload.DecryptFileDialog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

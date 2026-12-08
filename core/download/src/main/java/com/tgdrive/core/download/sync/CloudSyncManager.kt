@@ -176,11 +176,12 @@ class CloudSyncManager private constructor(
     private val syncDir: File
         get() = File(ctx.cacheDir, "cloud_sync").apply { mkdirs() }
 
-    private val virtualPathOverlayFile: File
-        get() = File(ctx.filesDir, VIRTUAL_PATH_OVERLAY_FILE)
+    private val virtualPathOverlayStore: VirtualPathOverlayStore by lazy {
+        VirtualPathOverlayStore(File(ctx.filesDir, VIRTUAL_PATH_OVERLAY_FILE))
+    }
 
     init {
-        loadVirtualPathOverlayFromDisk()
+        virtualPathOverlayStore.loadInto(localVirtualPathTimestamps)
         startRealtimeListeners()
     }
 
@@ -384,7 +385,7 @@ class CloudSyncManager private constructor(
             virtualPath = clean,
             updatedAtMs = System.currentTimeMillis(),
         )
-        persistVirtualPathOverlayToDisk()
+        virtualPathOverlayStore.persist(localVirtualPathTimestamps.values)
         if (schedulePush) {
             schedulePushMetadata()
         }
@@ -1534,7 +1535,7 @@ class CloudSyncManager private constructor(
         if (virtualPathUpdates.isNotEmpty()) {
             runCatching { fileCacheDao.updateVirtualPaths(virtualPathUpdates) }
         }
-        persistVirtualPathOverlayToDisk()
+        virtualPathOverlayStore.persist(localVirtualPathTimestamps.values)
 
         val lockUpdates = ArrayList<FileCacheDao.LockUpdate>()
         merged.lockedFlags.forEach { lk ->
@@ -1973,78 +1974,7 @@ class CloudSyncManager private constructor(
         localChunkManifests.clear()
         lastSessionSyncMs = 0L
         lastSessionVaultSynced = false
-        runCatching { virtualPathOverlayFile.delete() }
-    }
-
-    private fun loadVirtualPathOverlayFromDisk() {
-        runCatching {
-            val file = virtualPathOverlayFile
-            if (!file.isFile || file.length() <= 0L) return
-            file.forEachLine { line ->
-                if (line.isBlank()) return@forEachLine
-                val parts = line.split('\t', limit = 4)
-                if (parts.size < 4) return@forEachLine
-                val chatId = parts[0].toLongOrNull() ?: return@forEachLine
-                val msgId = parts[1].toLongOrNull() ?: return@forEachLine
-                val updatedAt = parts[2].toLongOrNull() ?: 0L
-                val vpath = unescapeOverlayValue(parts[3])
-                localVirtualPathTimestamps[chatId to msgId] = CloudSyncCodec.CloudVirtualPathRecord(
-                    chatId = chatId,
-                    messageId = msgId,
-                    virtualPath = vpath,
-                    updatedAtMs = updatedAt,
-                )
-            }
-        }
-    }
-
-    private fun persistVirtualPathOverlayToDisk() {
-        runCatching {
-            val target = virtualPathOverlayFile
-            target.parentFile?.mkdirs()
-            val snapshot = localVirtualPathTimestamps.values.toList()
-            val tmp = File(target.parentFile, "$VIRTUAL_PATH_OVERLAY_FILE.tmp")
-            tmp.bufferedWriter().use { writer ->
-                for (rec in snapshot) {
-                    writer.write(rec.chatId.toString())
-                    writer.write('\t'.code)
-                    writer.write(rec.messageId.toString())
-                    writer.write('\t'.code)
-                    writer.write(rec.updatedAtMs.toString())
-                    writer.write('\t'.code)
-                    writer.write(escapeOverlayValue(rec.virtualPath))
-                    writer.newLine()
-                }
-            }
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-        }
-    }
-
-    private fun escapeOverlayValue(raw: String): String =
-        raw.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-
-    private fun unescapeOverlayValue(raw: String): String = buildString(raw.length) {
-        var i = 0
-        while (i < raw.length) {
-            val ch = raw[i]
-            if (ch == '\\' && i + 1 < raw.length) {
-                when (raw[i + 1]) {
-                    '\\' -> append('\\')
-                    'n' -> append('\n')
-                    'r' -> append('\r')
-                    't' -> append('\t')
-                    else -> append(raw[i + 1])
-                }
-                i += 2
-            } else {
-                append(ch)
-                i += 1
-            }
-        }
+        virtualPathOverlayStore.clear()
     }
 
     companion object {

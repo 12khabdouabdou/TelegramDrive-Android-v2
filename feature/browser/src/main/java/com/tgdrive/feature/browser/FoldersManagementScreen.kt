@@ -412,7 +412,7 @@ fun FoldersManagementScreen(
     }
 
     if (showCreateSheet) {
-        com.tgdrive.feature.folders.CreateFolderSheet(onDismiss = { showCreateSheet = false })
+        com.tgdrive.core.ui.CreateFolderSheet(onDismiss = { showCreateSheet = false })
     }
 
     colorTarget?.let { folder ->

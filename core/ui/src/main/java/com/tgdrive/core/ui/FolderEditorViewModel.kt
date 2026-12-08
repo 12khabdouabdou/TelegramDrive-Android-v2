@@ -1,4 +1,4 @@
-package com.tgdrive.feature.folders
+package com.tgdrive.core.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope

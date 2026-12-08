@@ -1,9 +1,10 @@
-package com.tgdrive.feature.player
+package com.tgdrive.core.ui
 
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,8 +22,20 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.tgdrive.core.telegram.ChunkedFileManifest
 import com.tgdrive.core.telegram.TelegramClient
+import kotlinx.coroutines.CoroutineDispatcher
 import java.io.File
+
+@Immutable
+data class InlineVideoSource(
+    val localPath: String? = null,
+    val remoteId: String = "",
+    val chatId: Long = 0L,
+    val messageId: Long = 0L,
+    val fallbackBytes: Long = 0L,
+    val chunkManifestJson: String? = null,
+)
 
 /**
  * Lightweight inline Media3 ExoPlayer surface supporting both local files and on-demand
@@ -31,41 +44,42 @@ import java.io.File
 @OptIn(UnstableApi::class)
 @Composable
 fun InlineVideoPlayerView(
-    localPath: String?,
+    source: InlineVideoSource,
     playWhenReady: Boolean = true,
     muted: Boolean = true,
     modifier: Modifier = Modifier,
     useController: Boolean = false,
-    remoteId: String = "",
-    chatId: Long = 0L,
-    messageId: Long = 0L,
-    fallbackBytes: Long = 0L,
-    chunkManifestJson: String? = null,
     telegramClient: TelegramClient? = null,
-    ioDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+    ioDispatcher: CoroutineDispatcher? = null,
 ) {
     val context = LocalContext.current
-    val player = remember(localPath, remoteId, chatId, messageId, chunkManifestJson) {
+    val player = remember(
+        source.localPath,
+        source.remoteId,
+        source.chatId,
+        source.messageId,
+        source.chunkManifestJson,
+    ) {
         ExoPlayer.Builder(context).build().apply {
-            val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+            val localFile = source.localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
             if (localFile != null) {
                 setMediaItem(MediaItem.fromUri(localFile.toUri()))
-            } else if (remoteId.isNotBlank() && telegramClient != null && ioDispatcher != null) {
-                val parsedManifest = com.tgdrive.core.telegram.ChunkedFileManifest.fromJson(chunkManifestJson)
+            } else if (source.remoteId.isNotBlank() && telegramClient != null && ioDispatcher != null) {
+                val parsedManifest = ChunkedFileManifest.fromJson(source.chunkManifestJson)
                 val factory = DataSource.Factory {
                     TdLibVideoDataSource(
                         telegramClient = telegramClient,
-                        remoteId = remoteId,
-                        fallbackTotalBytes = fallbackBytes,
-                        chatId = chatId,
-                        messageId = messageId,
+                        remoteId = source.remoteId,
+                        fallbackTotalBytes = source.fallbackBytes,
+                        chatId = source.chatId,
+                        messageId = source.messageId,
                         chunkManifest = parsedManifest,
                         ioDispatcher = ioDispatcher,
                     )
                 }
-                val source = ProgressiveMediaSource.Factory(factory)
-                    .createMediaSource(MediaItem.fromUri("tgstream://$chatId/$messageId"))
-                setMediaSource(source)
+                val mediaSource = ProgressiveMediaSource.Factory(factory)
+                    .createMediaSource(MediaItem.fromUri("tgstream://${source.chatId}/${source.messageId}"))
+                setMediaSource(mediaSource)
             }
             repeatMode = Player.REPEAT_MODE_ONE
             volume = if (muted) 0f else 1f
