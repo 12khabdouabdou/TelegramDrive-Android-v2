@@ -395,11 +395,11 @@ class ZipUploaderChunkedTest {
 
         val encSrc = File(tmp, "secret.txt").apply { writeText("top secret") }
         val encZip = File(tmp, "enc.zip")
-        ZipUploader.zipFiles(
-            files = listOf(encSrc),
-            destZip = encZip,
-            password = "strong-password-123",
-        )
+        val params = net.lingala.zip4j.model.ZipParameters().apply {
+            isEncryptFiles = true
+            encryptionMethod = net.lingala.zip4j.model.enums.EncryptionMethod.AES
+        }
+        ZipFile(encZip, "strong-password-123".toCharArray()).addFile(encSrc, params)
         val encEntries = ZipUploader.listEntriesStrict(encZip.absolutePath)
         assertThat(encEntries).hasSize(1)
         assertThat(encEntries.single().name).isEqualTo("secret.txt")
