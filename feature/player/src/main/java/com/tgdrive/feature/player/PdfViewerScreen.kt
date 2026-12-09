@@ -745,18 +745,10 @@ fun PdfViewerScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             for (pageIdx in matchingPages) {
-                                AssistChip(
-                                    shape = TgShapes.Pill,
-                                    modifier = Modifier.heightIn(min = 48.dp),
+                                EditorialPillChip(
+                                    selected = false,
                                     onClick = { scope.launch { listState.scrollToItem(pageIdx) } },
-                                    label = {
-                                        Text(
-                                            text = "p.${pageIdx + 1}",
-                                            style = TgTypography.Caption.copy(
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                        )
-                                    },
+                                    label = "p.${pageIdx + 1}",
                                 )
                             }
                         }

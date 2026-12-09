@@ -17,6 +17,7 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.security.KeystoreHelper
+import com.tgdrive.core.telegram.AuthorizationState
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.UploadResult
 import io.mockk.coEvery
@@ -104,7 +105,12 @@ class UploadManagerTest {
                 java.io.ByteArrayInputStream(contentStreamBytes(firstArg()))
             }
         }
-        val tracker = UploadTracker(ctx)
+        val testDispatcher = testDispatchers(dispatcher)
+        val tracker = UploadTracker(
+            ctx = ctx,
+            queueStore = UploadQueueStore.createForTest(File(ctx.filesDir, "upload_queue.json")),
+            dispatchers = testDispatcher,
+        )
         val crypto = BackupCrypto(fakeKeystoreHelper())
         val zipEntryDao = mockk<ZipEntryDao>(relaxed = true)
         val trashEntryDao = mockk<TrashEntryDao>(relaxed = true)
@@ -134,7 +140,7 @@ class UploadManagerTest {
             appPreferences = appPreferences,
             networkMonitor = networkMonitor,
             smartRulesEngine = mockk(relaxed = true),
-            dispatchers = testDispatchers(dispatcher),
+            dispatchers = testDispatcher,
         )
         return manager to tracker
     }
@@ -396,6 +402,7 @@ class UploadManagerTest {
 
         assertThat(tracker.state.value.items.single().status).isEqualTo(UploadStatus.CANCELLED)
         tracker.updateProgress(id, 850L, 1000L)
+        advanceUntilIdle()
         assertThat(tracker.state.value.items.single().status).isEqualTo(UploadStatus.CANCELLED)
     }
 
@@ -991,9 +998,14 @@ class UploadManagerTest {
     @Test
     fun `UploadTracker markPaused honors canRetry flag and markCancelled clears retryability`(
         @TempDir tmp: File,
-    ) {
+    ) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
         val ctx = fakeContext(File(tmp, "cache").apply { mkdirs() })
-        val tracker = UploadTracker(ctx)
+        val tracker = UploadTracker(
+            ctx = ctx,
+            queueStore = UploadQueueStore.createForTest(File(ctx.filesDir, "upload_queue.json")),
+            dispatchers = testDispatchers(d),
+        )
 
         tracker.start("ul_p", "paused.bin", 100L, chatId = 7L)
         tracker.markPaused("ul_p", detail = "Paused", canRetry = false)
@@ -1006,6 +1018,7 @@ class UploadManagerTest {
         val cancelledItem = tracker.state.value.items.first { it.id == "ul_c" }
         assertThat(cancelledItem.status).isEqualTo(UploadStatus.CANCELLED)
         assertThat(cancelledItem.canRetry).isFalse()
+        advanceUntilIdle()
     }
 
     @Test
@@ -1038,9 +1051,13 @@ class UploadManagerTest {
         )
         val dm = DownloadManager(
             ctx = ctx,
-            telegramClient = mockk(relaxed = true),
+            telegramClient = mockk(relaxed = true) {
+                every { authState } returns MutableStateFlow<AuthorizationState>(AuthorizationState.WaitInitialization)
+            },
             dispatchers = testDispatchers(d),
-            offlinePinStore = mockk<OfflinePinStore>(relaxed = true),
+            offlinePinStore = mockk<OfflinePinStore>(relaxed = true) {
+                every { getPinnedFilePathSync(any(), any()) } returns null
+            },
             appPreferences = mockk(relaxed = true) {
                 every { data } returns flowOf(AppPreferencesData(downloadWifiOnly = true))
             },
@@ -1058,5 +1075,6 @@ class UploadManagerTest {
         val items = dm.state.value.items
         assertThat(items.first { it.id == 1L }.status).isEqualTo(DownloadStatus.QUEUED)
         assertThat(items.first { it.id == 2L }.status).isEqualTo(DownloadStatus.PAUSED)
+        runCurrent()
     }
 }
