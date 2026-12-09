@@ -61,6 +61,7 @@ class ZipBrowserViewModelTest {
         // Reset shared test double state between tests (PER_CLASS instance
         // would otherwise leak setEntries / setExtractFailure across tests).
         zipUploader.reset()
+        cacheDir.mkdirs()
         io.mockk.every { appContext.cacheDir } returns cacheDir
         val store = mutableMapOf<String, String>()
         io.mockk.every { keystoreHelper.getString(any(), any()) } answers {
