@@ -797,7 +797,7 @@ fun CategoryFilesScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 EditorialEmptyState(
-                    icon = com.tgdrive.core.ui.fileFilterIcon(state.filter),
+                    icon = fileFilterIcon(state.filter),
                     title = stringResource(R.string.category_empty_title),
                     description = stringResource(R.string.category_empty_desc),
                 )
@@ -1160,4 +1160,16 @@ private fun CategoryListItem(
             }
         }
     }
+}
+
+internal fun fileFilterIcon(filter: com.tgdrive.core.datastore.FileFilter): androidx.compose.ui.graphics.vector.ImageVector {
+    val bucket = when (filter) {
+        com.tgdrive.core.datastore.FileFilter.IMAGES -> com.tgdrive.core.common.FileBucket.IMAGES
+        com.tgdrive.core.datastore.FileFilter.VIDEOS -> com.tgdrive.core.common.FileBucket.VIDEOS
+        com.tgdrive.core.datastore.FileFilter.AUDIO -> com.tgdrive.core.common.FileBucket.AUDIO
+        com.tgdrive.core.datastore.FileFilter.DOCUMENTS -> com.tgdrive.core.common.FileBucket.DOCUMENTS
+        com.tgdrive.core.datastore.FileFilter.ARCHIVES -> com.tgdrive.core.common.FileBucket.ARCHIVES
+        com.tgdrive.core.datastore.FileFilter.ALL -> com.tgdrive.core.common.FileBucket.OTHER
+    }
+    return com.tgdrive.core.ui.fileTypeIcon(bucket)
 }

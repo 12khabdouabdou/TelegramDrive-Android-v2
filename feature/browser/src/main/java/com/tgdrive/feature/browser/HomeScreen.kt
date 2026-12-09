@@ -114,7 +114,6 @@ import com.tgdrive.core.ui.DocumentScannerDialog
 import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
-import com.tgdrive.core.ui.fileFilterIcon
 import com.tgdrive.core.ui.fileTypeVisual
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileListSkeleton

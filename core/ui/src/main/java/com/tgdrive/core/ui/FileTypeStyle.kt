@@ -14,7 +14,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.tgdrive.core.common.FileBucket
-import com.tgdrive.core.datastore.FileFilter
 
 @Immutable
 data class FileTypeVisual(
@@ -30,15 +29,6 @@ fun fileTypeIcon(bucket: FileBucket): ImageVector = when (bucket) {
     FileBucket.DOCUMENTS -> Icons.Filled.Description
     FileBucket.ARCHIVES -> Icons.Filled.FolderZip
     FileBucket.OTHER -> Icons.Filled.InsertDriveFile
-}
-
-fun fileFilterIcon(filter: FileFilter): ImageVector = when (filter) {
-    FileFilter.IMAGES -> Icons.Filled.Image
-    FileFilter.VIDEOS -> Icons.Filled.Videocam
-    FileFilter.AUDIO -> Icons.Filled.AudioFile
-    FileFilter.DOCUMENTS -> Icons.Filled.Description
-    FileFilter.ARCHIVES -> Icons.Filled.FolderZip
-    FileFilter.ALL -> Icons.Filled.InsertDriveFile
 }
 
 @Composable
