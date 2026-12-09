@@ -987,4 +987,76 @@ class UploadManagerTest {
             reuploaded.all { it.status == UploadStatus.DONE && it.statusDetail != "Skipped — already uploaded" },
         ).isTrue()
     }
+
+    @Test
+    fun `UploadTracker markPaused honors canRetry flag and markCancelled clears retryability`(
+        @TempDir tmp: File,
+    ) {
+        val ctx = fakeContext(File(tmp, "cache").apply { mkdirs() })
+        val tracker = UploadTracker(ctx)
+
+        tracker.start("ul_p", "paused.bin", 100L, chatId = 7L)
+        tracker.markPaused("ul_p", detail = "Paused", canRetry = false)
+        val pausedItem = tracker.state.value.items.first { it.id == "ul_p" }
+        assertThat(pausedItem.status).isEqualTo(UploadStatus.PAUSED)
+        assertThat(pausedItem.canRetry).isFalse()
+
+        tracker.start("ul_c", "cancelled.bin", 100L, chatId = 7L)
+        tracker.markCancelled("ul_c")
+        val cancelledItem = tracker.state.value.items.first { it.id == "ul_c" }
+        assertThat(cancelledItem.status).isEqualTo(UploadStatus.CANCELLED)
+        assertThat(cancelledItem.canRetry).isFalse()
+    }
+
+    @Test
+    fun `DownloadManager resumeAll reports resumed and wifi-skipped counts in ResumeAllResult`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val ctx = fakeContext(File(tmp, "cache").apply { mkdirs() })
+        val queueFile = File(tmp, "dl_queue.json")
+        val queueStore = DownloadQueueStore.createForTest(queueFile)
+        queueStore.save(
+            listOf(
+                DownloadItem(
+                    id = 1L,
+                    remoteId = "rem_1",
+                    fileName = "manual_pause.bin",
+                    chatId = 11L,
+                    status = DownloadStatus.PAUSED,
+                    autoPausedForWifi = false,
+                ),
+                DownloadItem(
+                    id = 2L,
+                    remoteId = "rem_2",
+                    fileName = "wifi_pause.bin",
+                    chatId = 11L,
+                    status = DownloadStatus.PAUSED,
+                    autoPausedForWifi = true,
+                ),
+            ),
+        )
+        val dm = DownloadManager(
+            ctx = ctx,
+            telegramClient = mockk(relaxed = true),
+            dispatchers = testDispatchers(d),
+            offlinePinStore = mockk<OfflinePinStore>(relaxed = true),
+            appPreferences = mockk(relaxed = true) {
+                every { data } returns flowOf(AppPreferencesData(downloadWifiOnly = true))
+            },
+            networkMonitor = mockk(relaxed = true) {
+                every { isUnmetered } returns MutableStateFlow(false)
+                every { isCurrentlyUnmetered() } returns false
+            },
+            queueStore = queueStore,
+            fileCacheDao = mockk(relaxed = true),
+        )
+        runCurrent()
+
+        val result = dm.resumeAll()
+        assertThat(result).isEqualTo(DownloadManager.ResumeAllResult(resumedCount = 1, skippedWifiCount = 1))
+        val items = dm.state.value.items
+        assertThat(items.first { it.id == 1L }.status).isEqualTo(DownloadStatus.QUEUED)
+        assertThat(items.first { it.id == 2L }.status).isEqualTo(DownloadStatus.PAUSED)
+    }
 }

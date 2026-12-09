@@ -2,7 +2,6 @@ package com.tgdrive.core.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
@@ -242,10 +240,11 @@ fun FileUploadReviewDialog(
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         } else {
+                                            val visual = fileTypeVisual(classifyFile(item.mimeType, item.displayName))
                                             Icon(
-                                                imageVector = Icons.Filled.InsertDriveFile,
+                                                imageVector = visual.icon,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = visual.tint,
                                                 modifier = Modifier.size(20.dp),
                                             )
                                         }
@@ -269,7 +268,10 @@ fun FileUploadReviewDialog(
                                         )
                                         Text(
                                             text = item.sizeBytes.toHumanSize(),
-                                            style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
+                                            style = TgTypography.Mono.copy(
+                                                fontSize = TgTypography.Caption.fontSize,
+                                                fontFeatureSettings = "tnum",
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -388,31 +390,10 @@ fun FileUploadReviewDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = TgShapes.Large,
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = compressionMode == ZipCompressionMode.SMART,
-                        onClick = { compressionMode = ZipCompressionMode.SMART },
-                        label = { Text(stringResource(R.string.upload_zip_comp_smart)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                    FilterChip(
-                        selected = compressionMode == ZipCompressionMode.STORE,
-                        onClick = { compressionMode = ZipCompressionMode.STORE },
-                        label = { Text(stringResource(R.string.upload_zip_comp_store)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                    FilterChip(
-                        selected = compressionMode == ZipCompressionMode.DEFLATE,
-                        onClick = { compressionMode = ZipCompressionMode.DEFLATE },
-                        label = { Text(stringResource(R.string.upload_zip_comp_deflate)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                }
+                ZipCompressionModeRow(
+                    selected = compressionMode,
+                    onSelect = { compressionMode = it },
+                )
             } else {
                 ConflictStrategyRow(
                     selected = conflictStrategy,
@@ -448,6 +429,50 @@ fun FileUploadReviewDialog(
                 }
             }
 
+            val submitReview = {
+                val cleanZip = zipName.trim().removeSuffix(".zip")
+                when {
+                    files.isEmpty() -> Unit
+                    packAsZip && cleanZip.isBlank() -> security.error = errEmptyName
+                    !security.validate(errEmptyPwd, errMismatch, errShort, errSaveShort) -> Unit
+                    packAsZip -> {
+                        val custom = security.effectiveCustomPassphrase()
+                        if (custom != null && security.saveAsPassVault) {
+                            onSavePassphrase?.invoke(custom)
+                        }
+                        onConfirm(
+                            FileReviewAction.PackAsZip(
+                                files = files.toList(),
+                                options = ZipUploadOptions(
+                                    name = cleanZip,
+                                    password = custom,
+                                    useSavedPassphrase = security.encrypt && security.useSavedPassphrase,
+                                    compressionMode = compressionMode,
+                                    wifiOnly = security.wifiOnly,
+                                ),
+                            ),
+                        )
+                    }
+                    else -> {
+                        val custom = security.effectiveCustomPassphrase()
+                        if (custom != null && security.saveAsPassVault) {
+                            onSavePassphrase?.invoke(custom)
+                        }
+                        onConfirm(
+                            FileReviewAction.NormalUpload(
+                                files = files.toList(),
+                                options = NormalUploadOptions(
+                                    conflictStrategy = conflictStrategy,
+                                    encryption = security.toEncryptionSpec(),
+                                    autoSplitOversized = autoSplitOversized,
+                                    wifiOnly = security.wifiOnly,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+
             UploadSecuritySection(
                 state = security,
                 hasSavedPassphrase = hasSavedPassphrase,
@@ -458,6 +483,7 @@ fun FileUploadReviewDialog(
                 } else {
                     stringResource(R.string.upload_review_encrypt_files_desc)
                 },
+                onSubmit = submitReview,
             )
 
             Row(
@@ -481,48 +507,7 @@ fun FileUploadReviewDialog(
                     enabled = files.isNotEmpty(),
                     shape = TgShapes.Large,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = {
-                        val cleanZip = zipName.trim().removeSuffix(".zip")
-                        when {
-                            packAsZip && cleanZip.isBlank() -> security.error = errEmptyName
-                            !security.validate(errEmptyPwd, errMismatch, errShort, errSaveShort) -> Unit
-                            packAsZip -> {
-                                val custom = security.effectiveCustomPassphrase()
-                                if (custom != null && security.saveAsPassVault) {
-                                    onSavePassphrase?.invoke(custom)
-                                }
-                                onConfirm(
-                                    FileReviewAction.PackAsZip(
-                                        files = files.toList(),
-                                        options = ZipUploadOptions(
-                                            name = cleanZip,
-                                            password = custom,
-                                            useSavedPassphrase = security.encrypt && security.useSavedPassphrase,
-                                            compressionMode = compressionMode,
-                                            wifiOnly = security.wifiOnly,
-                                        ),
-                                    ),
-                                )
-                            }
-                            else -> {
-                                val custom = security.effectiveCustomPassphrase()
-                                if (custom != null && security.saveAsPassVault) {
-                                    onSavePassphrase?.invoke(custom)
-                                }
-                                onConfirm(
-                                    FileReviewAction.NormalUpload(
-                                        files = files.toList(),
-                                        options = NormalUploadOptions(
-                                            conflictStrategy = conflictStrategy,
-                                            encryption = security.toEncryptionSpec(),
-                                            autoSplitOversized = autoSplitOversized,
-                                            wifiOnly = security.wifiOnly,
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    },
+                    onClick = submitReview,
                 ) {
                     Text(
                         when {

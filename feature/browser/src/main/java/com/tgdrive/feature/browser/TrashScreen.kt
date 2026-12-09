@@ -25,17 +25,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -68,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -79,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.TrashEntryEntity
@@ -583,7 +574,7 @@ private fun TrashEntryRow(
                     )
                 } else {
                     Icon(
-                        imageVector = trashIconFor(entry.mimeType, entry.fileName),
+                        imageVector = com.tgdrive.core.ui.fileTypeIcon(classifyFile(entry.mimeType, entry.fileName)),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
@@ -658,14 +649,3 @@ private fun TrashEntryRow(
         }
     }
 }
-
-private fun trashIconFor(mime: String?, fileName: String): ImageVector =
-    when (classifyFile(mime, fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image
-        FileBucket.VIDEOS -> Icons.Filled.Movie
-        FileBucket.AUDIO -> Icons.Filled.AudioFile
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip
-        FileBucket.DOCUMENTS -> Icons.Filled.Description
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile
-    }

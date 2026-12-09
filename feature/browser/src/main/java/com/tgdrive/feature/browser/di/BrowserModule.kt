@@ -24,7 +24,7 @@ object BrowserModule {
     @Singleton
     fun provideZipLister(): ZipLister =
         ZipLister { zipPath ->
-            ZipUploader.listEntries(zipPath)
+            ZipUploader.listEntriesStrict(zipPath)
         }
 
     @Provides

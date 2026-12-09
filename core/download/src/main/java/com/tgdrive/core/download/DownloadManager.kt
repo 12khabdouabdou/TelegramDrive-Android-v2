@@ -356,32 +356,44 @@ class DownloadManager @Inject constructor(
         updateNotification(force = true)
     }
 
-    fun resumeAll() {
+    data class ResumeAllResult(
+        val resumedCount: Int,
+        val skippedWifiCount: Int,
+    )
+
+    fun resumeAll(): ResumeAllResult {
         val canAuto = !wifiOnlyEnabled || networkMonitor.isCurrentlyUnmetered()
-        var resumedAny = false
+        var resumedCount = 0
+        var skippedWifiCount = 0
         _state.update { s ->
             s.copy(
                 items = s.items.map {
-                    if (it.status == DownloadStatus.PAUSED && (!it.autoPausedForWifi || canAuto)) {
-                        resumedAny = true
-                        manuallyPausedKeys.remove(keyFor(it.chatId, it.id))
-                        it.copy(
-                            status = DownloadStatus.QUEUED,
-                            autoPausedForWifi = false,
-                            errorMessage = null,
-                        )
+                    if (it.status == DownloadStatus.PAUSED) {
+                        if (!it.autoPausedForWifi || canAuto) {
+                            resumedCount++
+                            manuallyPausedKeys.remove(keyFor(it.chatId, it.id))
+                            it.copy(
+                                status = DownloadStatus.QUEUED,
+                                autoPausedForWifi = false,
+                                errorMessage = null,
+                            )
+                        } else {
+                            skippedWifiCount++
+                            it
+                        }
                     } else {
                         it
                     }
                 },
             )
         }
-        if (resumedAny) {
+        if (resumedCount > 0) {
             persistQueue(immediate = true)
             TransferKeepAliveWorker.ensureRunning(ctx)
             dispatchQueue()
             updateNotification(force = true)
         }
+        return ResumeAllResult(resumedCount = resumedCount, skippedWifiCount = skippedWifiCount)
     }
 
     fun cancelAll() {
@@ -1099,7 +1111,7 @@ class DownloadManager @Inject constructor(
      * Clear completed downloads from the temporary local cache directory and TDLib cache,
      * preserving permanently offline-pinned files in `filesDir/offline_pins/`.
      */
-    fun clearCache() {
+    fun clearCache(excludePaths: Set<String> = emptySet()) {
         _state.value.items
             .filter {
                 it.status == DownloadStatus.QUEUED ||
@@ -1111,7 +1123,8 @@ class DownloadManager @Inject constructor(
         _state.update { s ->
             s.copy(
                 items = s.items.filter {
-                    offlinePinStore.getPinnedFilePathSync(it.chatId, it.id) != null
+                    offlinePinStore.getPinnedFilePathSync(it.chatId, it.id) != null ||
+                        (it.localPath != null && it.localPath in excludePaths)
                 },
             )
         }
@@ -1120,7 +1133,9 @@ class DownloadManager @Inject constructor(
 
         scope.launch {
             downloadsDir.listFiles()?.forEach { f ->
-                runCatching { f.delete() }
+                if (f.absolutePath !in excludePaths) {
+                    runCatching { f.delete() }
+                }
             }
             runCatching { telegramClient.clearDownloadCache() }
         }

@@ -3,8 +3,11 @@ package com.tgdrive.feature.autobackup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withContext
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
@@ -20,7 +23,6 @@ import com.tgdrive.core.db.dao.SyncLogDao
 import com.tgdrive.core.db.dao.SyncedFileDao
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.SyncLogEntity
-import com.tgdrive.core.db.entity.SyncedFileEntity
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.PassVaultCloudVerifier
 import com.tgdrive.core.security.BackupCrypto
@@ -57,6 +59,7 @@ data class AutoBackupUiState(
     val history: List<SyncLogEntity> = emptyList(),
     val historyLoaded: Boolean = false,
     val folderStats: Map<String, FolderBackupSummary> = emptyMap(),
+    val folderDisplayNames: Map<String, String> = emptyMap(),
     val scanningPending: Boolean = false,
     val hasVaultPassphrase: Boolean = false,
 )
@@ -84,9 +87,12 @@ class AutoBackupViewModel @Inject constructor(
         val permissionLost: Boolean = false,
     )
 
+    enum class PassVaultSaveOutcome { SAVED, CLOUD_MISMATCH, FAILED }
+
     private val _pendingPreviews = MutableStateFlow<Map<String, PendingPreview>>(emptyMap())
     private val _scanningPending = MutableStateFlow(false)
     private val _hasVaultPassphrase = MutableStateFlow(backupCrypto.hasVaultPassphrase())
+    private val resolvedFolderNames = ConcurrentHashMap<String, String>()
 
     @OptIn(FlowPreview::class)
     val state: StateFlow<AutoBackupUiState> = combine(
@@ -99,18 +105,36 @@ class AutoBackupViewModel @Inject constructor(
         },
     ) { prefs, folders, history, syncedFiles, (previews, scanning, hasPass) ->
         val stats = buildFolderSummaries(prefs.backupFolderUris, syncedFiles, previews)
+        val displayNames = prefs.backupFolderUris.associateWith { uriStr ->
+            resolveFolderDisplayName(uriStr)
+        }
         AutoBackupUiState(
             prefs = prefs,
             folders = folders,
             history = history,
             historyLoaded = true,
             folderStats = stats,
+            folderDisplayNames = displayNames,
             scanningPending = scanning,
             hasVaultPassphrase = hasPass,
         )
     }.flowOn(dispatchers.io)
         .catch { t -> Log.w("AutoBackupViewModel: state flow error", t) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AutoBackupUiState())
+
+    private fun resolveFolderDisplayName(uriStr: String): String {
+        resolvedFolderNames[uriStr]?.let { return it }
+        val resolved = runCatching {
+            DocumentFile.fromTreeUri(ctx, Uri.parse(uriStr))?.name
+        }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+        val display = resolved
+            ?: Uri.decode(uriStr).substringAfterLast(':').substringAfterLast('/').ifBlank { uriStr }
+        if (resolved != null) {
+            resolvedFolderNames[uriStr] = display
+        }
+        return display
+    }
 
     /** Live progress of the active backup job (or null if idle). Survives navigation. */
     val activeJob: StateFlow<BackupJobState?> = registry.active
@@ -428,20 +452,33 @@ class AutoBackupViewModel @Inject constructor(
         }
     }
 
-    fun setVaultPassphrase(passphrase: String?) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                backupCrypto.setVaultPassphrase(passphrase)
-                mediaThumbnailCache.clearDecryptedMemoryCache()
-                val configured = backupCrypto.hasVaultPassphrase()
-                _hasVaultPassphrase.value = configured
-                val clean = passphrase?.trim()
-                if (configured && !clean.isNullOrBlank()) {
-                    runCatching { passVaultCloudVerifier.publishVerifier(clean) }
-                }
-            } catch (t: Throwable) {
-                Log.w("AutoBackup: setVaultPassphrase failed", t)
+    suspend fun saveVaultPassphrase(
+        passphrase: String,
+        forceReplace: Boolean = false,
+    ): PassVaultSaveOutcome = withContext(dispatchers.io) {
+        val clean = passphrase.trim()
+        if (clean.length < 8) return@withContext PassVaultSaveOutcome.FAILED
+        try {
+            val verify = if (forceReplace) {
+                PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER
+            } else {
+                passVaultCloudVerifier.verifyAgainstCloud(clean)
             }
+            if (verify == PassVaultCloudVerifier.CloudVerifyResult.MISMATCH) {
+                return@withContext PassVaultSaveOutcome.CLOUD_MISMATCH
+            }
+            backupCrypto.setVaultPassphrase(clean)
+            mediaThumbnailCache.clearDecryptedMemoryCache()
+            _hasVaultPassphrase.value = backupCrypto.hasVaultPassphrase()
+            if (verify == PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER || forceReplace) {
+                runCatching { passVaultCloudVerifier.publishVerifier(clean) }
+            }
+            PassVaultSaveOutcome.SAVED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("AutoBackup: saveVaultPassphrase failed", t)
+            PassVaultSaveOutcome.FAILED
         }
     }
 

@@ -8,25 +8,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.editorial.EditorialCard
 import com.tgdrive.designsystem.theme.TgShapes
 
 /**
  * Crisp opaque tonal panel with a 1dp hairline border.
- * Keeps the legacy symbol name so callers remain source-compatible while
- * eliminating muddy translucent glass overlays.
+ * Delegates to [EditorialCard] so legacy callers stay source-compatible.
  */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        content = content,
-    )
+    EditorialCard(modifier = modifier, content = content)
 }
 
 /**

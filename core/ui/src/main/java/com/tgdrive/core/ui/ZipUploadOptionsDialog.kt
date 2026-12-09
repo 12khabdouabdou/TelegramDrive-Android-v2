@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.zip.ZipCompressionMode
 import com.tgdrive.core.zip.ZipSelectionSummary
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.text.SimpleDateFormat
@@ -100,6 +100,31 @@ fun ZipUploadOptionsDialog(
     val errMismatch = stringResource(R.string.upload_zip_error_mismatch)
     val errShort = stringResource(R.string.upload_zip_error_short)
     val errSaveShort = stringResource(R.string.upload_encrypt_error_passvault_short)
+
+    fun submit() {
+        val trimmedName = zipName.trim().removeSuffix(".zip")
+        when {
+            trimmedName.isBlank() -> security.error = errEmptyName
+            !security.validate(errEmptyPwd, errMismatch, errShort, errSaveShort) -> Unit
+            else -> {
+                val custom = security.effectiveCustomPassphrase()
+                if (custom != null && security.saveAsPassVault) {
+                    onSavePassphrase?.invoke(custom)
+                }
+                onConfirm(
+                    ZipUploadOptions(
+                        name = trimmedName,
+                        password = custom,
+                        useSavedPassphrase = security.encrypt && security.useSavedPassphrase,
+                        compressionMode = compressionMode,
+                        maxPartBytesOverride = partCapOverride,
+                        excludePatterns = excludePatterns.trim(),
+                        wifiOnly = security.wifiOnly,
+                    ),
+                )
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -215,37 +240,11 @@ fun ZipUploadOptionsDialog(
                 shape = TgShapes.Large,
             )
 
-            Text(
-                stringResource(R.string.upload_zip_compression_label),
-                style = TgTypography.Caption,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ZipCompressionModeRow(
+                selected = compressionMode,
+                onSelect = { compressionMode = it },
+                title = stringResource(R.string.upload_zip_compression_label),
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = compressionMode == ZipCompressionMode.SMART,
-                    onClick = { compressionMode = ZipCompressionMode.SMART },
-                    label = { Text(stringResource(R.string.upload_zip_comp_smart)) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-                FilterChip(
-                    selected = compressionMode == ZipCompressionMode.STORE,
-                    onClick = { compressionMode = ZipCompressionMode.STORE },
-                    label = { Text(stringResource(R.string.upload_zip_comp_store)) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-                FilterChip(
-                    selected = compressionMode == ZipCompressionMode.DEFLATE,
-                    onClick = { compressionMode = ZipCompressionMode.DEFLATE },
-                    label = { Text(stringResource(R.string.upload_zip_comp_deflate)) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-            }
 
             Text(
                 stringResource(R.string.upload_zip_part_size_label),
@@ -265,14 +264,13 @@ fun ZipUploadOptionsDialog(
                     "1 GB" to (1024L * 1024 * 1024),
                 )
                 options.forEach { (label, cap) ->
-                    FilterChip(
+                    EditorialPillChip(
                         selected = partCapOverride == cap,
                         onClick = {
                             partCapOverride = cap
                             onMaxPartSizeChanged?.invoke(cap)
                         },
-                        label = { Text(label) },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = label,
                     )
                 }
             }
@@ -302,6 +300,7 @@ fun ZipUploadOptionsDialog(
                 canSavePassphrase = onSavePassphrase != null,
                 encryptTitle = stringResource(R.string.upload_zip_password_protect),
                 encryptSubtitle = stringResource(R.string.upload_zip_encrypt_desc),
+                onSubmit = ::submit,
             )
 
             Row(
@@ -324,30 +323,7 @@ fun ZipUploadOptionsDialog(
                 Button(
                     shape = TgShapes.Large,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = {
-                        val trimmedName = zipName.trim().removeSuffix(".zip")
-                        when {
-                            trimmedName.isBlank() -> security.error = errEmptyName
-                            !security.validate(errEmptyPwd, errMismatch, errShort, errSaveShort) -> Unit
-                            else -> {
-                                val custom = security.effectiveCustomPassphrase()
-                                if (custom != null && security.saveAsPassVault) {
-                                    onSavePassphrase?.invoke(custom)
-                                }
-                                onConfirm(
-                                    ZipUploadOptions(
-                                        name = trimmedName,
-                                        password = custom,
-                                        useSavedPassphrase = security.encrypt && security.useSavedPassphrase,
-                                        compressionMode = compressionMode,
-                                        maxPartBytesOverride = partCapOverride,
-                                        excludePatterns = excludePatterns.trim(),
-                                        wifiOnly = security.wifiOnly,
-                                    ),
-                                )
-                            }
-                        }
-                    },
+                    onClick = ::submit,
                 ) {
                     Text(
                         stringResource(R.string.upload_zip_action),

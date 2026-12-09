@@ -43,8 +43,6 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,8 +91,10 @@ import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.ThemeMode
 import com.tgdrive.core.security.BiometricHelper
 import com.tgdrive.designsystem.editorial.EditorialHeader
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.EditorialRadioRow
-import com.tgdrive.designsystem.editorial.SectionLabel
+import com.tgdrive.designsystem.editorial.EditorialSectionCard
+import com.tgdrive.designsystem.editorial.EditorialSwitchRow
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
@@ -133,13 +133,22 @@ fun SettingsScreen(
     var showApiDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
+    var showForgetPassphraseConfirm by remember { mutableStateOf(false) }
     var showAccessPasswordDialog by remember { mutableStateOf(false) }
     var pendingEnableEncrypt by remember { mutableStateOf(false) }
+    var pendingEnableVaultLock by remember { mutableStateOf(false) }
     var passvaultNotice by remember { mutableStateOf<String?>(null) }
     var bioAvail by remember { mutableStateOf(vm.biometricAvailability()) }
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.ALL) }
     val snackbarHostState = remember { SnackbarHostState() }
     val openLinkFailedMsg = stringResource(R.string.settings_open_link_failed)
+    val apiSavedMsg = stringResource(R.string.settings_api_creds_saved)
+    val accessPwdSavedMsg = stringResource(R.string.settings_access_password_saved)
+    val accessPwdRemovedMsg = stringResource(R.string.settings_access_password_removed)
+    val needUnlockMethodMsg = stringResource(R.string.settings_access_lock_need_method)
+    val syncDoneMsg = stringResource(R.string.settings_cloud_sync_done)
+    val syncFailedMsg = stringResource(R.string.settings_cloud_sync_failed)
+    val resetMsg = stringResource(R.string.settings_passvault_passphrase_reset)
 
     LaunchedEffect(Unit) {
         vm.refreshTempStats()
@@ -281,6 +290,7 @@ fun SettingsScreen(
                     onClick = {
                         vm.saveApiCreds(apiIdInput, apiHashInput)
                         showApiDialog = false
+                        passvaultNotice = apiSavedMsg
                     },
                 ) {
                     Text(stringResource(R.string.settings_api_save))
@@ -517,10 +527,7 @@ fun SettingsScreen(
                             enabled = !state.passVaultBusy,
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
-                                pendingEnableEncrypt = false
-                                vm.clearVaultPassphrase()
-                                passvaultNotice = resetMsg
-                                showPassphraseDialog = false
+                                showForgetPassphraseConfirm = true
                             },
                         ) {
                             Text(stringResource(R.string.settings_passvault_forget_local))
@@ -548,9 +555,13 @@ fun SettingsScreen(
         var pwdErr by remember { mutableStateOf<String?>(null) }
         val shortErr = stringResource(R.string.settings_access_lock_password_short)
         val mismatchErr = stringResource(R.string.settings_access_lock_password_mismatch)
-
+        val hasAnyLocks = state.vaultAccessLockEnabled || state.lockedFolderCount > 0
+        val bioUsable = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
         AlertDialog(
-            onDismissRequest = { showAccessPasswordDialog = false },
+            onDismissRequest = {
+                pendingEnableVaultLock = false
+                showAccessPasswordDialog = false
+            },
             shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
@@ -647,6 +658,11 @@ fun SettingsScreen(
                             trimmed != pwdConfirm.trim() -> pwdErr = mismatchErr
                             else -> {
                                 vm.setAccessPassword(trimmed)
+                                if (pendingEnableVaultLock) {
+                                    pendingEnableVaultLock = false
+                                    vm.setVaultAccessLockEnabled(true)
+                                }
+                                passvaultNotice = accessPwdSavedMsg
                                 showAccessPasswordDialog = false
                             }
                         }
@@ -661,8 +677,14 @@ fun SettingsScreen(
                         TextButton(
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
-                                vm.clearAccessPassword()
-                                showAccessPasswordDialog = false
+                                if (!canRemoveAccessPassword(hasAnyLocks, bioUsable)) {
+                                    pwdErr = needUnlockMethodMsg
+                                } else {
+                                    vm.clearAccessPassword()
+                                    pendingEnableVaultLock = false
+                                    passvaultNotice = accessPwdRemovedMsg
+                                    showAccessPasswordDialog = false
+                                }
                             },
                         ) {
                             Text(
@@ -673,10 +695,60 @@ fun SettingsScreen(
                     }
                     TextButton(
                         modifier = Modifier.heightIn(min = 48.dp),
-                        onClick = { showAccessPasswordDialog = false },
+                        onClick = {
+                            pendingEnableVaultLock = false
+                            showAccessPasswordDialog = false
+                        },
                     ) {
                         Text(stringResource(R.string.settings_api_cancel))
                     }
+                }
+            },
+        )
+    }
+
+    if (showForgetPassphraseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showForgetPassphraseConfirm = false },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    stringResource(R.string.settings_passvault_forget_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.settings_passvault_forget_msg),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        showForgetPassphraseConfirm = false
+                        pendingEnableEncrypt = false
+                        vm.clearVaultPassphrase()
+                        passvaultNotice = resetMsg
+                        showPassphraseDialog = false
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.settings_passvault_forget_local),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { showForgetPassphraseConfirm = false },
+                ) {
+                    Text(stringResource(R.string.settings_api_cancel))
                 }
             },
         )
@@ -690,16 +762,14 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+            .statusBarsPadding(),
     ) {
         if (showBack) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
             ) {
                 IconButton(
                     onClick = onBack,
@@ -711,9 +781,22 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                EditorialHeader(title = stringResource(R.string.settings_title))
+                EditorialHeader(
+                    title = stringResource(R.string.settings_title),
+                    modifier = Modifier.padding(start = 6.dp),
+                )
             }
-        } else {
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = if (showBack) 8.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+        if (!showBack) {
             EditorialHeader(title = stringResource(R.string.settings_title))
         }
 
@@ -724,7 +807,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingsCategory.entries.forEach { cat ->
-                SettingsFilterChip(
+                EditorialPillChip(
                     selected = selectedCategory == cat,
                     onClick = { selectedCategory = cat },
                     label = stringResource(cat.labelRes),
@@ -734,7 +817,7 @@ fun SettingsScreen(
 
         if (selectedCategory.includes(SettingsCategory.GENERAL)) {
         // Appearance
-        EditorialSection(title = stringResource(R.string.settings_appearance)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_appearance)) {
             Text(
                 text = stringResource(R.string.settings_theme),
                 style = TgTypography.Display.bodyMedium,
@@ -755,7 +838,7 @@ fun SettingsScreen(
         }
 
         // Telegram Cloud Sync
-        EditorialSection(title = stringResource(R.string.settings_cloud_sync)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_cloud_sync)) {
             Text(
                 text = stringResource(R.string.settings_cloud_sync_desc),
                 style = TgTypography.Display.bodySmall,
@@ -772,7 +855,12 @@ fun SettingsScreen(
                 modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
             )
             OutlinedButton(
-                onClick = vm::syncNow,
+                onClick = {
+                    scope.launch {
+                        val ok = vm.syncNowAndReport()
+                        snackbarHostState.showSnackbar(if (ok) syncDoneMsg else syncFailedMsg)
+                    }
+                },
                 enabled = !state.cloudSyncing,
                 shape = TgShapes.Large,
                 modifier = Modifier
@@ -801,7 +889,7 @@ fun SettingsScreen(
 
         if (selectedCategory.includes(SettingsCategory.STORAGE)) {
         // Storage (debounced Slider + Cache Management entry)
-        EditorialSection(title = stringResource(R.string.settings_storage)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_storage)) {
             var sliderBytes by remember(state.cacheLimitBytes) {
                 mutableFloatStateOf(state.cacheLimitBytes.toFloat())
             }
@@ -904,40 +992,15 @@ fun SettingsScreen(
             }
         }
 
-        EditorialSection(title = stringResource(R.string.settings_transfers_section)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(TgShapes.Large)
-                    .toggleable(
-                        value = state.manualUploadWifiOnly,
-                        role = Role.Switch,
-                        onValueChange = vm::setManualUploadWifiOnly,
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Wifi,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_uploads_wifi_only),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_uploads_wifi_only_desc),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.manualUploadWifiOnly, onCheckedChange = null)
-            }
+        EditorialSectionCard(title = stringResource(R.string.settings_transfers_section)) {
+            EditorialSwitchRow(
+                icon = Icons.Filled.Wifi,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                title = stringResource(R.string.settings_uploads_wifi_only),
+                description = stringResource(R.string.settings_uploads_wifi_only_desc),
+                checked = state.manualUploadWifiOnly,
+                onChange = vm::setManualUploadWifiOnly,
+            )
 
             Spacer(Modifier.height(10.dp))
             Text(
@@ -953,7 +1016,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 (1..4).forEach { count ->
-                    SettingsFilterChip(
+                    EditorialPillChip(
                         selected = state.downloadConcurrency == count,
                         onClick = { vm.setDownloadConcurrency(count) },
                         label = "$count×",
@@ -1019,7 +1082,7 @@ fun SettingsScreen(
 
         if (selectedCategory.includes(SettingsCategory.SECURITY)) {
         // Security
-        EditorialSection(title = stringResource(R.string.settings_security)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_security)) {
             if (!state.isEncryptionAvailable) {
                 Row(
                     modifier = Modifier
@@ -1179,7 +1242,7 @@ fun SettingsScreen(
                         300 to R.string.settings_biometric_timeout_5m,
                         900 to R.string.settings_biometric_timeout_15m,
                     ).forEach { (sec, labelId) ->
-                        SettingsFilterChip(
+                        EditorialPillChip(
                             selected = state.biometricTimeoutSeconds == sec,
                             onClick = { vm.setBiometricTimeoutSeconds(sec) },
                             label = stringResource(labelId),
@@ -1289,6 +1352,7 @@ fun SettingsScreen(
                         onValueChange = { enabled ->
                             val bioOk = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
                             if (enabled && !state.hasAccessPassword && !bioOk) {
+                                pendingEnableVaultLock = true
                                 showAccessPasswordDialog = true
                             } else {
                                 vm.setVaultAccessLockEnabled(enabled)
@@ -1324,7 +1388,14 @@ fun SettingsScreen(
                         value = state.accessLockBiometricEnabled,
                         enabled = bioAvail == BiometricHelper.Availability.AVAILABLE,
                         role = Role.Switch,
-                        onValueChange = vm::setAccessLockBiometricEnabled,
+                        onValueChange = { enabled ->
+                            val hasLocks = state.vaultAccessLockEnabled || state.lockedFolderCount > 0
+                            if (!enabled && !canDisableBiometricUnlock(hasLocks, state.hasAccessPassword)) {
+                                passvaultNotice = needUnlockMethodMsg
+                            } else {
+                                vm.setAccessLockBiometricEnabled(enabled)
+                            }
+                        },
                     )
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1397,7 +1468,7 @@ fun SettingsScreen(
 
         if (selectedCategory.includes(SettingsCategory.SECURITY)) {
         // PassVault & Encryption
-        EditorialSection(title = stringResource(R.string.settings_passvault)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_passvault)) {
             val modeLabel = if (state.hasVaultPassphrase && !state.passphraseFingerprint.isNullOrBlank()) {
                 stringResource(R.string.settings_passvault_mode_passphrase, state.passphraseFingerprint!!)
             } else {
@@ -1422,46 +1493,21 @@ fun SettingsScreen(
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(TgShapes.Large)
-                    .toggleable(
-                        value = state.backupEncryptAll,
-                        role = Role.Switch,
-                        onValueChange = { enabled ->
-                            if (enabled && !state.hasVaultPassphrase) {
-                                pendingEnableEncrypt = true
-                                showPassphraseDialog = true
-                            } else {
-                                vm.setBackupEncryptAll(enabled)
-                            }
-                        },
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_passvault_encrypt_backup),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_passvault_encrypt_backup_desc),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.backupEncryptAll, onCheckedChange = null)
-            }
+            EditorialSwitchRow(
+                icon = Icons.Filled.Lock,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                title = stringResource(R.string.settings_passvault_encrypt_backup),
+                description = stringResource(R.string.settings_passvault_encrypt_backup_desc),
+                checked = state.backupEncryptAll,
+                onChange = { enabled ->
+                    if (enabled && !state.hasVaultPassphrase) {
+                        pendingEnableEncrypt = true
+                        showPassphraseDialog = true
+                    } else {
+                        vm.setBackupEncryptAll(enabled)
+                    }
+                },
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1527,7 +1573,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ttlOptions.forEach { (minutes, label) ->
-                    SettingsFilterChip(
+                    EditorialPillChip(
                         selected = state.decryptedTempTtlMinutes == minutes,
                         onClick = { vm.setDecryptedTempTtlMinutes(minutes) },
                         label = label,
@@ -1563,7 +1609,7 @@ fun SettingsScreen(
 
         if (selectedCategory.includes(SettingsCategory.ACCOUNT)) {
         // Telegram API
-        EditorialSection(title = stringResource(R.string.settings_telegram)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_telegram)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1613,7 +1659,7 @@ fun SettingsScreen(
         }
 
         // About
-        EditorialSection(title = stringResource(R.string.settings_about)) {
+        EditorialSectionCard(title = stringResource(R.string.settings_about)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1721,6 +1767,7 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        }
     }
 
     SnackbarHost(
@@ -1729,51 +1776,6 @@ fun SettingsScreen(
             .align(Alignment.BottomCenter)
             .navigationBarsPadding(),
     )
-    }
-}
-
-@Composable
-private fun SettingsFilterChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: String,
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = TgShapes.Pill,
-        modifier = Modifier.heightIn(min = 48.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-        ),
-        label = { Text(label) },
-    )
-}
-
-@Composable
-private fun EditorialSection(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionLabel(text = title, modifier = Modifier.padding(bottom = 8.dp))
-        Surface(
-            shape = TgShapes.XLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) { content() }
-        }
     }
 }
 
@@ -1813,3 +1815,13 @@ private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (th
     is ContextWrapper -> baseContext.findFragmentActivity()
     else -> null
 }
+
+internal fun canRemoveAccessPassword(
+    hasAnyLocks: Boolean,
+    biometricUsable: Boolean,
+): Boolean = !hasAnyLocks || biometricUsable
+
+internal fun canDisableBiometricUnlock(
+    hasAnyLocks: Boolean,
+    hasAccessPassword: Boolean,
+): Boolean = !hasAnyLocks || hasAccessPassword

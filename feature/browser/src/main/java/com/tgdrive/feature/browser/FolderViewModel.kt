@@ -2,7 +2,6 @@ package com.tgdrive.feature.browser
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
@@ -41,7 +40,6 @@ import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.BiometricHelper
-import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.core.telegram.TelegramMessage
@@ -58,7 +56,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2155,8 +2152,17 @@ class FolderViewModel
         fun decryptTarget(
             passphrase: String?,
             saveToDownloads: Boolean,
+            saveToVault: Boolean = false,
         ) {
-            decryptFlow.decrypt(passphrase, saveToDownloads)
+            decryptFlow.decrypt(
+                passphrase = passphrase,
+                saveToDownloads = saveToDownloads,
+                onSuccess = if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                    { saveVaultPassphrase(passphrase) }
+                } else {
+                    null
+                },
+            )
         }
 
         fun dismissDecryptDialog() {

@@ -39,8 +39,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,13 +65,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.download.EncryptedThumbRequest
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
@@ -91,37 +89,17 @@ internal fun FilterChipsRow(
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         items(FileFilter.entries, key = { it.name }) { filter ->
-            FilterChip(
+            EditorialPillChip(
                 selected = current == filter,
                 onClick = { onPick(filter) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                label = {
-                    Text(
-                        stringResource(
-                            when (filter) {
-                                FileFilter.ALL -> R.string.browser_filter_all
-                                FileFilter.IMAGES -> R.string.browser_filter_images
-                                FileFilter.VIDEOS -> R.string.browser_filter_videos
-                                FileFilter.AUDIO -> R.string.browser_filter_audio
-                                FileFilter.DOCUMENTS -> R.string.browser_filter_docs
-                                FileFilter.ARCHIVES -> R.string.browser_filter_archives
-                            },
-                        ),
-                    )
-                },
-                shape = TgShapes.Pill,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                border = BorderStroke(
-                    1.dp,
-                    if (current == filter) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
+                label = stringResource(
+                    when (filter) {
+                        FileFilter.ALL -> R.string.browser_filter_all
+                        FileFilter.IMAGES -> R.string.browser_filter_images
+                        FileFilter.VIDEOS -> R.string.browser_filter_videos
+                        FileFilter.AUDIO -> R.string.browser_filter_audio
+                        FileFilter.DOCUMENTS -> R.string.browser_filter_docs
+                        FileFilter.ARCHIVES -> R.string.browser_filter_archives
                     },
                 ),
             )
@@ -764,7 +742,7 @@ internal fun MultiSelectBarAction(
         )
         Text(
             text = label,
-            fontSize = 11.sp,
+            style = TgTypography.Caption,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

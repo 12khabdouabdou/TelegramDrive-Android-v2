@@ -29,20 +29,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
@@ -51,8 +45,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,9 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -88,7 +78,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
@@ -96,7 +85,9 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
+import com.tgdrive.core.ui.fileTypeVisual
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -116,7 +107,7 @@ fun GlobalSearchScreen(
     onOpenVideo: (Long, Long) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
-    onOpenZip: (Long) -> Unit = {},
+    onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
     onOpenZipEntry: (chatId: Long, zipMessageId: Long, entryPath: String) -> Unit = { _, _, _ -> },
     onOpenLocalVideo: (String) -> Unit = {},
@@ -304,25 +295,10 @@ fun GlobalSearchScreen(
             ) {
                 SearchScopeFilter.entries.forEach { scopeItem ->
                     val selected = activeScope == scopeItem
-                    FilterChip(
+                    EditorialPillChip(
                         selected = selected,
                         onClick = { vm.setScope(scopeItem) },
-                        label = { Text(stringResource(scopeLabelRes(scopeItem))) },
-                        shape = TgShapes.Pill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        border = if (selected) null else {
-                            FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = false,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = stringResource(scopeLabelRes(scopeItem)),
                     )
                 }
             }
@@ -743,10 +719,9 @@ fun GlobalSearchScreen(
                 null
             },
             errorMessage = dlg.error,
-            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
-            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDecryptAndOpen = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = false, saveToVault = saveToVault) },
+            onDecryptAndSave = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = true, saveToVault = saveToVault) },
             onDismiss = vm::dismissDecryptDialog,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
         )
     }
 
@@ -808,35 +783,12 @@ private fun SearchAdvancedFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val chipColors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Box {
-            val selected = selectedFolderId != null
-            FilterChip(
-                selected = selected,
+            EditorialPillChip(
+                selected = selectedFolderId != null,
                 onClick = { folderMenu = true },
-                shape = TgShapes.Pill,
-                colors = chipColors,
-                border = if (selected) null else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                },
-                label = {
-                    Text(
-                        selectedFolderId?.let { folderNames[it] }
-                            ?: stringResource(R.string.search_filter_folder),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
+                label = selectedFolderId?.let { folderNames[it] }
+                    ?: stringResource(R.string.search_filter_folder),
             )
             DropdownMenu(
                 expanded = folderMenu,
@@ -863,30 +815,15 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
-            val selected = minSizeBytes != null
-            FilterChip(
-                selected = selected,
+            EditorialPillChip(
+                selected = minSizeBytes != null,
                 onClick = { sizeMenu = true },
-                shape = TgShapes.Pill,
-                colors = chipColors,
-                border = if (selected) null else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
+                label = when (minSizeBytes) {
+                    1_048_576L -> "> 1 MB"
+                    10_485_760L -> "> 10 MB"
+                    104_857_600L -> "> 100 MB"
+                    else -> stringResource(R.string.search_filter_size)
                 },
-                label = {
-                    Text(
-                        when (minSizeBytes) {
-                            1_048_576L -> "> 1 MB"
-                            10_485_760L -> "> 10 MB"
-                            104_857_600L -> "> 100 MB"
-                            else -> stringResource(R.string.search_filter_size)
-                        },
-                    )
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
             )
             DropdownMenu(
                 expanded = sizeMenu,
@@ -911,29 +848,14 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
-            val selected = afterEpochMs != null
-            FilterChip(
-                selected = selected,
+            EditorialPillChip(
+                selected = afterEpochMs != null,
                 onClick = { dateMenu = true },
-                shape = TgShapes.Pill,
-                colors = chipColors,
-                border = if (selected) null else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
+                label = if (afterEpochMs != null) {
+                    stringResource(R.string.search_filter_date_active)
+                } else {
+                    stringResource(R.string.search_filter_date)
                 },
-                label = {
-                    Text(
-                        if (afterEpochMs != null) {
-                            stringResource(R.string.search_filter_date_active)
-                        } else {
-                            stringResource(R.string.search_filter_date)
-                        },
-                    )
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
             )
             DropdownMenu(
                 expanded = dateMenu,
@@ -972,21 +894,10 @@ private fun SearchAdvancedFilterBar(
         }
 
         Box {
-            val selected = sortOrder != SearchSortOrder.RELEVANCE
-            FilterChip(
-                selected = selected,
+            EditorialPillChip(
+                selected = sortOrder != SearchSortOrder.RELEVANCE,
                 onClick = { sortMenu = true },
-                shape = TgShapes.Pill,
-                colors = chipColors,
-                border = if (selected) null else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                },
-                label = { Text(stringResource(sortLabelRes(sortOrder))) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                label = stringResource(sortLabelRes(sortOrder)),
             )
             DropdownMenu(
                 expanded = sortMenu,
@@ -1082,9 +993,11 @@ private fun CloudFileResultRow(
     onMore: () -> Unit = {},
 ) {
     val isEncrypted = remember(msg) { SmartSearchEngine.isEncrypted(msg) }
-    val (icon, tint) = searchVisual(
-        if (isEncrypted) null else msg.mimeType,
-        SmartSearchEngine.effectiveFileName(msg.fileName),
+    val (icon, tint) = fileTypeVisual(
+        classifyFile(
+            if (isEncrypted) null else msg.mimeType,
+            SmartSearchEngine.effectiveFileName(msg.fileName),
+        ),
     )
     Surface(
         shape = TgShapes.XLarge,
@@ -1205,7 +1118,7 @@ private fun ZipMemberResultRow(
     highlightTokens: List<String>,
     onClick: () -> Unit,
 ) {
-    val (icon, tint) = searchVisual(null, entry.entryName)
+    val (icon, tint) = fileTypeVisual(classifyFile(null, entry.entryName))
     Surface(
         shape = TgShapes.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1267,15 +1180,3 @@ private fun ZipMemberResultRow(
         }
     }
 }
-
-@Composable
-private fun searchVisual(mimeType: String?, fileName: String): Pair<ImageVector, Color> =
-    when (classifyFile(mimeType, fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.secondary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
-        FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
-    }

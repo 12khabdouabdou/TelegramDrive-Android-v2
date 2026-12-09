@@ -199,4 +199,17 @@
     <string name="backup_quality_saver">Storage Saver (16MP)</string>
     <string name="backup_max_size_account">Account max</string>
     <string name="backup_max_size_1gb">1 GB</string>
+    <string name="free_up_space_scan_failed">Could not scan device storage</string>
+    <string name="free_up_space_cleanup_failed">Could not clean selected files</string>
+    <string name="backup_remove_folder_title">Remove watched folder?</string>
+    <string name="backup_remove_folder_msg">Stop watching “%1$s” for AutoBackup? Files already uploaded stay on Telegram.</string>
+    <string name="backup_remove_folder_confirm">Remove</string>
+    <string name="backup_run_unavailable">Could not start backup — ensure folders are added and permissions are active</string>
+    <string name="backup_retry_unavailable">Could not retry failed files right now</string>
+    <string name="backup_fix_permission_cta">Fix permission</string>
+    <string name="backup_passphrase_cloud_mismatch">This passphrase does not match the existing PassVault verifier on Telegram. Enter your original passphrase or tap Replace to overwrite it.</string>
+    <string name="backup_passphrase_replace_anyway">Replace anyway</string>
+    <string name="backup_passphrase_save_failed">Could not save passphrase</string>
+    <string name="backup_mb_suffix">%1$d MB</string>
+    <string name="backup_percent_suffix">%1$d%%</string>
 </resources>

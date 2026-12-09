@@ -38,8 +38,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +74,7 @@ import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.SmartRulesEngine
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.delay
@@ -460,26 +459,10 @@ private fun SmartRuleEditorSheet(
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(presets, key = { it.second }) { (labelRes, presetPattern) ->
-                    val selected = pattern.trim() == presetPattern
-                    FilterChip(
-                        selected = selected,
+                    EditorialPillChip(
+                        selected = pattern.trim() == presetPattern,
                         onClick = { pattern = presetPattern },
-                        label = { Text(stringResource(labelRes)) },
-                        shape = TgShapes.Pill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        border = if (selected) null else {
-                            FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = false,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = stringResource(labelRes),
                     )
                 }
             }
@@ -535,9 +518,8 @@ private fun SmartRuleEditorSheet(
                     SmartRulesEngine.ACTION_TAG to stringResource(R.string.smart_rules_action_tag),
                     SmartRulesEngine.ACTION_MOVE_TO_FOLDER to stringResource(R.string.smart_rules_action_move),
                 ).forEach { (k, label) ->
-                    val selected = action == k
-                    FilterChip(
-                        selected = selected,
+                    EditorialPillChip(
+                        selected = action == k,
                         onClick = {
                             action = k
                             target = if (k == SmartRulesEngine.ACTION_MOVE_TO_FOLDER) {
@@ -546,22 +528,7 @@ private fun SmartRuleEditorSheet(
                                 ""
                             }
                         },
-                        label = { Text(label) },
-                        shape = TgShapes.Pill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        border = if (selected) null else {
-                            FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = false,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = label,
                     )
                 }
             }
@@ -592,26 +559,10 @@ private fun SmartRuleEditorSheet(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(nonVaultFolders, key = { it.channelId }) { folder ->
                             val cidStr = folder.channelId.toString()
-                            val selected = target == cidStr
-                            FilterChip(
-                                selected = selected,
+                            EditorialPillChip(
+                                selected = target == cidStr,
                                 onClick = { target = cidStr },
-                                label = { Text(folder.title) },
-                                shape = TgShapes.Pill,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                                border = if (selected) null else {
-                                    FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = folder.title,
                             )
                         }
                     }

@@ -73,4 +73,13 @@
     <string name="auth_back">Back</string>
     <string name="auth_or">or</string>
     <string name="auth_e2ee_footer">Encrypted locally before upload.</string>
+    <string name="auth_email_invalid">Enter a valid email address</string>
+    <string name="auth_code_min_length">Code must be at least 4 digits</string>
+    <string name="auth_password_required">Password required</string>
+    <string name="auth_error_init_failed">Init failed</string>
+    <string name="auth_error_generic_fallback">Authentication error</string>
+    <string name="auth_error_update_app_qr">Telegram blocked direct SMS login for this API key (%1$s). Use \"Sign in with Telegram app / QR\" instead.</string>
+    <string name="auth_error_api_invalid">Invalid Telegram API ID or API Hash. Double-check your credentials at my.telegram.org.</string>
+    <string name="auth_error_phone_banned">This phone number is banned by Telegram.</string>
+    <string name="auth_error_flood_wait">Too many login attempts (%1$s). Wait before retrying, or try QR sign-in later.</string>
 </resources>

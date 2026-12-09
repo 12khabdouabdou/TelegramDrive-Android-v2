@@ -7,15 +7,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -56,19 +58,20 @@ fun InlineVideoPlayerView(
     loop: Boolean = true,
     onProgressChanged: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
     onVideoEnded: (() -> Unit)? = null,
+    onRelease: (() -> Unit)? = null,
     telegramClient: TelegramClient? = null,
     ioDispatcher: CoroutineDispatcher? = null,
 ) {
     val context = LocalContext.current
     val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
     val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
+    val currentOnRelease by rememberUpdatedState(onRelease)
     val player = remember(
         source.localPath,
         source.remoteId,
         source.chatId,
         source.messageId,
         source.chunkManifestJson,
-        loop,
     ) {
         ExoPlayer.Builder(context).build().apply {
             val localFile = source.localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
@@ -97,9 +100,17 @@ fun InlineVideoPlayerView(
         }
     }
 
-    LaunchedEffect(player, playWhenReady, muted) {
+    var userPaused by remember(player) { mutableStateOf(false) }
+
+    LaunchedEffect(player, playWhenReady, muted, loop) {
+        player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.volume = if (muted) 0f else 1f
-        player.playWhenReady = playWhenReady
+        if (!playWhenReady) {
+            userPaused = false
+            player.playWhenReady = false
+        } else if (!userPaused) {
+            player.playWhenReady = true
+        }
     }
 
     LaunchedEffect(player, playWhenReady, onProgressChanged != null) {
@@ -120,6 +131,12 @@ fun InlineVideoPlayerView(
                     currentOnVideoEnded?.invoke()
                 }
             }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    userPaused = !playWhenReady
+                }
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -132,7 +149,11 @@ fun InlineVideoPlayerView(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> runCatching { player.pause() }
-                Lifecycle.Event.ON_RESUME -> runCatching { player.playWhenReady = playWhenReady }
+                Lifecycle.Event.ON_RESUME -> runCatching {
+                    if (playWhenReady && !userPaused) {
+                        player.playWhenReady = true
+                    }
+                }
                 else -> Unit
             }
         }
@@ -149,6 +170,7 @@ fun InlineVideoPlayerView(
                 player.clearMediaItems()
                 player.release()
             }
+            currentOnRelease?.invoke()
         }
     }
 

@@ -38,7 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -114,6 +116,13 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
     val pagerState = rememberPagerState(pageCount = { slides.size })
     val scope = rememberCoroutineScope()
     val isLast = pagerState.currentPage == slides.lastIndex
+    var finishing by remember { mutableStateOf(false) }
+
+    fun finishOnboarding() {
+        if (finishing) return
+        finishing = true
+        vm.complete(onDone)
+    }
 
     BackHandler(enabled = pagerState.currentPage > 0) {
         scope.launch {
@@ -145,7 +154,8 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
             ) {
                 if (!isLast) {
                     TextButton(
-                        onClick = { vm.complete(onDone) },
+                        onClick = ::finishOnboarding,
+                        enabled = !finishing,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
@@ -246,11 +256,12 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
                 Button(
                     onClick = {
                         if (isLast) {
-                            vm.complete(onDone)
+                            finishOnboarding()
                         } else {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         }
                     },
+                    enabled = !finishing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -264,7 +275,7 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
                         stringResource(
                             if (isLast) R.string.onboarding_get_started else R.string.onboarding_next,
                         ),
-                        fontSize = 16.sp,
+                        style = TgTypography.Display.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

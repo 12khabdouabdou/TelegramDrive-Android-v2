@@ -129,7 +129,7 @@ fun FolderScreen(
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
-    onOpenZip: (Long) -> Unit = {},
+    onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
     onOpenTransfers: () -> Unit = {},
     onBack: () -> Unit,
@@ -1097,10 +1097,9 @@ fun FolderScreen(
                 null
             },
             errorMessage = dlg.error,
-            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
-            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDecryptAndOpen = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = false, saveToVault = saveToVault) },
+            onDecryptAndSave = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = true, saveToVault = saveToVault) },
             onDismiss = vm::dismissDecryptDialog,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
         )
     }
 
@@ -1292,6 +1291,7 @@ fun FolderScreen(
                 Column(horizontalAlignment = Alignment.End) {
                     if (stats.fileCount > 0) {
                         TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 val targetPath = stats.virtualPath
                                 deleteSubfolderTarget = null
@@ -1301,6 +1301,7 @@ fun FolderScreen(
                             Text(stringResource(R.string.browser_subfolder_move_trash))
                         }
                         TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 val targetPath = stats.virtualPath
                                 deleteSubfolderTarget = null

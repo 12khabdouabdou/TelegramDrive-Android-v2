@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -50,6 +49,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,6 +70,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -134,6 +137,7 @@ private sealed interface ZipBrowserItem {
  * In-app ZIP file browser with hierarchical folder navigation, entry previews,
  * in-session password memory, and FileProvider handoff.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZipBrowserScreen(
     messageId: Long,
@@ -166,11 +170,9 @@ fun ZipBrowserScreen(
         }
 
     var currentPath by remember(chatId, messageId, initialEntryPath) {
-        mutableStateOf(
-            initialEntryPath.substringBeforeLast('/', "").let {
-                if (it.isNotEmpty()) "$it/" else ""
-            },
-        )
+        val norm = initialEntryPath.replace('\\', '/').trimStart('/')
+        val prefix = norm.substringBeforeLast('/', "")
+        mutableStateOf(if (prefix.isNotEmpty()) "$prefix/" else "")
     }
     var searchQuery by remember { mutableStateOf("") }
     var isGridView by remember { mutableStateOf(false) }
@@ -197,7 +199,7 @@ fun ZipBrowserScreen(
     }
 
     LaunchedEffect(localPath) {
-        if (localPath != null && !state.zipReady) {
+        if (localPath != null && (localPath != state.loadedLocalPath || !state.zipReady)) {
             vm.load(
                 zipPath = localPath,
                 chatId = chatId,
@@ -292,86 +294,88 @@ fun ZipBrowserScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.zip_browser_back),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
-                        Text(
-                            text = state.archiveFileName
-                                .ifBlank { downloadItem?.fileName.orEmpty() }
-                                .ifBlank { stringResource(R.string.zip_browser_title) },
-                            style = TgTypography.Display.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(R.string.zip_browser_entries_count, state.entries.size),
-                            style = TgTypography.Tabular,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (state.zipReady && state.entries.isNotEmpty()) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                    navigationIcon = {
                         IconButton(
-                            onClick = { isGridView = !isGridView },
+                            onClick = onBack,
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-                                contentDescription = stringResource(
-                                    if (isGridView) R.string.zip_browser_toggle_list else R.string.zip_browser_toggle_grid,
-                                ),
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.zip_browser_back),
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        if (state.extractingAll) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.padding(end = 12.dp).size(22.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp,
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = state.archiveFileName
+                                    .ifBlank { downloadItem?.fileName.orEmpty() }
+                                    .ifBlank { stringResource(R.string.zip_browser_title) },
+                                style = TgTypography.Display.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
+                            Text(
+                                text = stringResource(R.string.zip_browser_entries_count, state.entries.size),
+                                style = TgTypography.Tabular,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    actions = {
+                        if (state.zipReady && state.entries.isNotEmpty()) {
                             IconButton(
-                                onClick = {
-                                    passwordForExtractAll = false
-                                    vm.extractAllToDownloads(
-                                        onNeedPassword = {
-                                            passwordForExtractAll = true
-                                            showPasswordDialog = currentPath.ifBlank {
-                                                downloadItem?.fileName ?: "archive.zip"
-                                            }
-                                        },
-                                    )
-                                },
+                                onClick = { isGridView = !isGridView },
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
-                                    Icons.Filled.Download,
-                                    contentDescription = stringResource(R.string.zip_browser_extract_all),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                                    contentDescription = stringResource(
+                                        if (isGridView) R.string.zip_browser_toggle_list else R.string.zip_browser_toggle_grid,
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onBackground,
                                 )
                             }
+                            if (state.extractingAll) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.padding(end = 12.dp).size(22.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        passwordForExtractAll = false
+                                        vm.extractAllToDownloads(
+                                            onNeedPassword = {
+                                                passwordForExtractAll = true
+                                                showPasswordDialog = currentPath.ifBlank {
+                                                    downloadItem?.fileName ?: "archive.zip"
+                                                }
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Download,
+                                        contentDescription = stringResource(R.string.zip_browser_extract_all),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                )
 
                 // In-ZIP live search bar
                 if (state.zipReady) {
@@ -585,6 +589,11 @@ fun ZipBrowserScreen(
                             } else {
                                 null
                             },
+                            onRedownload = if (chatId != 0L || messageId != 0L) {
+                                { vm.forceRedownloadArchive() }
+                            } else {
+                                null
+                            },
                             onDismiss = {
                                 vm.clearError()
                                 onBack()
@@ -595,6 +604,20 @@ fun ZipBrowserScreen(
                             error = downloadItem.errorMessage,
                             onRetry = { vm.downloadManager.enqueue(downloadItem) },
                         )
+                    !state.zipReady && localPath == null && downloadItem?.status == DownloadStatus.PAUSED ->
+                        DownloadInactiveState(
+                            title = stringResource(R.string.zip_browser_paused),
+                            detail = downloadItem.errorMessage,
+                            actionLabel = stringResource(R.string.zip_browser_resume_download),
+                            onAction = { vm.downloadManager.resume(downloadItem.chatId, downloadItem.id) },
+                        )
+                    !state.zipReady && localPath == null && downloadItem?.status == DownloadStatus.CANCELLED ->
+                        DownloadInactiveState(
+                            title = stringResource(R.string.zip_browser_cancelled),
+                            detail = downloadItem.errorMessage,
+                            actionLabel = stringResource(R.string.zip_browser_retry),
+                            onAction = { vm.downloadManager.enqueue(downloadItem) },
+                        )
                     !state.zipReady && localPath == null -> {
                         val clamped = downloadItem?.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
                         DownloadingState(
@@ -604,9 +627,27 @@ fun ZipBrowserScreen(
                         )
                     }
                     state.entries.isEmpty() && state.zipReady ->
-                        ArchiveEmptyState(stringResource(R.string.zip_browser_empty))
+                        ArchiveEmptyState(
+                            message = stringResource(R.string.zip_browser_empty),
+                            actionLabel = stringResource(R.string.zip_browser_redownload),
+                            onAction = { vm.forceRedownloadArchive() },
+                        )
                     visibleItems.isEmpty() && state.zipReady ->
-                        ArchiveEmptyState(stringResource(R.string.zip_browser_folder_empty))
+                        when {
+                            searchQuery.isNotBlank() -> ArchiveEmptyState(
+                                message = stringResource(R.string.zip_browser_folder_empty),
+                                actionLabel = stringResource(R.string.zip_browser_clear_search),
+                                onAction = { searchQuery = "" },
+                            )
+                            currentPath.isNotEmpty() -> ArchiveEmptyState(
+                                message = stringResource(R.string.zip_browser_folder_empty),
+                                actionLabel = stringResource(R.string.zip_browser_back_to_root),
+                                onAction = { currentPath = "" },
+                            )
+                            else -> ArchiveEmptyState(
+                                message = stringResource(R.string.zip_browser_folder_empty),
+                            )
+                        }
                     else ->
                         EntriesContent(
                             currentPath = currentPath,
@@ -954,9 +995,51 @@ private fun DownloadFailedState(
 }
 
 @Composable
+private fun DownloadInactiveState(
+    title: String,
+    detail: String?,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                Icons.Filled.PauseCircleOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.Bold,
+            )
+            if (!detail.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = detail,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = TgTypography.Display.bodySmall,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onAction,
+                shape = TgShapes.Large,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
 private fun LoadErrorState(
     error: String,
     onRetry: (() -> Unit)?,
+    onRedownload: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -973,7 +1056,7 @@ private fun LoadErrorState(
             )
             Row(
                 modifier = Modifier.padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
@@ -981,6 +1064,15 @@ private fun LoadErrorState(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.zip_browser_dismiss_button))
+                }
+                if (onRedownload != null) {
+                    OutlinedButton(
+                        onClick = onRedownload,
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.zip_browser_redownload))
+                    }
                 }
                 if (onRetry != null) {
                     Button(
@@ -997,12 +1089,18 @@ private fun LoadErrorState(
 }
 
 @Composable
-private fun ArchiveEmptyState(message: String) {
+private fun ArchiveEmptyState(
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         DsEmptyState(
             icon = Icons.Filled.FolderOpen,
             title = message,
             description = "",
+            actionLabel = actionLabel,
+            onAction = onAction,
         )
     }
 }
@@ -1102,6 +1200,7 @@ private fun EntriesContent(
                             thumbnailGenerator = thumbnailGenerator,
                             thumbSemaphore = thumbSemaphore,
                             onClick = { onFileClick(item) },
+                            onSaveClick = { onSaveFileClick(item) },
                         )
                 }
             }
@@ -1194,9 +1293,10 @@ private fun ZipFolderRow(
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = collage
-                if (bmp != null) {
+                val imageBmp = remember(bmp) { bmp?.asImageBitmap() }
+                if (imageBmp != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imageBmp,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1284,9 +1384,10 @@ private fun ZipFolderGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = collage
-                if (bmp != null) {
+                val imageBmp = remember(bmp) { bmp?.asImageBitmap() }
+                if (imageBmp != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imageBmp,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1330,6 +1431,7 @@ private fun ZipEntryGridTile(
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
     onClick: () -> Unit,
+    onSaveClick: () -> Unit,
 ) {
     var thumbnail by remember(entry.name, zipPath, password) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var thumbnailTried by remember(entry.name, zipPath, password) { mutableStateOf(false) }
@@ -1369,9 +1471,10 @@ private fun ZipEntryGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = thumbnail
-                if (bmp != null) {
+                val imageBmp = remember(bmp) { bmp?.asImageBitmap() }
+                if (imageBmp != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = imageBmp,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1420,20 +1523,39 @@ private fun ZipEntryGridTile(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = displayName,
-                style = TgTypography.Caption,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = entry.uncompressedSize.toHumanSize(),
-                style = TgTypography.Tabular,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = entry.uncompressedSize.toHumanSize(),
+                        style = TgTypography.Tabular,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                IconButton(
+                    onClick = onSaveClick,
+                    enabled = !isExtracting,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = stringResource(R.string.zip_browser_save_entry),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -1575,10 +1697,11 @@ private fun EntryLeading(
         contentAlignment = Alignment.Center,
     ) {
         val bmp = thumbnail
+        val imageBmp = remember(bmp) { bmp?.asImageBitmap() }
         when {
-            bmp != null -> {
+            imageBmp != null -> {
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = imageBmp,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1705,7 +1828,9 @@ private fun PasswordDialog(
                         autoCorrectEnabled = false,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (password.isNotBlank()) onConfirm() },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1713,6 +1838,7 @@ private fun PasswordDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                enabled = password.isNotBlank(),
                 shape = TgShapes.Large,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.zip_browser_extract_button)) }

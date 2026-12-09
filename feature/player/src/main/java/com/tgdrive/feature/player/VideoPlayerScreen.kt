@@ -1,8 +1,6 @@
 package com.tgdrive.feature.player
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -10,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -56,6 +53,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SkipNext
@@ -129,7 +127,9 @@ import androidx.media3.ui.PlayerView
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.TdLibVideoDataSource
+import com.tgdrive.core.ui.findActivity
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -139,36 +139,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private tailrec fun Context.findActivity(): Activity? =
-    when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }
-
 /**
  * Video player screen supporting local cached playback and progressive TDLib range
  * streaming with speed control, aspect-ratio cycling, embedded & external subtitles,
  * tap/swipe seek/brightness/volume gestures, cloud-synced resume position, and PiP.
  */
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-internal fun SecureWindowForSensitiveEntry(isSensitive: Boolean) {
-    val ctx = LocalContext.current
-    DisposableEffect(ctx, isSensitive) {
-        val window = if (isSensitive) ctx.findActivity()?.window else null
-        val hadSecure = ((window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE) != 0
-        if (window != null && !hadSecure) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (window != null && !hadSecure) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
-        }
-    }
-}
-
 @Composable
 fun VideoPlayerScreen(
     messageId: Long,
@@ -229,8 +204,11 @@ private fun VideoPlayerBody(
 
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     var cachedEntry by remember(chatId, messageId, initialLocalPath) { mutableStateOf<FileCacheEntity?>(null) }
-    SecureWindowForSensitiveEntry(
-        isSensitive = cachedEntry?.isLocked == true ||
+    val isEncryptedEntry = initialLocalPath.isNullOrBlank() && cachedEntry?.let {
+        it.isEncryptedVault || it.fileName.endsWith(".tgenc", ignoreCase = true)
+    } == true
+    SecureWindowEffect(
+        enabled = cachedEntry?.isLocked == true ||
             cachedEntry?.isEncryptedVault == true ||
             initialLocalPath?.contains("/decrypted/") == true,
     )
@@ -244,14 +222,21 @@ private fun VideoPlayerBody(
     var streamFileId by remember(chatId, messageId, initialLocalPath) { mutableIntStateOf(0) }
     var fellBackToDownload by remember(chatId, messageId, initialLocalPath) { mutableStateOf(false) }
     var initialCloudSeekApplied by remember(chatId, messageId, initialLocalPath) { mutableStateOf(false) }
+    val encryptedErrorMsg = stringResource(R.string.player_video_encrypted_error)
 
     val downloadItem = downloadState.items.find {
         it.id == messageId && (chatId == 0L || it.chatId == 0L || it.chatId == chatId)
     }
     val isDownloading =
-        downloadItem?.status == DownloadStatus.DOWNLOADING ||
-            downloadItem?.status == DownloadStatus.QUEUED
-    val isFailed = downloadItem?.status == DownloadStatus.FAILED
+        initialLocalPath.isNullOrBlank() && (
+            downloadItem?.status == DownloadStatus.DOWNLOADING ||
+                downloadItem?.status == DownloadStatus.QUEUED
+            )
+    val isPaused = initialLocalPath.isNullOrBlank() && downloadItem?.status == DownloadStatus.PAUSED
+    val isFailed = initialLocalPath.isNullOrBlank() && (
+        downloadItem?.status == DownloadStatus.FAILED ||
+            downloadItem?.status == DownloadStatus.CANCELLED
+        )
     val downloadProgress = downloadItem?.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -373,14 +358,11 @@ private fun VideoPlayerBody(
             isStreamingBuffering = false
             return@LaunchedEffect
         }
-        val isEncryptedEntry = cachedEntry?.let {
-            it.isEncryptedVault || it.fileName.endsWith(".tgenc", ignoreCase = true)
-        } == true
         val path = vm.getLocalPath(messageId, chatId)
         if (isEncryptedEntry) {
             useProgressiveStream = false
             isStreamingBuffering = false
-            playbackError = "Encrypted video must be decrypted before playback"
+            playbackError = encryptedErrorMsg
             return@LaunchedEffect
         }
         if (path != null && path != localPath) {
@@ -391,6 +373,7 @@ private fun VideoPlayerBody(
         } else if (path == null &&
             !fellBackToDownload &&
             !isDownloading &&
+            !isPaused &&
             !isFailed &&
             cachedEntry?.remoteId?.isNotEmpty() == true
         ) {
@@ -399,11 +382,15 @@ private fun VideoPlayerBody(
         }
     }
 
-    LaunchedEffect(localPath, useProgressiveStream, cachedEntry, exo, externalSubtitle) {
+    var preparedSignature by remember(exo) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(localPath, useProgressiveStream, cachedEntry?.remoteId, exo, externalSubtitle) {
         val player = exo ?: return@LaunchedEffect
         val path = localPath
         val subConfig = externalSubtitle
         if (path != null) {
+            val sig = "local:$path|sub:${subConfig?.uri}"
+            if (preparedSignature == sig) return@LaunchedEffect
             try {
                 val file = File(path)
                 if (!file.exists()) return@LaunchedEffect
@@ -417,6 +404,7 @@ private fun VideoPlayerBody(
                 player.setPlaybackSpeed(playbackSpeed)
                 player.prepare()
                 player.playWhenReady = true
+                preparedSignature = sig
             } catch (t: Throwable) {
                 Log.w("VideoPlayer: failed to prepare local media", t)
                 playbackError = t.localizedMessage ?: "Playback error"
@@ -425,7 +413,9 @@ private fun VideoPlayerBody(
         }
 
         val entry = cachedEntry
-        if (useProgressiveStream && entry != null && entry.remoteId.isNotEmpty()) {
+        if (useProgressiveStream && entry != null && entry.remoteId.isNotEmpty() && !isEncryptedEntry) {
+            val sig = "stream:${entry.remoteId}|sub:${subConfig?.uri}"
+            if (preparedSignature == sig) return@LaunchedEffect
             try {
                 playbackError = null
                 val factory = DataSource.Factory {
@@ -454,6 +444,7 @@ private fun VideoPlayerBody(
                 player.setPlaybackSpeed(playbackSpeed)
                 player.prepare()
                 player.playWhenReady = true
+                preparedSignature = sig
             } catch (t: Throwable) {
                 Log.w("VideoPlayer: progressive stream setup failed — falling back to download", t)
                 useProgressiveStream = false
@@ -590,10 +581,11 @@ private fun VideoPlayerBody(
                         color = Color.White,
                         style = TgTypography.Display.bodyMedium,
                     )
-                    if (playerInitError == null && exo != null) {
+                    if (playerInitError == null && exo != null && !isEncryptedEntry) {
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = {
                             playbackError = null
+                            preparedSignature = null
                             runCatching {
                                 exo.prepare()
                                 exo.playWhenReady = true
@@ -602,6 +594,11 @@ private fun VideoPlayerBody(
                             }
                         }) {
                             Text(stringResource(R.string.player_retry))
+                        }
+                    } else if (isEncryptedEntry) {
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = onBack) {
+                            Text(stringResource(R.string.player_back))
                         }
                     }
                 }
@@ -845,6 +842,33 @@ private fun VideoPlayerBody(
                     )
                 }
             }
+            isPaused -> {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        Icons.Filled.Pause,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.player_download_paused),
+                        color = Color.White,
+                        style = TgTypography.Display.bodyMedium,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.player_download_resume))
+                    }
+                }
+            }
             isFailed -> {
                 Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -1051,7 +1075,7 @@ private fun VideoPlayerBody(
         VideoToolsSheet(
             hasActiveVideo = hasActiveVideo && exo != null,
             canCaptureFrame = hasActiveVideo && exo != null && localPath != null,
-            canDownloadFull = localPath == null && cachedEntry != null && !isDownloading,
+            canDownloadFull = localPath == null && cachedEntry != null && !isDownloading && !isEncryptedEntry,
             hasExternalSubtitle = externalSubtitle != null,
             backgroundAudioEnabled = backgroundAudioEnabled,
             onPrevVideo = onPrevVideo,

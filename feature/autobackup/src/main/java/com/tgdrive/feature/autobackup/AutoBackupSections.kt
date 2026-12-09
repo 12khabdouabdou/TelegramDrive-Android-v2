@@ -60,6 +60,7 @@ internal fun BackupSetupChecklistCard(
     hasDestinationReady: Boolean,
     ignoringBatteryOpt: Boolean,
     onAddFolder: () -> Unit,
+    onFixPermission: () -> Unit,
     onFixBattery: () -> Unit,
 ) {
     val foldersReady = hasFolders && !hasPermissionIssue
@@ -84,8 +85,12 @@ internal fun BackupSetupChecklistCard(
             ChecklistRow(
                 done = foldersReady,
                 label = stringResource(R.string.backup_checklist_folders),
-                actionLabel = if (!foldersReady) stringResource(R.string.backup_checklist_add_fix) else null,
-                onAction = onAddFolder,
+                actionLabel = when {
+                    !hasFolders -> stringResource(R.string.backup_checklist_add_fix)
+                    hasPermissionIssue -> stringResource(R.string.backup_fix_permission_cta)
+                    else -> null
+                },
+                onAction = if (hasPermissionIssue) onFixPermission else onAddFolder,
             )
             ChecklistRow(
                 done = hasDestinationReady,

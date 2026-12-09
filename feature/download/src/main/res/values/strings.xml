@@ -53,4 +53,18 @@
     <string name="transfers_empty_filtered">No matching transfers</string>
     <string name="transfers_empty_filtered_hint">Try clearing your search query or active filter</string>
     <string name="transfers_clear_filters">Clear filters</string>
+    <string name="transfers_stop_all_title">Stop all active transfers?</string>
+    <string name="transfers_stop_all_body">This will cancel all active, queued, and paused uploads and downloads.</string>
+    <string name="transfers_stop_all_confirm">Stop all</string>
+    <string name="transfers_cancel_dialog">Keep running</string>
+    <string name="transfers_resume_wifi_skipped">%1$d Wi-Fi-only download(s) skipped while on mobile data</string>
+    <string name="transfers_export_done_summary">Saved %1$d of %2$d · %3$s</string>
+    <string name="transfers_export_failed_summary">%1$d failed · %2$s</string>
+    <string name="transfers_export_retry_failed">Retry failed</string>
+    <string name="transfers_export_details">Enter passphrase</string>
+    <string name="transfers_export_eta_prefix">ETA %1$s</string>
+    <string name="transfers_eta_hm">%1$dh %2$dm</string>
+    <string name="transfers_eta_ms">%1$dm %2$ds</string>
+    <string name="transfers_eta_s">%1$ds</string>
+    <string name="transfers_speed_bps">%1$s/s</string>
 </resources>

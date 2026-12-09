@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -173,7 +173,7 @@ internal fun BoxScope.ZoomColumnsHudOverlay(
             .padding(top = 12.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(999.dp),
+            shape = TgShapes.Pill,
             color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f),
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             tonalElevation = 4.dp,
@@ -257,7 +257,7 @@ internal fun BoxScope.SimpleFastScrollBar(
         ) {
             if (dragging && activeLabel.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TgShapes.Large,
                     color = MaterialTheme.colorScheme.inverseSurface,
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                     shadowElevation = 4.dp,
@@ -284,7 +284,7 @@ internal fun BoxScope.SimpleFastScrollBar(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         },
-                        shape = RoundedCornerShape(3.dp),
+                        shape = TgShapes.Pill,
                     ),
             )
         }

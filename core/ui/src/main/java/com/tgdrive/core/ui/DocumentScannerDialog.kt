@@ -44,7 +44,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,10 +57,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -83,6 +84,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +113,6 @@ fun DocumentScannerDialog(
     onDismiss: () -> Unit,
     onPdfReady: (pdfUri: Uri) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -119,13 +120,18 @@ fun DocumentScannerDialog(
     val pages = remember(pageUriStrings) { pageUriStrings.map(Uri::parse) }
     var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
     var filterMode by rememberSaveable { mutableStateOf(ScanFilterMode.BLACK_WHITE) }
+    var generating by remember { mutableStateOf(false) }
+    var pendingCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { !generating },
+    )
     var cropMarginPct by rememberSaveable { mutableStateOf(0) }
     var embedOcrLayer by rememberSaveable { mutableStateOf(true) }
     var pdfName by rememberSaveable {
         mutableStateOf("scan_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}")
     }
-    var generating by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val noCameraMsg = stringResource(R.string.upload_scan_no_camera)
     val buildFailedMsg = stringResource(R.string.upload_scan_failed)
@@ -134,10 +140,15 @@ fun DocumentScannerDialog(
         contract = ActivityResultContracts.TakePicture(),
     ) { saved ->
         val captured = pendingCameraUriStr
+        val tempPath = pendingCameraFilePath
+        pendingCameraUriStr = null
+        pendingCameraFilePath = null
         if (saved && captured != null) {
             pageUriStrings = pageUriStrings + captured
             pageRotations = pageRotations + 0
             errorMsg = null
+        } else if (!tempPath.isNullOrBlank()) {
+            runCatching { File(tempPath).delete() }
         }
     }
 
@@ -189,17 +200,23 @@ fun DocumentScannerDialog(
                     enabled = !generating,
                     shape = TgShapes.Large,
                     onClick = {
+                        var createdOutFile: File? = null
                         runCatching {
                             val scanDir = File(context.cacheDir, "scan_tmp").apply { mkdirs() }
                             val outFile = File(scanDir, "page_${System.currentTimeMillis()}.jpg")
+                            createdOutFile = outFile
                             val uri = FileProvider.getUriForFile(
                                 context,
                                 "${context.packageName}.fileprovider",
                                 outFile,
                             )
                             pendingCameraUriStr = uri.toString()
+                            pendingCameraFilePath = outFile.absolutePath
                             cameraLauncher.launch(uri)
                         }.onFailure {
+                            createdOutFile?.let { runCatching { it.delete() } }
+                            pendingCameraUriStr = null
+                            pendingCameraFilePath = null
                             errorMsg = noCameraMsg
                         }
                     },
@@ -244,12 +261,14 @@ fun DocumentScannerDialog(
                             .padding(vertical = 4.dp),
                     ) {
                         pages.forEachIndexed { idx, pageUri ->
-                            key("${idx}_$pageUri") {
+                            val occurrence = pageUriStrings.subList(0, idx).count { it == pageUriStrings[idx] }
+                            key("${pageUri}_$occurrence") {
                                 ScannerPageRow(
                                     context = context,
                                     idx = idx,
                                     lastIndex = pages.lastIndex,
                                     pageUri = pageUri,
+                                    rotationDeg = pageRotations.getOrElse(idx) { 0 },
                                     generating = generating,
                                     onRotate = {
                                         pageRotations = pageRotations.toMutableList().apply {
@@ -297,6 +316,7 @@ fun DocumentScannerDialog(
             OutlinedTextField(
                 value = pdfName,
                 onValueChange = { pdfName = it },
+                enabled = !generating,
                 label = { Text(stringResource(R.string.upload_scan_name_label)) },
                 suffix = { Text(".pdf") },
                 singleLine = true,
@@ -318,12 +338,11 @@ fun DocumentScannerDialog(
                         ScanFilterMode.BLACK_WHITE -> R.string.upload_scan_filter_bw
                         ScanFilterMode.GRAYSCALE -> R.string.upload_scan_filter_gray
                     }
-                    FilterChip(
+                    EditorialPillChip(
                         selected = filterMode == mode,
                         enabled = !generating,
                         onClick = { filterMode = mode },
-                        label = { Text(stringResource(labelRes)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = stringResource(labelRes),
                     )
                 }
             }
@@ -349,6 +368,7 @@ fun DocumentScannerDialog(
                     .clip(TgShapes.Large)
                     .toggleable(
                         value = embedOcrLayer,
+                        enabled = !generating,
                         role = Role.Switch,
                         onValueChange = { embedOcrLayer = it },
                     )
@@ -367,7 +387,7 @@ fun DocumentScannerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = embedOcrLayer, onCheckedChange = null)
+                Switch(checked = embedOcrLayer, enabled = !generating, onCheckedChange = null)
             }
 
             if (errorMsg != null) {
@@ -440,18 +460,35 @@ private fun ScannerPageRow(
     idx: Int,
     lastIndex: Int,
     pageUri: Uri,
+    rotationDeg: Int,
     generating: Boolean,
     onRotate: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val thumbBitmap by produceState<Bitmap?>(initialValue = null, pageUri) {
-        value = withContext(Dispatchers.IO) {
+    var thumbBitmap by remember(pageUri) { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(pageUri) {
+        onDispose {
+            val prev = thumbBitmap
+            thumbBitmap = null
+            if (prev != null && !prev.isRecycled) {
+                prev.recycle()
+            }
+        }
+    }
+    LaunchedEffect(pageUri) {
+        val next = withContext(Dispatchers.IO) {
             decodeBoundedScanBitmap(context, pageUri, 120)
+        }
+        val prev = thumbBitmap
+        thumbBitmap = next
+        if (prev != null && prev !== next && !prev.isRecycled) {
+            prev.recycle()
         }
     }
     var menuExpanded by remember { mutableStateOf(false) }
+    val pageLabel = stringResource(R.string.upload_scan_page_label, idx + 1)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -467,12 +504,14 @@ private fun ScannerPageRow(
             contentAlignment = Alignment.Center,
         ) {
             val bmp = thumbBitmap
-            if (bmp != null) {
+            if (bmp != null && !bmp.isRecycled) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = null,
+                    contentDescription = pageLabel,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer { rotationZ = rotationDeg.toFloat() },
                 )
             } else {
                 Icon(
@@ -484,14 +523,32 @@ private fun ScannerPageRow(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.upload_scan_page_label, idx + 1),
-            style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = pageLabel,
+                style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (rotationDeg % 360 != 0) {
+                Surface(
+                    shape = TgShapes.Pill,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string.upload_scan_rotation_badge, rotationDeg),
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
         IconButton(
             enabled = !generating,
             onClick = onRotate,
@@ -510,7 +567,7 @@ private fun ScannerPageRow(
             ) {
                 Icon(
                     Icons.Filled.MoreVert,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.upload_scan_page_options),
                 )
             }
             DropdownMenu(

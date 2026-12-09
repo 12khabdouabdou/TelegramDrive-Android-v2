@@ -33,35 +33,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.ForwardToInbox
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,7 +103,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
@@ -122,10 +114,13 @@ import com.tgdrive.core.ui.DocumentScannerDialog
 import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
+import com.tgdrive.core.ui.fileFilterIcon
+import com.tgdrive.core.ui.fileTypeVisual
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.components.GlassPanel
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
@@ -138,7 +133,7 @@ fun HomeScreen(
     onOpenVideo: (Long, Long) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
-    onOpenZip: (Long) -> Unit = {},
+    onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
@@ -286,7 +281,7 @@ fun HomeScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         // Dismissible error banner
                         state.error?.let { err ->
@@ -353,81 +348,80 @@ fun HomeScreen(
                             }
                         }
 
-            // Storage status bento
-            item { StorageStatusBento(state) }
+            // Storage status bento (clickable -> Analytics)
+            item { StorageStatusBento(state = state, onClick = onOpenAnalytics) }
 
-            // Quick utility pills (Private Vault + Free up space + Trash)
+            // Compact horizontal Quick Actions strip (keeps above-the-fold focused)
             item {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QuickActionPill(
-                        label = if (state.encryptedVaultCount > 0) {
-                            "${stringResource(R.string.home_vault)} (${state.encryptedVaultCount})"
-                        } else {
-                            stringResource(R.string.home_vault)
-                        },
-                        icon = Icons.Filled.Lock,
-                        tint = MaterialTheme.colorScheme.primary,
-                        isPrimary = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onOpenVault,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        QuickActionPill(
-                            label = stringResource(R.string.home_free_up_space),
-                            icon = Icons.Filled.CleaningServices,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenFreeUpSpace,
-                        )
-                        QuickActionPill(
-                            label = if (state.trashCount > 0) {
-                                "${stringResource(R.string.home_trash)} (${state.trashCount})"
-                            } else {
-                                stringResource(R.string.home_trash)
-                            },
-                            icon = Icons.Filled.DeleteOutline,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenTrash,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        QuickActionPill(
-                            label = stringResource(R.string.home_import_from_chat),
-                            icon = Icons.Filled.ForwardToInbox,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                val readyForImport = state.folders.any { !it.isVault } ||
-                                    state.savedMessagesChatId != 0L
-                                if (readyForImport) {
-                                    showForwardToDriveSheet = true
+                        item(key = "qa_vault") {
+                            QuickActionPill(
+                                label = if (state.encryptedVaultCount > 0) {
+                                    "${stringResource(R.string.home_vault)} (${state.encryptedVaultCount})"
                                 } else {
-                                    scope.launch { snackbarHostState.showSnackbar(connectingMsg) }
-                                }
-                            },
-                        )
-                        QuickActionPill(
-                            label = stringResource(R.string.home_smart_rules),
-                            icon = Icons.Filled.AutoAwesome,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenSmartRules,
-                        )
+                                    stringResource(R.string.home_vault)
+                                },
+                                icon = Icons.Filled.Lock,
+                                tint = MaterialTheme.colorScheme.primary,
+                                isPrimary = true,
+                                onClick = onOpenVault,
+                            )
+                        }
+                        item(key = "qa_free_space") {
+                            QuickActionPill(
+                                label = stringResource(R.string.home_free_up_space),
+                                icon = Icons.Filled.CleaningServices,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = onOpenFreeUpSpace,
+                            )
+                        }
+                        item(key = "qa_trash") {
+                            QuickActionPill(
+                                label = if (state.trashCount > 0) {
+                                    "${stringResource(R.string.home_trash)} (${state.trashCount})"
+                                } else {
+                                    stringResource(R.string.home_trash)
+                                },
+                                icon = Icons.Filled.DeleteOutline,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = onOpenTrash,
+                            )
+                        }
+                        item(key = "qa_import") {
+                            QuickActionPill(
+                                label = stringResource(R.string.home_import_from_chat),
+                                icon = Icons.Filled.ForwardToInbox,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = {
+                                    val readyForImport = state.folders.any { !it.isVault } ||
+                                        state.savedMessagesChatId != 0L
+                                    if (readyForImport) {
+                                        showForwardToDriveSheet = true
+                                    } else {
+                                        scope.launch { snackbarHostState.showSnackbar(connectingMsg) }
+                                    }
+                                },
+                            )
+                        }
+                        item(key = "qa_rules") {
+                            QuickActionPill(
+                                label = stringResource(R.string.home_smart_rules),
+                                icon = Icons.Filled.AutoAwesome,
+                                tint = MaterialTheme.colorScheme.primary,
+                                onClick = onOpenSmartRules,
+                            )
+                        }
                     }
                     if (pinnedSmartFolders.isNotEmpty()) {
                         LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -506,14 +500,13 @@ fun HomeScreen(
                         HomeTab.STARRED to stringResource(R.string.home_tab_starred),
                     )
                     tabs.forEach { (tab, label) ->
-                        FilterChip(
+                        EditorialPillChip(
                             selected = selectedTab == tab,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedTab = tab
                             },
-                            label = { Text(label) },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = label,
                         )
                     }
                 }
@@ -810,17 +803,17 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (state.savedMessagesChatId != 0L) {
-                        FilterChip(
+                        EditorialPillChip(
                             selected = selectedTargetChatId == state.savedMessagesChatId || selectedTargetChatId == 0L,
                             onClick = { selectedTargetChatId = state.savedMessagesChatId },
-                            label = { Text(savedTitle) },
+                            label = savedTitle,
                         )
                     }
                     state.folders.forEach { folder ->
-                        FilterChip(
+                        EditorialPillChip(
                             selected = selectedTargetChatId == folder.channelId,
                             onClick = { selectedTargetChatId = folder.channelId },
-                            label = { Text(folder.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = folder.title,
                         )
                     }
                 }
@@ -958,10 +951,9 @@ fun HomeScreen(
                 null
             },
             errorMessage = dlg.error,
-            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
-            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDecryptAndOpen = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = false, saveToVault = saveToVault) },
+            onDecryptAndSave = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = true, saveToVault = saveToVault) },
             onDismiss = vm::dismissDecryptDialog,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
         )
     }
 
@@ -1037,13 +1029,18 @@ private fun QuickSheetActionRow(
 }
 
 @Composable
-private fun StorageStatusBento(state: HomeUiState) {
+private fun StorageStatusBento(
+    state: HomeUiState,
+    onClick: () -> Unit,
+) {
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .clip(TgShapes.XLarge)
+            .clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1108,7 +1105,7 @@ private fun CategoriesGrid(
         CategoryCard(
             label = stringResource(R.string.browser_cat_photos),
             count = (counts[FileFilter.IMAGES] ?: 0).toString(),
-            icon = Icons.Filled.Image,
+            icon = fileFilterIcon(FileFilter.IMAGES),
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.IMAGES) },
@@ -1116,7 +1113,7 @@ private fun CategoriesGrid(
         CategoryCard(
             label = stringResource(R.string.browser_cat_videos),
             count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
-            icon = Icons.Filled.Movie,
+            icon = fileFilterIcon(FileFilter.VIDEOS),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.VIDEOS) },
@@ -1124,7 +1121,7 @@ private fun CategoriesGrid(
         CategoryCard(
             label = stringResource(R.string.browser_cat_docs),
             count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
-            icon = Icons.Filled.Description,
+            icon = fileFilterIcon(FileFilter.DOCUMENTS),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.DOCUMENTS) },
@@ -1132,7 +1129,7 @@ private fun CategoriesGrid(
         CategoryCard(
             label = stringResource(R.string.browser_cat_audio),
             count = (counts[FileFilter.AUDIO] ?: 0).toString(),
-            icon = Icons.Filled.AudioFile,
+            icon = fileFilterIcon(FileFilter.AUDIO),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.AUDIO) },
@@ -1140,7 +1137,7 @@ private fun CategoriesGrid(
         CategoryCard(
             label = stringResource(R.string.browser_cat_archives),
             count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
-            icon = Icons.Filled.FolderZip,
+            icon = fileFilterIcon(FileFilter.ARCHIVES),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.ARCHIVES) },
@@ -1202,7 +1199,7 @@ private fun StarredCard(
     onLongClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val (icon, tint) = fileTypeVisual(file)
+    val (icon, tint) = fileTypeVisual(classifyFile(file.mimeType, file.fileName))
     var loadFailed by remember(file.thumbnailPath) { mutableStateOf(false) }
     val thumbRequest = remember(file.thumbnailPath, context) {
         file.thumbnailPath
@@ -1314,7 +1311,7 @@ private fun FileRow(
     onClick: () -> Unit,
     onMore: () -> Unit = {},
 ) {
-    val (icon, tint) = fileTypeVisual(file)
+    val (icon, tint) = fileTypeVisual(classifyFile(file.mimeType, file.fileName))
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -1450,18 +1447,6 @@ private fun FolderRow(
 }
 
 @Composable
-private fun fileTypeVisual(file: FileCacheEntity): Pair<ImageVector, Color> =
-    when (classifyFile(file.mimeType, file.fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.primary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-@Composable
 private fun QuickActionPill(
     label: String,
     icon: ImageVector,
@@ -1576,7 +1561,7 @@ private fun HomeSearchBar(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Filled.CloudDone,
+                            imageVector = Icons.Filled.Settings,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),

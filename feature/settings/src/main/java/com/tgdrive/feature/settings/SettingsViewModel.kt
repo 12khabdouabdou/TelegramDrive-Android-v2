@@ -374,16 +374,20 @@ class SettingsViewModel @Inject constructor(
         _tempStatsVersion.value += 1
     }
 
-    fun syncNow() {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                cloudSyncManager.syncNow()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.w("SettingsViewModel: syncNow failed", t)
-            }
+    suspend fun syncNowAndReport(): Boolean = withContext(dispatchers.io) {
+        try {
+            cloudSyncManager.syncNow()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("SettingsViewModel: syncNow failed", t)
+            false
         }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch { syncNowAndReport() }
     }
 
     /**
@@ -539,8 +543,11 @@ class SettingsViewModel @Inject constructor(
         _clearingCache.value = true
         try {
             withContext(dispatchers.io) {
+                val activeAudio = audioPlayerController.state.value.path
+                val excludePaths = setOfNotNull(activeAudio)
+                downloadManager.clearCache(excludePaths = excludePaths)
                 telegramClient.clearDownloadCache()
-                runCatching { decryptedTempSweeper.wipeAll() }
+                runCatching { decryptedTempSweeper.wipeAll(excludePaths = excludePaths) }
                 runCatching { mediaThumbnailCache.clearDecryptedMemoryCache() }
                 runCatching {
                     withContext(dispatchers.main) { Coil.imageLoader(appContext).memoryCache?.clear() }
@@ -566,7 +573,7 @@ class SettingsViewModel @Inject constructor(
                         "scan_tmp",
                     )
                 ) {
-                    runCatching { File(appContext.cacheDir, dirName).deleteRecursively() }
+                    deleteDirPreserving(File(appContext.cacheDir, dirName), activeAudio)
                 }
                 runCatching {
                     appContext.cacheDir.listFiles()?.forEach { f ->
@@ -605,6 +612,24 @@ class SettingsViewModel @Inject constructor(
             Log.w("SettingsViewModel: clearCache failed", t)
         } finally {
             _clearingCache.value = false
+        }
+    }
+
+    private fun deleteDirPreserving(dir: File, preservedPath: String?) {
+        if (!dir.exists()) return
+        if (preservedPath.isNullOrBlank()) {
+            runCatching { dir.deleteRecursively() }
+            return
+        }
+        val dirPrefix = dir.absolutePath.trimEnd('/') + '/'
+        if (!preservedPath.startsWith(dirPrefix)) {
+            runCatching { dir.deleteRecursively() }
+            return
+        }
+        dir.listFiles()?.forEach { child ->
+            if (child.absolutePath != preservedPath) {
+                deleteDirPreserving(child, preservedPath)
+            }
         }
     }
 

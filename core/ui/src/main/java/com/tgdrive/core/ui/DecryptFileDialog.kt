@@ -59,16 +59,18 @@ fun DecryptFileDialog(
     inProgress: Boolean = false,
     progressMessage: String? = null,
     errorMessage: String? = null,
-    onDecryptAndOpen: (passphrase: String?) -> Unit,
-    onDecryptAndSave: (passphrase: String?) -> Unit,
+    onDecryptAndOpen: (passphrase: String?, saveToVault: Boolean) -> Unit,
+    onDecryptAndSave: (passphrase: String?, saveToVault: Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onSaveAsVaultPassphrase: ((String) -> Unit)? = null,
+    canSaveAsVaultPassphrase: Boolean = true,
 ) {
     var passphrase by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var saveAsPassVault by remember { mutableStateOf(false) }
     val decryptedName = remember(fileName) { BackupCrypto.stripEncryptedExtension(fileName) }
     val isLegacyVaultFormat = detectedFormat == EncryptedFileFormat.VAULT_TGE1
+    val canSubmit = !inProgress && !isLegacyVaultFormat &&
+        (hasSavedBackupPassphrase || passphrase.isNotBlank())
 
     AlertDialog(
         onDismissRequest = { if (!inProgress) onDismiss() },
@@ -99,7 +101,7 @@ fun DecryptFileDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "$fileName -> $decryptedName",
+                    text = "$fileName \u2192 $decryptedName",
                     style = TgTypography.Display.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -134,6 +136,7 @@ fun DecryptFileDialog(
                         trailingIcon = {
                             IconButton(
                                 onClick = { showPassword = !showPassword },
+                                enabled = !inProgress,
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
@@ -155,19 +158,17 @@ fun DecryptFileDialog(
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
-                                if (!inProgress) {
+                                if (canSubmit) {
                                     val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
-                                    if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
-                                        onSaveAsVaultPassphrase?.invoke(trimmed)
-                                    }
-                                    onDecryptAndOpen(trimmed)
+                                    val shouldSave = saveAsPassVault && trimmed != null && trimmed.length >= 8
+                                    onDecryptAndOpen(trimmed, shouldSave)
                                 }
                             },
                         ),
                         modifier = Modifier.fillMaxWidth(),
                         shape = TgShapes.Large,
                     )
-                    if (!hasSavedBackupPassphrase && onSaveAsVaultPassphrase != null) {
+                    if (!hasSavedBackupPassphrase && canSaveAsVaultPassphrase) {
                         val canSave = !inProgress && passphrase.trim().length >= 8
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -223,35 +224,35 @@ fun DecryptFileDialog(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(
-                        enabled = !inProgress && !isLegacyVaultFormat,
+                        enabled = canSubmit,
                         shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
                         onClick = {
                             val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
-                            if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
-                                onSaveAsVaultPassphrase?.invoke(trimmed)
-                            }
-                            onDecryptAndSave(trimmed)
+                            val shouldSave = saveAsPassVault && trimmed != null && trimmed.length >= 8
+                            onDecryptAndSave(trimmed, shouldSave)
                         },
                     ) {
-                        Text(stringResource(R.string.decrypt_action_save))
+                        Text(stringResource(R.string.decrypt_action_save), maxLines = 1)
                     }
                     Button(
-                        enabled = !inProgress && !isLegacyVaultFormat,
+                        enabled = canSubmit,
                         shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
                         onClick = {
                             val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
-                            if (saveAsPassVault && trimmed != null && trimmed.length >= 8) {
-                                onSaveAsVaultPassphrase?.invoke(trimmed)
-                            }
-                            onDecryptAndOpen(trimmed)
+                            val shouldSave = saveAsPassVault && trimmed != null && trimmed.length >= 8
+                            onDecryptAndOpen(trimmed, shouldSave)
                         },
                     ) {
-                        Text(stringResource(R.string.decrypt_action_open))
+                        Text(stringResource(R.string.decrypt_action_open), maxLines = 1)
                     }
                 }
                 Row(

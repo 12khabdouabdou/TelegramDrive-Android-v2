@@ -22,7 +22,6 @@ import com.tgdrive.core.db.dao.ZipEntryDao
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.PinnedSmartFolderEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
-import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
@@ -576,7 +575,7 @@ class GlobalSearchViewModel
             onOpenVideo: (Long, Long) -> Unit,
             onOpenImage: (Long, Long) -> Unit,
             onOpenPdf: (Long, Long) -> Unit,
-            onOpenZip: (Long) -> Unit,
+            onOpenZip: (Long, Long) -> Unit,
             onOpenText: (Long, Long) -> Unit,
             onOpenFolder: (Long, String) -> Unit,
         ) {
@@ -608,8 +607,7 @@ class GlobalSearchViewModel
             val bucket = classifyFile(file.mimeType, file.fileName)
             when {
                 bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                    enqueueIfNeeded()
-                    onOpenZip(file.messageId)
+                    onOpenZip(file.chatId, file.messageId)
                 }
                 bucket == FileBucket.VIDEOS -> onOpenVideo(file.chatId, file.messageId)
                 bucket == FileBucket.IMAGES -> {
@@ -697,8 +695,20 @@ class GlobalSearchViewModel
             )
         }
 
-        fun decryptTarget(passphrase: String?, saveToDownloads: Boolean) {
-            decryptFlow.decrypt(passphrase, saveToDownloads)
+        fun decryptTarget(
+            passphrase: String?,
+            saveToDownloads: Boolean,
+            saveToVault: Boolean = false,
+        ) {
+            decryptFlow.decrypt(
+                passphrase = passphrase,
+                saveToDownloads = saveToDownloads,
+                onSuccess = if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                    { saveVaultPassphrase(passphrase) }
+                } else {
+                    null
+                },
+            )
         }
 
         fun dismissDecryptDialog() {

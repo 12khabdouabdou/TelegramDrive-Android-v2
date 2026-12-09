@@ -46,16 +46,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SelectAll
@@ -127,6 +122,7 @@ import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
+import com.tgdrive.core.ui.fileTypeVisual
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -136,7 +132,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun VaultScreen(
     onBack: () -> Unit,
-    onOpenZip: (Long) -> Unit = {},
+    onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenVideo: (Long, Long) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
@@ -767,10 +763,9 @@ fun VaultScreen(
                 null
             },
             errorMessage = dlg.error,
-            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
-            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDecryptAndOpen = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = false, saveToVault = saveToVault) },
+            onDecryptAndSave = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = true, saveToVault = saveToVault) },
             onDismiss = vm::dismissDecryptDialog,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphraseQuietly,
         )
     }
 
@@ -1176,14 +1171,7 @@ private fun VaultGridCard(
 ) {
     val innerName = remember(item.fileName) { BackupCrypto.stripEncryptedExtension(item.fileName) }
     val bucket = remember(innerName) { classifyFile(null, innerName) }
-    val (icon, tint) = when (bucket) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.secondary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
-        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val (icon, tint) = fileTypeVisual(bucket)
 
     Surface(
         shape = TgShapes.XLarge,
@@ -1344,14 +1332,7 @@ private fun VaultListRow(
 ) {
     val innerName = remember(item.fileName) { BackupCrypto.stripEncryptedExtension(item.fileName) }
     val bucket = remember(innerName) { classifyFile(null, innerName) }
-    val (icon, tint) = when (bucket) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.MusicNote to MaterialTheme.colorScheme.secondary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
-        else -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val (icon, tint) = fileTypeVisual(bucket)
     Surface(
         shape = TgShapes.XLarge,
         color = if (isSelected) {

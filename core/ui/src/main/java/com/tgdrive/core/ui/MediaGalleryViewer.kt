@@ -33,11 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -62,6 +64,7 @@ fun ZoomableContentContainer(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
+    val touchSlop = LocalViewConfiguration.current.touchSlop
 
     LaunchedEffect(isActive) {
         if (!isActive && scale != 1f) {
@@ -98,29 +101,40 @@ fun ZoomableContentContainer(
                     },
                 )
             }
-            .pointerInput(resetKey) {
+            .pointerInput(resetKey, touchSlop) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var panMovedPastSlop = false
+                    var accumulatedPan = Offset.Zero
                     do {
                         val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
                         if (pointerCount >= 2 || scale > 1.02f) {
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            val nextScale = (scale * zoom).coerceIn(minScale, maxScale)
-                            val maxX = ((containerSize.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                            val maxY = ((containerSize.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                            scale = nextScale
-                            offset = if (nextScale <= 1.02f) {
-                                Offset.Zero
-                            } else {
-                                Offset(
-                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY),
-                                )
+                            accumulatedPan += pan
+                            if (pointerCount >= 2 ||
+                                abs(zoom - 1f) > 0.02f ||
+                                accumulatedPan.getDistance() > touchSlop
+                            ) {
+                                panMovedPastSlop = true
                             }
-                            currentOnZoomChanged(nextScale > 1.05f)
-                            event.changes.forEach { it.consume() }
+                            if (panMovedPastSlop) {
+                                val nextScale = (scale * zoom).coerceIn(minScale, maxScale)
+                                val maxX = ((containerSize.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                val maxY = ((containerSize.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                scale = nextScale
+                                offset = if (nextScale <= 1.02f) {
+                                    Offset.Zero
+                                } else {
+                                    Offset(
+                                        x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                        y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                    )
+                                }
+                                currentOnZoomChanged(nextScale > 1.05f)
+                                event.changes.forEach { it.consume() }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }
@@ -161,6 +175,8 @@ fun SwipeDismissGalleryPager(
 ) {
     val dragOffsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val currentOnSwipeDownDismiss by rememberUpdatedState(onSwipeDownDismiss)
+    val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     val minDrag = if (onSwipeUp != null) -220f else 0f
 
     LaunchedEffect(pagerState.currentPage) {
@@ -177,9 +193,9 @@ fun SwipeDismissGalleryPager(
                     detectVerticalDragGestures(
                         onDragEnd = {
                             when {
-                                dragOffsetY.value > 180f -> onSwipeDownDismiss()
-                                onSwipeUp != null && dragOffsetY.value < -140f -> {
-                                    onSwipeUp()
+                                dragOffsetY.value > 180f -> currentOnSwipeDownDismiss()
+                                currentOnSwipeUp != null && dragOffsetY.value < -140f -> {
+                                    currentOnSwipeUp?.invoke()
                                     scope.launch {
                                         dragOffsetY.animateTo(
                                             0f,
@@ -221,7 +237,7 @@ fun SwipeDismissGalleryPager(
             userScrollEnabled = !isCurrentZoomed && pagerState.pageCount > 1,
             modifier = Modifier
                 .fillMaxSize()
-                .offset { IntOffset(0, dragOffsetY.value.roundToInt().coerceAtLeast(0)) },
+                .offset { IntOffset(0, dragOffsetY.value.roundToInt()) },
             pageContent = pageContent,
         )
     }

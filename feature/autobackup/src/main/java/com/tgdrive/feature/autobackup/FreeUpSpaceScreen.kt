@@ -1,5 +1,6 @@
 package com.tgdrive.feature.autobackup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -31,8 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +65,7 @@ import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.EditorialSwitchRow
 import com.tgdrive.designsystem.editorial.SuccessCallout
 import com.tgdrive.designsystem.theme.TgShapes
@@ -88,6 +88,8 @@ fun FreeUpSpaceScreen(
     }
     val allSelected = state.items.isNotEmpty() && state.selectedIds.size == state.items.size
 
+    BackHandler(enabled = state.cleaning) {}
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -101,6 +103,7 @@ fun FreeUpSpaceScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
+                        enabled = !state.cleaning,
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
@@ -170,96 +173,84 @@ fun FreeUpSpaceScreen(
             }
         },
     ) { padding ->
-        when {
-            state.scanning -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center,
+        if (state.scanning) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = stringResource(R.string.free_up_space_scanning),
-                            style = TgTypography.Display.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            state.allItems.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    EditorialEmptyState(
-                        icon = Icons.Filled.CleaningServices,
-                        title = stringResource(R.string.free_up_space_none_title),
-                        description = stringResource(R.string.free_up_space_none_desc),
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = stringResource(R.string.free_up_space_scanning),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            else -> {
-                val chipColors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val totalBytes = remember(state.items) { state.items.sumOf { it.size.coerceAtLeast(0L) } }
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .background(MaterialTheme.colorScheme.background),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.cleaning) {
-                        item(key = "cleaning_progress") {
-                            LinearProgressIndicator(
-                                strokeCap = StrokeCap.Round,
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+        } else {
+            val totalBytes = remember(state.items) { state.items.sumOf { it.size.coerceAtLeast(0L) } }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .background(MaterialTheme.colorScheme.background),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.cleaning) {
+                    item(key = "cleaning_progress") {
+                        LinearProgressIndicator(
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
-                    if (state.freedCount > 0) {
-                        item(key = "freed_callout") {
-                            SuccessCallout(
-                                message = stringResource(
-                                    R.string.free_up_space_done,
-                                    state.freedBytes.toHumanSize(),
-                                    state.freedCount,
-                                ),
-                            )
-                        }
+                }
+                if (state.freedCount > 0) {
+                    item(key = "freed_callout") {
+                        SuccessCallout(
+                            message = stringResource(
+                                R.string.free_up_space_done,
+                                state.freedBytes.toHumanSize(),
+                                state.freedCount,
+                            ),
+                        )
                     }
-                    if (state.skippedModifiedCount > 0) {
-                        item(key = "skipped_modified") {
-                            Text(
-                                text = stringResource(R.string.free_up_space_skipped_modified, state.skippedModifiedCount),
-                                style = TgTypography.Tabular,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                }
+                if (state.skippedModifiedCount > 0) {
+                    item(key = "skipped_modified") {
+                        Text(
+                            text = stringResource(R.string.free_up_space_skipped_modified, state.skippedModifiedCount),
+                            style = TgTypography.Tabular,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
-                    state.error?.let { err ->
-                        item(key = "error_banner") {
-                            Text(
-                                text = err,
-                                style = TgTypography.Display.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                }
+                state.error?.let { err ->
+                    item(key = "error_banner") {
+                        Text(
+                            text = err,
+                            style = TgTypography.Display.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
+                }
 
+                if (state.allItems.isEmpty()) {
+                    item(key = "all_empty") {
+                        EditorialEmptyState(
+                            icon = Icons.Filled.CleaningServices,
+                            title = stringResource(R.string.free_up_space_none_title),
+                            description = stringResource(R.string.free_up_space_none_desc),
+                            modifier = Modifier.padding(top = 24.dp),
+                        )
+                    }
+                } else {
                     item(key = "filters_and_verify") {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -276,21 +267,10 @@ fun FreeUpSpaceScreen(
                                     FreeUpAgeFilter.OLDER_7_DAYS to R.string.free_up_filter_7d,
                                     FreeUpAgeFilter.OLDER_30_DAYS to R.string.free_up_filter_30d,
                                 ).forEach { (age, labelRes) ->
-                                    val selected = state.ageFilter == age
-                                    FilterChip(
-                                        selected = selected,
+                                    EditorialPillChip(
+                                        selected = state.ageFilter == age,
                                         onClick = { vm.setAgeFilter(age) },
-                                        label = { Text(stringResource(labelRes)) },
-                                        shape = TgShapes.Pill,
-                                        colors = chipColors,
-                                        border = if (selected) null else {
-                                            FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = false,
-                                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            )
-                                        },
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        label = stringResource(labelRes),
                                     )
                                 }
                             }
@@ -306,21 +286,10 @@ fun FreeUpSpaceScreen(
                                     FreeUpMediaFilter.VIDEOS to R.string.free_up_media_videos,
                                     FreeUpMediaFilter.OTHER to R.string.free_up_media_other,
                                 ).forEach { (mediaType, labelRes) ->
-                                    val selected = state.mediaFilter == mediaType
-                                    FilterChip(
-                                        selected = selected,
+                                    EditorialPillChip(
+                                        selected = state.mediaFilter == mediaType,
                                         onClick = { vm.setMediaFilter(mediaType) },
-                                        label = { Text(stringResource(labelRes)) },
-                                        shape = TgShapes.Pill,
-                                        colors = chipColors,
-                                        border = if (selected) null else {
-                                            FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = false,
-                                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            )
-                                        },
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        label = stringResource(labelRes),
                                     )
                                 }
                             }

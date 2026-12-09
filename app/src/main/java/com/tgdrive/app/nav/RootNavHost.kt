@@ -68,7 +68,6 @@ fun RootNavHost(
     }
 
     val nav = rememberNavController()
-    val mainNav = rememberNavController()
     val targetRoute = when {
         !state.onboardingCompleted -> "onboarding"
         !state.isAuthorized -> "auth"
@@ -84,8 +83,28 @@ fun RootNavHost(
         }
         if (current != targetRoute) {
             nav.navigate(targetRoute) {
-                popUpTo(nav.graph.startDestinationId) { inclusive = true }
+                popUpTo(0) { inclusive = true }
                 launchSingleTop = true
+            }
+        }
+    }
+
+    LaunchedEffect(state.isAuthorized, state.pendingShortcutRoute) {
+        if (!state.isAuthorized) return@LaunchedEffect
+        val route = state.pendingShortcutRoute ?: return@LaunchedEffect
+        when (route) {
+            "vault" -> {
+                rootVm.consumeShortcutRoute()
+                nav.navigate("vault") { launchSingleTop = true }
+            }
+            "downloads" -> {
+                rootVm.consumeShortcutRoute()
+                nav.navigate("downloads") { launchSingleTop = true }
+            }
+            else -> {
+                if (nav.currentDestination?.route != "main") {
+                    nav.popBackStack("main", inclusive = false)
+                }
             }
         }
     }
@@ -114,8 +133,9 @@ fun RootNavHost(
             composable("onboarding") {
                 OnboardingScreen(
                     onDone = {
-                        nav.navigate("auth") {
-                            popUpTo("onboarding") { inclusive = true }
+                        val dest = if (state.isAuthorized) "main" else "auth"
+                        nav.navigate(dest) {
+                            popUpTo(0) { inclusive = true }
                             launchSingleTop = true
                         }
                     },
@@ -126,7 +146,6 @@ fun RootNavHost(
             composable("main") {
                 MainBottomNav(
                     rootVm = rootVm,
-                    mainNav = mainNav,
                     onOpenVideo = { chatId, msgId -> nav.navigate("video/$msgId?chatId=$chatId") },
                     onOpenLocalVideo = openLocalVideo,
                     onOpenLocalPdf = openLocalPdf,
@@ -138,15 +157,13 @@ fun RootNavHost(
                         nav.navigate("image/$msgId?chatId=$chatId&timeline=true&albumId=$encodedAlbum")
                     },
                     onOpenPdf = { chatId, msgId -> nav.navigate("pdf/$msgId?chatId=$chatId") },
-                    onOpenZip = { msgId -> nav.navigate("zip/$msgId") },
+                    onOpenZip = { chatId, msgId -> nav.navigate("zip/$msgId?chatId=$chatId") },
                     onOpenZipEntry = { chatId, zipMsgId, entryPath ->
                         nav.navigate("zip/$zipMsgId?chatId=$chatId&entry=${Uri.encode(entryPath)}")
                     },
                     onOpenText = { chatId, msgId -> nav.navigate("text/$msgId?chatId=$chatId") },
                     onOpenHistory = { nav.navigate("history") },
                     onOpenDownloads = { nav.navigate("downloads") },
-                    onOpenCacheSettings = { nav.navigate("cache_settings") },
-                    onOpenAbout = { nav.navigate("about") },
                     onOpenSettings = { nav.navigate("settings") },
                     onOpenTrash = { nav.navigate("trash") },
                     onOpenFreeUpSpace = { nav.navigate("free_up_space") },
@@ -158,7 +175,7 @@ fun RootNavHost(
             composable("history") {
                 BackupHistoryScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenDetails = { jobId -> nav.navigate("synclog/$jobId") },
+                    onOpenDetails = { jobId -> nav.navigate("synclog/${Uri.encode(jobId)}") },
                 )
             }
 
@@ -283,7 +300,7 @@ fun RootNavHost(
             composable("vault") {
                 VaultScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenZip = { msgId -> nav.navigate("zip/$msgId") },
+                    onOpenZip = { chatId, msgId -> nav.navigate("zip/$msgId?chatId=$chatId") },
                     onOpenVideo = { chatId, msgId -> nav.navigate("video/$msgId?chatId=$chatId") },
                     onOpenImage = { chatId, msgId -> nav.navigate("image/$msgId?chatId=$chatId") },
                     onOpenPdf = { chatId, msgId -> nav.navigate("pdf/$msgId?chatId=$chatId") },
@@ -443,4 +460,18 @@ fun RootNavHost(
         showMiniPlayer = state.isAuthorized && currentRoute != "main" && !isFullscreenMedia,
         content = navContent,
     )
+
+    if (state.isAuthorized && state.pendingShareUris.isNotEmpty()) {
+        ShareUploadSheet(
+            count = state.pendingShareUris.size,
+            folders = state.shareFolders,
+            inProgress = state.shareUploadInProgress,
+            message = state.shareUploadMessage,
+            defaultWifiOnly = state.manualUploadWifiOnly,
+            hasSavedPassphrase = state.hasSavedPassphrase,
+            onSavePassphrase = rootVm::saveVaultPassphrase,
+            onConfirm = rootVm::confirmShareUpload,
+            onDismiss = rootVm::cancelShareUpload,
+        )
+    }
 }

@@ -324,7 +324,7 @@ class UploadTracker @Inject constructor(
         persistNow(asyncIfMain = false)
     }
 
-    fun markPaused(id: String, detail: String = "Paused") {
+    fun markPaused(id: String, detail: String = "Paused", canRetry: Boolean = true) {
         samples.remove(id)
         lastEmitMs.remove(id)
         lastPersistMark.remove(id)
@@ -341,7 +341,7 @@ class UploadTracker @Inject constructor(
                             statusDetail = detail,
                             errorMessage = null,
                             canCancel = true,
-                            canRetry = true,
+                            canRetry = canRetry,
                         )
                     }
                 },
@@ -350,7 +350,7 @@ class UploadTracker @Inject constructor(
         persistNow(asyncIfMain = false)
     }
 
-    fun markCancelled(id: String) {
+    fun markCancelled(id: String, canRetry: Boolean = false) {
         samples.remove(id)
         lastEmitMs.remove(id)
         lastPersistMark.remove(id)
@@ -367,7 +367,7 @@ class UploadTracker @Inject constructor(
                             statusDetail = "Cancelled",
                             errorMessage = null,
                             canCancel = false,
-                            canRetry = true,
+                            canRetry = canRetry,
                         )
                     }
                 },

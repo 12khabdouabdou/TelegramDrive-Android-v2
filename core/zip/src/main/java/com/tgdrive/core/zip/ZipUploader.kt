@@ -23,11 +23,14 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.util.zip.ZipException
 
 enum class ZipCompressionMode {
     SMART,
@@ -1242,9 +1245,25 @@ object ZipUploader {
     }
 
     fun listEntries(zipPath: String): List<ZipEntryInfo> {
-        return try {
-            val zipFile = File(zipPath)
-            if (!zipFile.exists()) return emptyList()
+        return runCatching { listEntriesStrict(zipPath) }.getOrElse { t ->
+            Log.w("ZipUploader: listEntries failed", t)
+            emptyList()
+        }
+    }
+
+    /**
+     * Reads ZIP entries strictly using Zip4j, `java.util.zip.ZipFile`, and a direct
+     * Central Directory tail parser (including split `.zip` tail volumes). Returns an
+     * empty list only for genuinely 0-entry archives; throws on missing, empty, or
+     * unreadable archives so callers never misreport errors as empty archives.
+     */
+    fun listEntriesStrict(zipPath: String): List<ZipEntryInfo> {
+        val zipFile = File(zipPath)
+        if (!zipFile.isFile || zipFile.length() == 0L) {
+            throw IOException("ZIP archive is missing or empty: $zipPath")
+        }
+
+        val zip4jAttempt = runCatching {
             ZipFile(zipFile).use { zip ->
                 zip.fileHeaders.map { header ->
                     ZipEntryInfo(
@@ -1256,10 +1275,76 @@ object ZipUploader {
                     )
                 }
             }
-        } catch (t: Throwable) {
-            Log.w("ZipUploader: listEntries failed", t)
-            emptyList()
         }
+        val zip4jEntries = zip4jAttempt.getOrNull()
+        if (!zip4jEntries.isNullOrEmpty()) return zip4jEntries
+
+        val stdAttempt = runCatching {
+            java.util.zip.ZipFile(zipFile).use { jf ->
+                val collected = mutableListOf<ZipEntryInfo>()
+                val en = jf.entries()
+                while (en.hasMoreElements()) {
+                    val entry = en.nextElement()
+                    collected += ZipEntryInfo(
+                        name = entry.name,
+                        isDirectory = entry.isDirectory,
+                        compressedSize = entry.compressedSize.coerceAtLeast(0L),
+                        uncompressedSize = entry.size.coerceAtLeast(0L),
+                        isEncrypted = false,
+                    )
+                }
+                collected
+            }
+        }
+        val stdEntries = stdAttempt.getOrNull()
+        if (!stdEntries.isNullOrEmpty()) return stdEntries
+
+        val fileLen = zipFile.length()
+        val tailLen = minOf(fileLen, 4L * 1024L * 1024L).toInt()
+        val tailOffset = (fileLen - tailLen).coerceAtLeast(0L)
+        val tailBytes = ByteArray(tailLen)
+        RandomAccessFile(zipFile, "r").use { raf ->
+            raf.seek(tailOffset)
+            raf.readFully(tailBytes)
+            val range = findCentralDirectoryRange(tailBytes, tailOffset)
+            if (range != null) {
+                if (range.size == 0L) return emptyList()
+                val directCd = if (range.offset >= 0L && range.offset + range.size <= fileLen && range.size <= 32L * 1024L * 1024L) {
+                    val buf = ByteArray(range.size.toInt())
+                    raf.seek(range.offset)
+                    raf.readFully(buf)
+                    parseCentralDirectoryEntries(buf)
+                } else {
+                    emptyList()
+                }
+                if (directCd.isNotEmpty()) return directCd
+
+                // Split .zip tail fallback: CD may sit right before EOCD on the final volume.
+                if (range.size <= tailLen) {
+                    val buf = ByteBuffer.wrap(tailBytes).order(ByteOrder.LITTLE_ENDIAN)
+                    for (i in (tailBytes.size - 22) downTo 0) {
+                        if (tailBytes[i] == 0x50.toByte() &&
+                            tailBytes[i + 1] == 0x4b.toByte() &&
+                            tailBytes[i + 2] == 0x05.toByte() &&
+                            tailBytes[i + 3] == 0x06.toByte()
+                        ) {
+                            val candidateStart = i - range.size.toInt()
+                            if (candidateStart >= 0 && candidateStart + 4 <= tailBytes.size &&
+                                buf.getInt(candidateStart) == 0x02014b50
+                            ) {
+                                val slice = tailBytes.copyOfRange(candidateStart, i)
+                                val parsed = parseCentralDirectoryEntries(slice)
+                                if (parsed.isNotEmpty()) return parsed
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        val firstError = zip4jAttempt.exceptionOrNull() ?: stdAttempt.exceptionOrNull()
+        throw firstError ?: ZipException("Unable to read ZIP central directory: $zipPath")
     }
 
     /**

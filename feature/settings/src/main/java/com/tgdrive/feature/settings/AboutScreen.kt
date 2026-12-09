@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +29,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +53,9 @@ import com.tgdrive.designsystem.editorial.EditorialCard
 import com.tgdrive.designsystem.editorial.EditorialKeyValueRow
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * About screen pushed over [RootNavHost] with Back navigation, dynamic version,
@@ -69,8 +71,11 @@ fun AboutScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val openLinkFailedMsg = stringResource(R.string.settings_open_link_failed)
-    var crashLog by remember(context) { mutableStateOf(CrashLogStore.read(context)) }
+    var crashLog by remember(context) { mutableStateOf<String?>(null) }
     var crashLogCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        crashLog = withContext(Dispatchers.IO) { CrashLogStore.read(context) }
+    }
     val versionName = remember(context) {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.4"
@@ -82,10 +87,7 @@ fun AboutScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding(),
-            )
+            SnackbarHost(hostState = snackbarHostState)
         },
     ) { innerPadding ->
         Column(
@@ -248,9 +250,11 @@ fun AboutScreen(
                                 TextButton(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = {
-                                        CrashLogStore.clear(context)
-                                        crashLog = null
-                                        crashLogCopied = false
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { CrashLogStore.clear(context) }
+                                            crashLog = null
+                                            crashLogCopied = false
+                                        }
                                     },
                                 ) {
                                     Text(stringResource(R.string.settings_crash_log_clear))

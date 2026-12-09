@@ -31,18 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.DropdownMenu
@@ -69,8 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -394,7 +385,7 @@ class CategoryFilesViewModel @Inject constructor(
         onOpenVideo: (Long, Long) -> Unit,
         onOpenImage: (Long, Long) -> Unit,
         onOpenPdf: (Long, Long) -> Unit,
-        onOpenZip: (Long) -> Unit,
+        onOpenZip: (Long, Long) -> Unit,
         onOpenText: (Long, Long) -> Unit,
         onOpenFolder: (Long, String) -> Unit,
     ) {
@@ -422,8 +413,7 @@ class CategoryFilesViewModel @Inject constructor(
         }
         when {
             bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                enqueueIfNeeded()
-                onOpenZip(file.messageId)
+                onOpenZip(file.chatId, file.messageId)
             }
             bucket == FileBucket.VIDEOS -> onOpenVideo(file.chatId, file.messageId)
             bucket == FileBucket.IMAGES -> {
@@ -467,7 +457,21 @@ class CategoryFilesViewModel @Inject constructor(
         )
     }
 
-    fun decryptTarget(passphrase: String?, saveToDownloads: Boolean) = decryptFlow.decrypt(passphrase, saveToDownloads)
+    fun decryptTarget(
+        passphrase: String?,
+        saveToDownloads: Boolean,
+        saveToVault: Boolean = false,
+    ) {
+        decryptFlow.decrypt(
+            passphrase = passphrase,
+            saveToDownloads = saveToDownloads,
+            onSuccess = if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                { saveVaultPassphrase(passphrase) }
+            } else {
+                null
+            },
+        )
+    }
     fun dismissDecryptDialog() = decryptFlow.dismiss()
     fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
     fun clearSnackbar() { _snackbar.value = null }
@@ -546,7 +550,7 @@ fun CategoryFilesScreen(
     onOpenVideo: (Long, Long) -> Unit,
     onOpenImage: (Long, Long) -> Unit,
     onOpenPdf: (Long, Long) -> Unit,
-    onOpenZip: (Long) -> Unit,
+    onOpenZip: (Long, Long) -> Unit,
     onOpenText: (Long, Long) -> Unit,
     onOpenFolder: (Long, String) -> Unit,
     onOpenLocalVideo: (String) -> Unit = {},
@@ -793,7 +797,7 @@ fun CategoryFilesScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 EditorialEmptyState(
-                    icon = categoryIcon(state.filter),
+                    icon = com.tgdrive.core.ui.fileFilterIcon(state.filter),
                     title = stringResource(R.string.category_empty_title),
                     description = stringResource(R.string.category_empty_desc),
                 )
@@ -938,10 +942,9 @@ fun CategoryFilesScreen(
                 null
             },
             errorMessage = dlg.error,
-            onDecryptAndOpen = { pwd -> vm.decryptTarget(pwd, saveToDownloads = false) },
-            onDecryptAndSave = { pwd -> vm.decryptTarget(pwd, saveToDownloads = true) },
+            onDecryptAndOpen = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = false, saveToVault = saveToVault) },
+            onDecryptAndSave = { pwd, saveToVault -> vm.decryptTarget(pwd, saveToDownloads = true, saveToVault = saveToVault) },
             onDismiss = vm::dismissDecryptDialog,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
         )
     }
 
@@ -970,7 +973,7 @@ private fun CategoryGridItem(
     onLongClick: () -> Unit = {},
     onMore: () -> Unit = {},
 ) {
-    val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
+    val (icon, tint) = com.tgdrive.core.ui.fileTypeVisual(classifyFile(item.mimeType, item.fileName))
     Surface(
         shape = TgShapes.XLarge,
         color = if (isSelected) {
@@ -1075,7 +1078,7 @@ private fun CategoryListItem(
     onLongClick: () -> Unit = {},
     onMore: () -> Unit = {},
 ) {
-    val (icon, tint) = categoryVisual(item.mimeType, item.fileName)
+    val (icon, tint) = com.tgdrive.core.ui.fileTypeVisual(classifyFile(item.mimeType, item.fileName))
     Surface(
         shape = TgShapes.XLarge,
         color = if (isSelected) {
@@ -1157,25 +1160,4 @@ private fun CategoryListItem(
             }
         }
     }
-}
-
-@Composable
-private fun categoryVisual(mimeType: String?, fileName: String): Pair<ImageVector, Color> =
-    when (classifyFile(mimeType, fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image to MaterialTheme.colorScheme.secondary
-        FileBucket.VIDEOS -> Icons.Filled.Movie to MaterialTheme.colorScheme.primary
-        FileBucket.AUDIO -> Icons.Filled.AudioFile to MaterialTheme.colorScheme.secondary
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf to MaterialTheme.colorScheme.primary
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip to MaterialTheme.colorScheme.primary
-        FileBucket.DOCUMENTS -> Icons.Filled.Description to MaterialTheme.colorScheme.onSurfaceVariant
-        FileBucket.OTHER -> Icons.Filled.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-private fun categoryIcon(filter: FileFilter): ImageVector = when (filter) {
-    FileFilter.IMAGES -> Icons.Filled.Image
-    FileFilter.VIDEOS -> Icons.Filled.Movie
-    FileFilter.AUDIO -> Icons.Filled.AudioFile
-    FileFilter.DOCUMENTS -> Icons.Filled.Description
-    FileFilter.ARCHIVES -> Icons.Filled.FolderZip
-    FileFilter.ALL -> Icons.Filled.InsertDriveFile
 }

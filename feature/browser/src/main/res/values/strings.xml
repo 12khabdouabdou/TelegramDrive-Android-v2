@@ -698,4 +698,10 @@
     <string name="details_saved_label">Saved to Downloads</string>
     <string name="vault_ram_gallery_open">RAM-only secure gallery</string>
     <string name="search_pin_smart_folder">Pin as Smart Folder</string>
+    <string name="zip_browser_redownload">Re-download</string>
+    <string name="zip_browser_paused">Download paused</string>
+    <string name="zip_browser_cancelled">Download cancelled</string>
+    <string name="zip_browser_resume_download">Resume</string>
+    <string name="zip_browser_back_to_root">Back to root</string>
+    <string name="zip_browser_clear_search">Clear search</string>
 </resources>

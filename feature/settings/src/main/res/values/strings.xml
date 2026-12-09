@@ -154,4 +154,12 @@
     <string name="settings_cache_measuring">Measuring…</string>
     <string name="settings_cache_pins_clear_confirm_title">Clear offline pins?</string>
     <string name="settings_cache_pins_clear_confirm_msg">Offline-pinned files will be unpinned and cleared from local storage. Files in Telegram remain safe.</string>
+    <string name="settings_access_lock_need_method">Keep at least one unlock method enabled while Private Vault or folders are locked</string>
+    <string name="settings_passvault_forget_title">Forget saved PassVault passphrase?</string>
+    <string name="settings_passvault_forget_msg">Encrypted Vault files and backups will require re-entering your passphrase on this device.</string>
+    <string name="settings_api_creds_saved">Telegram API credentials saved</string>
+    <string name="settings_access_password_saved">Access password saved</string>
+    <string name="settings_access_password_removed">Access password removed</string>
+    <string name="settings_cloud_sync_done">Cloud sync complete</string>
+    <string name="settings_cloud_sync_failed">Cloud sync failed</string>
 </resources>

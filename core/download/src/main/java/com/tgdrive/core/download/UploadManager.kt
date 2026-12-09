@@ -32,7 +32,6 @@ import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramPathTag
 import com.tgdrive.core.telegram.UploadResult
 import com.tgdrive.core.zip.UploadedZipPartRecord
-import com.tgdrive.core.zip.ZipCompressionMode
 import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipUploader
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -68,7 +67,6 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -536,7 +534,7 @@ class UploadManager @Inject constructor(
         pausedIds.add(uploadId)
         activeJobs.remove(uploadId)?.cancel()
         activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
-        uploadTracker.markPaused(uploadId)
+        uploadTracker.markPaused(uploadId, canRetry = retrySpecs.containsKey(uploadId))
         scope.launch { runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.PAUSED.name) } }
     }
 
@@ -560,7 +558,7 @@ class UploadManager @Inject constructor(
             cancelledIds.remove(uploadId)
         }
         activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
-        uploadTracker.markCancelled(uploadId)
+        uploadTracker.markCancelled(uploadId, canRetry = false)
         runCatching {
             val taskDir = File(File(ctx.cacheDir, STAGING_DIR_NAME), safeTaskDirName(uploadId))
             if (taskDir.exists()) taskDir.deleteRecursively()

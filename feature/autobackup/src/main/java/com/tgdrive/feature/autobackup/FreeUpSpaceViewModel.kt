@@ -143,7 +143,8 @@ class FreeUpSpaceViewModel @Inject constructor(
                 _state.update {
                     it.copy(
                         scanning = false,
-                        error = t.message ?: "Scan failed",
+                        error = t.message?.takeIf { m -> m.isNotBlank() }
+                            ?: ctx.getString(R.string.free_up_space_scan_failed),
                     )
                 }
             }
@@ -392,7 +393,8 @@ class FreeUpSpaceViewModel @Inject constructor(
                     _state.update {
                         it.copy(
                             cleaning = false,
-                            error = t.message ?: "Cleanup failed",
+                            error = t.message?.takeIf { m -> m.isNotBlank() }
+                                ?: ctx.getString(R.string.free_up_space_cleanup_failed),
                         )
                     }
                 }

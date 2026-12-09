@@ -652,7 +652,7 @@ class VaultViewModel @Inject constructor(
 
     fun openUnlockedVaultItem(
         item: FileCacheEntity,
-        onOpenZip: (Long) -> Unit,
+        onOpenZip: (Long, Long) -> Unit,
         onOpenVideo: (Long, Long) -> Unit,
         onOpenImage: (Long, Long) -> Unit,
         onOpenPdf: (Long, Long) -> Unit,
@@ -671,8 +671,7 @@ class VaultViewModel @Inject constructor(
         }
         when {
             bucket == FileBucket.ARCHIVES && item.fileName.endsWith(".zip", ignoreCase = true) -> {
-                enqueueIfMissing()
-                onOpenZip(item.messageId)
+                onOpenZip(item.chatId, item.messageId)
             }
             bucket == FileBucket.VIDEOS -> onOpenVideo(item.chatId, item.messageId)
             bucket == FileBucket.IMAGES -> {
@@ -814,8 +813,17 @@ class VaultViewModel @Inject constructor(
     fun decryptTarget(
         passphrase: String?,
         saveToDownloads: Boolean,
+        saveToVault: Boolean = false,
     ) {
-        decryptFlow.decrypt(passphrase, saveToDownloads)
+        decryptFlow.decrypt(
+            passphrase = passphrase,
+            saveToDownloads = saveToDownloads,
+            onSuccess = if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                { saveVaultPassphraseQuietly(passphrase) }
+            } else {
+                null
+            },
+        )
     }
 
     fun dismissDecryptDialog() {

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,9 +115,24 @@ fun VaultGalleryScreen(
             var bitmap by remember(entity.chatId, entity.messageId) { mutableStateOf<Bitmap?>(null) }
             var loading by remember(entity.chatId, entity.messageId) { mutableStateOf(true) }
 
+            DisposableEffect(entity.chatId, entity.messageId) {
+                onDispose {
+                    val prev = bitmap
+                    bitmap = null
+                    if (prev != null && !prev.isRecycled) {
+                        prev.recycle()
+                    }
+                }
+            }
+
             LaunchedEffect(entity.chatId, entity.messageId) {
                 loading = true
-                bitmap = decryptToBitmap(entity)
+                val next = decryptToBitmap(entity)
+                val prev = bitmap
+                bitmap = next
+                if (prev != null && prev !== next && !prev.isRecycled) {
+                    prev.recycle()
+                }
                 loading = false
             }
 
@@ -129,10 +145,10 @@ fun VaultGalleryScreen(
                 },
                 resetKey = entity.chatId to entity.messageId,
             ) {
+                val bmp = bitmap
                 when {
                     loading -> CircularProgressIndicator(color = Color.White)
-                    bitmap != null -> {
-                        val bmp = bitmap ?: return@ZoomableContentContainer
+                    bmp != null && !bmp.isRecycled -> {
                         val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
                         Image(
                             bitmap = imageBitmap,

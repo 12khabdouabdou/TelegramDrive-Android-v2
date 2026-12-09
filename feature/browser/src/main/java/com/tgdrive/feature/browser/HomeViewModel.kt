@@ -509,7 +509,7 @@ class HomeViewModel
             onOpenVideo: (Long, Long) -> Unit,
             onOpenImage: (Long, Long) -> Unit,
             onOpenPdf: (Long, Long) -> Unit,
-            onOpenZip: (Long) -> Unit,
+            onOpenZip: (Long, Long) -> Unit,
             onOpenText: (Long, Long) -> Unit,
             onOpenFolder: (Long, String) -> Unit,
         ) {
@@ -548,8 +548,7 @@ class HomeViewModel
                 }
                 when {
                     bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                        enqueueIfNeeded()
-                        onOpenZip(file.messageId)
+                        onOpenZip(file.chatId, file.messageId)
                     }
                     bucket == FileBucket.VIDEOS -> {
                         onOpenVideo(file.chatId, file.messageId)
@@ -596,7 +595,21 @@ class HomeViewModel
             )
         }
 
-        fun decryptTarget(passphrase: String?, saveToDownloads: Boolean) = decryptFlow.decrypt(passphrase, saveToDownloads)
+        fun decryptTarget(
+            passphrase: String?,
+            saveToDownloads: Boolean,
+            saveToVault: Boolean = false,
+        ) {
+            decryptFlow.decrypt(
+                passphrase = passphrase,
+                saveToDownloads = saveToDownloads,
+                onSuccess = if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                    { saveVaultPassphrase(passphrase) }
+                } else {
+                    null
+                },
+            )
+        }
         fun dismissDecryptDialog() = decryptFlow.dismiss()
         fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
         fun showMessage(msg: String) { _snackbar.value = msg }

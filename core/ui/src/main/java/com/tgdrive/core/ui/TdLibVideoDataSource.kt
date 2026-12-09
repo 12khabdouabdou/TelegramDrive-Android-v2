@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Progressive Media3 [androidx.media3.datasource.DataSource] that streams byte ranges
@@ -51,16 +52,25 @@ class TdLibVideoDataSource(
     private var lastLookaheadOffset: Long = -1L
     @Volatile
     private var lookaheadScope: CoroutineScope? = null
+    @Volatile
     private var totalSize: Long = 0L
+    @Volatile
     private var position: Long = 0L
+    @Volatile
     private var bytesRemaining: Long = 0L
+    @Volatile
     private var opened: Boolean = false
+    @Volatile
     private var dataUri: Uri? = null
+    @Volatile
     private var cachedState: StreamFileState? = null
+    @Volatile
     private var raf: RandomAccessFile? = null
+    @Volatile
     private var openedPath: String? = null
-    private val chunkInfos = mutableMapOf<Int, StreamFileInfo>()
-    private val chunkStates = mutableMapOf<Int, StreamFileState>()
+    private val ioLock = Any()
+    private val chunkInfos = ConcurrentHashMap<Int, StreamFileInfo>()
+    private val chunkStates = ConcurrentHashMap<Int, StreamFileState>()
 
     override fun open(dataSpec: DataSpec): Long {
         closed = false
@@ -179,15 +189,18 @@ class TdLibVideoDataSource(
                 throw IOException("TDLib local stream path unavailable")
             }
 
-            val fileHandle = ensureRandomAccessFile(state.localPath)
             val avail = if (state.isCompleted) {
                 maxToRead
             } else {
                 (state.downloadOffset + state.downloadedPrefixSize - position).coerceIn(1L, maxToRead)
             }
 
-            fileHandle.seek(position)
-            readCount = fileHandle.read(buffer, offset, avail.toInt())
+            readCount = synchronized(ioLock) {
+                if (closed) throw IOException("Stream closed")
+                val fileHandle = ensureRandomAccessFile(state.localPath)
+                fileHandle.seek(position)
+                fileHandle.read(buffer, offset, avail.toInt())
+            }
             if (readCount > 0) break
             if (state.isCompleted || (totalSize > 0L && position >= totalSize)) {
                 return C.RESULT_END_OF_INPUT
@@ -330,14 +343,17 @@ class TdLibVideoDataSource(
             if (state.localPath.isEmpty()) {
                 throw IOException("Chunk ${part.index} local path unavailable")
             }
-            val fileHandle = ensureRandomAccessFile(state.localPath)
             val avail = if (state.isCompleted) {
                 boundedMax
             } else {
                 (state.downloadOffset + state.downloadedPrefixSize - localOffset).coerceIn(1L, boundedMax)
             }
-            fileHandle.seek(localOffset)
-            readCount = fileHandle.read(buffer, offset, avail.toInt())
+            readCount = synchronized(ioLock) {
+                if (closed) throw IOException("Stream closed")
+                val fileHandle = ensureRandomAccessFile(state.localPath)
+                fileHandle.seek(localOffset)
+                fileHandle.read(buffer, offset, avail.toInt())
+            }
             if (readCount > 0) break
             chunkStates.remove(part.index)
             attempt++
@@ -425,16 +441,22 @@ class TdLibVideoDataSource(
         cachedState = null
         chunkStates.clear()
         chunkInfos.clear()
-        openedPath = null
-        try {
-            raf?.close()
-        } catch (_: IOException) {
-        } finally {
-            raf = null
-            if (opened) {
-                opened = false
-                transferEnded()
+        var ended = false
+        synchronized(ioLock) {
+            openedPath = null
+            try {
+                raf?.close()
+            } catch (_: IOException) {
+            } finally {
+                raf = null
+                if (opened) {
+                    opened = false
+                    ended = true
+                }
             }
+        }
+        if (ended) {
+            transferEnded()
         }
     }
 

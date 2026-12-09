@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,7 @@ fun ZoomableImagePage(
     val animatedRotation by animateFloatAsState(targetValue = rotationDegrees, label = "photo_rotation")
     var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     var decodeFailed by remember(path) { mutableStateOf(false) }
+    var animatedFileExists by remember(path) { mutableStateOf(false) }
     val context = LocalContext.current
     val isAnimatedFormat = remember(path) {
         val ext = File(path).extension.lowercase()
@@ -125,10 +127,29 @@ fun ZoomableImagePage(
     }
     val sharedLoader = remember(context) { Coil.imageLoader(context) }
 
+    DisposableEffect(path) {
+        onDispose {
+            val prev = bitmap
+            bitmap = null
+            if (prev != null && !prev.isRecycled) {
+                prev.recycle()
+            }
+        }
+    }
+
     LaunchedEffect(path, isAnimatedFormat) {
-        if (isAnimatedFormat) return@LaunchedEffect
+        val prev = bitmap
         bitmap = null
+        if (prev != null && !prev.isRecycled) {
+            prev.recycle()
+        }
         decodeFailed = false
+        if (isAnimatedFormat) {
+            val exists = withContext(Dispatchers.IO) { File(path).isFile }
+            animatedFileExists = exists
+            if (!exists) decodeFailed = true
+            return@LaunchedEffect
+        }
         val decoded = withContext(Dispatchers.IO) { decodeSampledBitmap(path, 2048, 2048) }
         if (decoded != null) {
             bitmap = decoded
@@ -146,7 +167,24 @@ fun ZoomableImagePage(
     ) {
         val bmp = bitmap
         when {
-            isAnimatedFormat && File(path).isFile -> {
+            decodeFailed -> {
+                Box(contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Filled.BrokenImage,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.ui_viewer_image_error),
+                            color = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+            isAnimatedFormat && animatedFileExists -> {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(File(path))
@@ -165,23 +203,6 @@ fun ZoomableImagePage(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-            }
-            decodeFailed -> {
-                Box(contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Filled.BrokenImage,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.size(48.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.ui_viewer_image_error),
-                            color = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
             }
             else -> {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)

@@ -744,7 +744,7 @@ fun BatchExportProgressDialog(
                             (state.completedCount + 1).coerceAtMost(state.totalCount),
                             state.totalCount,
                         ),
-                        style = TgTypography.Mono,
+                        style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -828,7 +828,9 @@ fun BatchExportResultDialog(
         },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -863,6 +865,7 @@ fun BatchExportResultDialog(
                                 Text(
                                     text = failure.relativePath.ifBlank { failure.fileName },
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -914,7 +917,12 @@ fun BatchExportResultDialog(
                             autoCorrectEnabled = false,
                         ),
                         keyboardActions = KeyboardActions(
-                            onDone = { onRetryFailed(retryPass.takeIf { it.isNotBlank() }) },
+                            onDone = {
+                                val trimmed = retryPass.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onRetryFailed(trimmed)
+                                }
+                            },
                         ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -924,8 +932,10 @@ fun BatchExportResultDialog(
         },
         confirmButton = {
             if (state.failedItems.isNotEmpty()) {
+                val canRetry = !hasWrongPass || retryPass.isNotBlank()
                 Button(
-                    onClick = { onRetryFailed(retryPass.takeIf { it.isNotBlank() }) },
+                    enabled = canRetry,
+                    onClick = { onRetryFailed(retryPass.trim().takeIf { it.isNotEmpty() }) },
                     shape = TgShapes.Large,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {

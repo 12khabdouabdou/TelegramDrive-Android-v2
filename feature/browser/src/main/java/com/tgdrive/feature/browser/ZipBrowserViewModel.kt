@@ -52,6 +52,7 @@ data class ZipBrowserUiState(
     val extractingEntry: String? = null,
     val unlockedPassword: String? = null,
     val resolvedLocalPath: String? = null,
+    val loadedLocalPath: String? = null,
     val archiveFileName: String = "",
     val extractingAll: Boolean = false,
     val statusMessage: String? = null,
@@ -99,7 +100,7 @@ class ZipBrowserViewModel
             currentMessageId = messageId
             if (chatId != 0L) {
                 val pinned = offlinePinStore.getPinnedFilePathSync(chatId, messageId)
-                    ?.takeIf { File(it).isFile }
+                    ?.takeIf { f -> File(f).let { it.isFile && it.length() > 0L } }
                 if (pinned != null) {
                     _state.update { it.copy(resolvedLocalPath = pinned, remotePreviewOnly = false) }
                     viewModelScope.launch(dispatchers.io) {
@@ -109,21 +110,33 @@ class ZipBrowserViewModel
                     return
                 }
             }
-            if (downloadManager.findItem(chatId, messageId) != null) {
-                viewModelScope.launch(dispatchers.io) {
-                    val cached = if (chatId != 0L) {
-                        runCatching { fileCacheDao.getById(chatId, messageId) }.getOrNull()
-                    } else {
-                        runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == messageId } }.getOrNull()
+            val existingDl = downloadManager.findItem(chatId, messageId)
+            if (existingDl != null) {
+                val isStaleDone = existingDl.status == DownloadStatus.DONE &&
+                    existingDl.localPath?.let(::File)?.let { it.isFile && it.length() > 0L } != true
+                if (!isStaleDone) {
+                    viewModelScope.launch(dispatchers.io) {
+                        val cached = if (chatId != 0L) {
+                            runCatching { fileCacheDao.getById(chatId, messageId) }.getOrNull()
+                        } else {
+                            runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == messageId } }.getOrNull()
+                        }
+                        if (cached != null) {
+                            currentChatId = cached.chatId
+                            refreshSplitPartsState(cached.chatId, cached.fileName)
+                        }
                     }
-                    if (cached != null) {
-                        currentChatId = cached.chatId
-                        refreshSplitPartsState(cached.chatId, cached.fileName)
-                    }
+                    return
                 }
-                return
             }
             viewModelScope.launch(dispatchers.io) {
+                val existing = downloadManager.findItem(chatId, messageId)
+                if (existing != null &&
+                    existing.status == DownloadStatus.DONE &&
+                    existing.localPath?.let(::File)?.let { it.isFile && it.length() > 0L } != true
+                ) {
+                    downloadManager.dismiss(existing.chatId, existing.id)
+                }
                 val cached = if (chatId != 0L) {
                     runCatching { fileCacheDao.getById(chatId, messageId) }.getOrNull()
                 } else {
@@ -134,13 +147,19 @@ class ZipBrowserViewModel
                 isVaultHinted = cached.isEncryptedVault
                 refreshSplitPartsState(cached.chatId, cached.fileName)
                 offlinePinStore.getPinnedFilePathSync(cached.chatId, cached.messageId)
-                    ?.takeIf { File(it).isFile }
+                    ?.takeIf { f -> File(f).let { it.isFile && it.length() > 0L } }
                     ?.let { pinned ->
                         _state.update { it.copy(resolvedLocalPath = pinned, remotePreviewOnly = false) }
                         return@launch
                     }
-                if (downloadManager.findItem(cached.chatId, cached.messageId) != null) {
-                    return@launch
+                val cachedDl = downloadManager.findItem(cached.chatId, cached.messageId)
+                if (cachedDl != null) {
+                    val staleCachedDone = cachedDl.status == DownloadStatus.DONE &&
+                        cachedDl.localPath?.let(::File)?.let { it.isFile && it.length() > 0L } != true
+                    if (!staleCachedDone) {
+                        return@launch
+                    }
+                    downloadManager.dismiss(cachedDl.chatId, cachedDl.id)
                 }
                 if (currentZipPath == null && cached.remoteId.isNotBlank() && detectedSplitSiblings.isEmpty()) {
                     val remoteEntries = runCatching {
@@ -153,6 +172,7 @@ class ZipBrowserViewModel
                                 loading = false,
                                 error = null,
                                 zipReady = true,
+                                loadedLocalPath = null,
                                 remotePreviewOnly = true,
                                 archiveFileName = cached.fileName,
                                 passwordRequired = remoteEntries.any { e -> e.isEncrypted },
@@ -162,6 +182,47 @@ class ZipBrowserViewModel
                         return@launch
                     }
                 }
+                if (cached.remoteId.isNotEmpty()) {
+                    downloadManager.enqueue(
+                        DownloadItem(
+                            id = cached.messageId,
+                            chatId = cached.chatId,
+                            remoteId = cached.remoteId,
+                            fileName = cached.fileName,
+                            totalBytes = cached.fileSize,
+                        ),
+                    )
+                }
+            }
+        }
+
+        fun forceRedownloadArchive() {
+            val chatId = currentChatId
+            val msgId = currentMessageId
+            if (msgId == 0L) return
+            viewModelScope.launch(dispatchers.io) {
+                downloadManager.findItem(chatId, msgId)?.let { existing ->
+                    downloadManager.dismiss(existing.chatId, existing.id)
+                }
+                currentZipPath = null
+                _state.update {
+                    it.copy(
+                        entries = emptyList(),
+                        loading = false,
+                        zipReady = false,
+                        loadedLocalPath = null,
+                        resolvedLocalPath = null,
+                        remotePreviewOnly = false,
+                        error = null,
+                    )
+                }
+                val cached = if (chatId != 0L) {
+                    runCatching { fileCacheDao.getById(chatId, msgId) }.getOrNull()
+                } else {
+                    runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == msgId } }.getOrNull()
+                } ?: return@launch
+                currentChatId = cached.chatId
+                currentZipName = cached.fileName
                 if (cached.remoteId.isNotEmpty()) {
                     downloadManager.enqueue(
                         DownloadItem(
@@ -219,7 +280,6 @@ class ZipBrowserViewModel
             viewModelScope.launch(dispatchers.io) {
                 _state.update { it.copy(loading = true, error = null) }
                 try {
-                    val entries = zipLister.listEntries(zipPath)
                     val resolvedChatId = if (chatId != 0L) {
                         chatId
                     } else if (messageId != 0L) {
@@ -229,6 +289,27 @@ class ZipBrowserViewModel
                     } else {
                         0L
                     }
+                    val archiveFile = File(zipPath)
+                    if (!archiveFile.isFile || archiveFile.length() == 0L) {
+                        if (messageId != 0L) {
+                            downloadManager.findItem(resolvedChatId, messageId)?.let { stale ->
+                                downloadManager.dismiss(stale.chatId, stale.id)
+                            }
+                            currentZipPath = null
+                            _state.update {
+                                it.copy(
+                                    loading = false,
+                                    zipReady = false,
+                                    loadedLocalPath = null,
+                                    resolvedLocalPath = null,
+                                    error = null,
+                                )
+                            }
+                            ensureArchiveQueued(resolvedChatId, messageId)
+                            return@launch
+                        }
+                    }
+                    val entries = zipLister.listEntries(zipPath)
                     if (resolvedChatId != 0L) {
                         currentChatId = resolvedChatId
                         refreshSplitPartsState(resolvedChatId, currentZipName)
@@ -256,6 +337,7 @@ class ZipBrowserViewModel
                             loading = false,
                             error = null,
                             zipReady = true,
+                            loadedLocalPath = zipPath,
                             remotePreviewOnly = false,
                             archiveFileName = currentZipName,
                             passwordRequired = hasEncrypted,
@@ -267,7 +349,14 @@ class ZipBrowserViewModel
                     throw e
                 } catch (t: Throwable) {
                     Log.w("ZipBrowser: load failed", t)
-                    _state.update { it.copy(loading = false, error = t.message ?: "Failed to read ZIP") }
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            zipReady = false,
+                            loadedLocalPath = null,
+                            error = t.message ?: "Failed to read ZIP",
+                        )
+                    }
                 }
             }
         }

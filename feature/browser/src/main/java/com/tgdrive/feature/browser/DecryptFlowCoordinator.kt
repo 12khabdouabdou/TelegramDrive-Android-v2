@@ -133,6 +133,7 @@ internal class DecryptFlowCoordinator(
     fun decrypt(
         passphrase: String?,
         saveToDownloads: Boolean,
+        onSuccess: (() -> Unit)? = null,
     ) {
         val current = _dialog.value ?: return
         val localFile = current.localFile
@@ -153,6 +154,7 @@ internal class DecryptFlowCoordinator(
                 )
             ) {
                 is DecryptOutcome.Success -> {
+                    onSuccess?.invoke()
                     _dialog.value = null
                     if (saveToDownloads) {
                         onSavedMessage("Saved decrypted file: ${outcome.displayName}")

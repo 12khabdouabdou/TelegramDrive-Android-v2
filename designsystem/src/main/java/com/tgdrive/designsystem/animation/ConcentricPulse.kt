@@ -55,10 +55,10 @@ fun ConcentricPulse(
     }
 
     Box(
-        modifier = modifier.size((maxRadius + coreRadius) * 2),
+        modifier = modifier.size(maxRadius * 2),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size((maxRadius + coreRadius) * 2)) {
+        Canvas(modifier = Modifier.size(maxRadius * 2)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val corePx = coreRadius.toPx()
             val maxPx = maxRadius.toPx()

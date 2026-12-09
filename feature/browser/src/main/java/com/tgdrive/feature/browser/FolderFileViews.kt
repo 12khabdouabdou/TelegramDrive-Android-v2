@@ -28,16 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,15 +58,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.memory.MemoryCache
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.ui.fileTypeIcon
+import com.tgdrive.core.ui.fileTypeVisual
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -361,7 +355,7 @@ internal fun FileGridCell(
                 if (partBadge != null) {
                     Text(
                         text = partBadge,
-                        fontSize = 10.sp,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         modifier = Modifier
@@ -650,9 +644,9 @@ internal fun FileListRow(
             if (partBadge != null) {
                 Text(
                     text = partBadge,
-                    fontSize = 10.sp,
+                    style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
                         .padding(end = 6.dp)
                         .clip(TgShapes.Small)
@@ -715,19 +709,8 @@ internal fun FileListRow(
 }
 
 internal fun iconFor(mime: String?, fileName: String): ImageVector =
-    when (classifyFile(mime, fileName)) {
-        FileBucket.IMAGES -> Icons.Filled.Image
-        FileBucket.VIDEOS -> Icons.Filled.VideoFile
-        FileBucket.AUDIO -> Icons.Filled.MusicNote
-        FileBucket.PDF -> Icons.Filled.PictureAsPdf
-        FileBucket.ARCHIVES -> Icons.Filled.FolderZip
-        else -> Icons.Filled.InsertDriveFile
-    }
+    fileTypeIcon(classifyFile(mime, fileName))
 
 @Composable
 internal fun tintFor(mime: String?, fileName: String): Color =
-    when (classifyFile(mime, fileName)) {
-        FileBucket.IMAGES -> MaterialTheme.colorScheme.primary
-        FileBucket.VIDEOS -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    fileTypeVisual(classifyFile(mime, fileName)).tint

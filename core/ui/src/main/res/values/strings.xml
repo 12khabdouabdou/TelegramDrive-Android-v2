@@ -139,4 +139,6 @@
     <string name="batch_export_retry_passphrase_hint">Passphrase for failed encrypted files</string>
     <string name="batch_export_done">Done</string>
     <string name="upload_crop_error">Could not load or save image</string>
+    <string name="upload_scan_page_options">Page options</string>
+    <string name="upload_scan_rotation_badge">%1$d°</string>
 </resources>

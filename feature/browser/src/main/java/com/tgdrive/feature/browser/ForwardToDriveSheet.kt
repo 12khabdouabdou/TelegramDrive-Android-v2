@@ -22,8 +22,6 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -53,6 +51,7 @@ import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.telegram.TelegramFolder
 import com.tgdrive.core.telegram.TelegramMessage
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.CancellationException
@@ -118,13 +117,6 @@ fun ForwardToDriveSheet(
         }
     }
 
-    val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -160,21 +152,10 @@ fun ForwardToDriveSheet(
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(destinationFolders, key = { it.channelId }) { dest ->
-                        val selected = activeTargetChatId == dest.channelId
-                        FilterChip(
-                            selected = selected,
+                        EditorialPillChip(
+                            selected = activeTargetChatId == dest.channelId,
                             onClick = { activeTargetChatId = dest.channelId },
-                            label = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = if (selected) null else {
-                                FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = false,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = dest.title,
                         )
                     }
                 }
@@ -210,9 +191,8 @@ fun ForwardToDriveSheet(
             if (filteredSourceChats.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(filteredSourceChats, key = { it.chatId }) { chat ->
-                        val selected = selectedChat?.chatId == chat.chatId
-                        FilterChip(
-                            selected = selected,
+                        EditorialPillChip(
+                            selected = selectedChat?.chatId == chat.chatId,
                             onClick = {
                                 selectedChat = chat
                                 selectedMessageIds = emptySet()
@@ -228,17 +208,7 @@ fun ForwardToDriveSheet(
                                     }
                                 }
                             },
-                            label = { Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = if (selected) null else {
-                                FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = false,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = chat.title,
                         )
                     }
                 }

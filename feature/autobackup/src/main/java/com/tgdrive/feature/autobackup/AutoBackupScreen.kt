@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
@@ -57,17 +57,16 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -79,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +95,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -109,12 +108,15 @@ import com.tgdrive.core.datastore.BackupSchedule
 import com.tgdrive.core.datastore.BackupUploadOrder
 import com.tgdrive.designsystem.animation.ConcentricPulse
 import com.tgdrive.designsystem.editorial.EditorialHeader
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.EditorialRadioRow
+import com.tgdrive.designsystem.editorial.EditorialSectionCard
 import com.tgdrive.designsystem.editorial.EditorialSwitchRow
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
@@ -138,6 +140,10 @@ fun AutoBackupScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val runUnavailableMsg = stringResource(R.string.backup_run_unavailable)
+    val retryUnavailableMsg = stringResource(R.string.backup_retry_unavailable)
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
@@ -145,8 +151,8 @@ fun AutoBackupScreen(
     var pendingEnableEncryptAll by remember { mutableStateOf(false) }
     var pendingEncryptFolderUri by remember { mutableStateOf<String?>(null) }
     var targetOverrideUri by remember { mutableStateOf<String?>(null) }
+    var removeFolderConfirmTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var permissionVersion by remember { mutableIntStateOf(0) }
-    var dismissBatteryBanner by remember { mutableStateOf(false) }
     var ignoringBatteryOpt by remember {
         mutableStateOf(isIgnoringBatteryOptimizations(context))
     }
@@ -252,9 +258,11 @@ fun AutoBackupScreen(
 
     if (showPassphraseDialog) {
         BackupPassphraseDialog(
-            onSavePassphrase = { passphrase ->
+            onSavePassphrase = { passphrase, forceReplace ->
+                vm.saveVaultPassphrase(passphrase, forceReplace = forceReplace)
+            },
+            onSaved = {
                 showPassphraseDialog = false
-                vm.setVaultPassphrase(passphrase)
                 if (pendingEnableEncryptAll) {
                     pendingEnableEncryptAll = false
                     vm.setEncryptAll(true)
@@ -268,6 +276,57 @@ fun AutoBackupScreen(
                 pendingEnableEncryptAll = false
                 pendingEncryptFolderUri = null
                 showPassphraseDialog = false
+            },
+        )
+    }
+
+    removeFolderConfirmTarget?.let { (uriStr, displayName) ->
+        AlertDialog(
+            onDismissRequest = { removeFolderConfirmTarget = null },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    stringResource(R.string.backup_remove_folder_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.backup_remove_folder_msg, displayName),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.contentResolver.releasePersistableUriPermission(
+                                Uri.parse(uriStr),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        }
+                        permissionVersion++
+                        vm.removeFolderUri(uriStr)
+                        removeFolderConfirmTarget = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.backup_remove_folder_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { removeFolderConfirmTarget = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -286,7 +345,12 @@ fun AutoBackupScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     EditorialRadioRow(
                         title = stringResource(R.string.backup_folder_target_default),
                         selected = customTargetId == null,
@@ -337,9 +401,15 @@ fun AutoBackupScreen(
 
     val lastLog = state.history.firstOrNull()
 
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { scaffoldPadding ->
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .padding(scaffoldPadding)
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -452,26 +522,6 @@ fun AutoBackupScreen(
             }
         }
 
-        // ---- OEM Background battery optimization warning banner
-        if (prefs.backupEnabled && !ignoringBatteryOpt && !dismissBatteryBanner) {
-            item {
-                BatteryOptimizationBanner(
-                    onAllowBackground = {
-                        val pkgUri = Uri.parse("package:${context.packageName}")
-                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
-                        val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-                        runCatching { context.startActivity(directIntent) }
-                            .onFailure {
-                                runCatching { context.startActivity(fallbackIntent) }
-                                    .onFailure { runCatching { context.startActivity(detailsIntent) } }
-                            }
-                    },
-                    onDismiss = { dismissBatteryBanner = true },
-                )
-            }
-        }
-
         // ---- Sync history shortcut
         item {
             ShortcutCard(
@@ -519,18 +569,9 @@ fun AutoBackupScreen(
                     hasPermissionIssue = brokenPermUri != null,
                     hasDestinationReady = hasDestinationReady,
                     ignoringBatteryOpt = ignoringBatteryOpt,
-                    onAddFolder = { pickFolderLauncher.launch(brokenPermUri?.let(Uri::parse)) },
-                    onFixBattery = {
-                        val pkgUri = Uri.parse("package:${context.packageName}")
-                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
-                        val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-                        runCatching { context.startActivity(directIntent) }
-                            .onFailure {
-                                runCatching { context.startActivity(fallbackIntent) }
-                                    .onFailure { runCatching { context.startActivity(detailsIntent) } }
-                            }
-                    },
+                    onAddFolder = { pickFolderLauncher.launch(null) },
+                    onFixPermission = { pickFolderLauncher.launch(brokenPermUri?.let(Uri::parse)) },
+                    onFixBattery = { openBatteryOptimizationSettings(context) },
                 )
             }
 
@@ -541,7 +582,11 @@ fun AutoBackupScreen(
                     isJobActive = activeJob?.phase?.isActive == true,
                     hasFolders = prefs.backupFolderUris.isNotEmpty(),
                     onToggleSchedulePaused = vm::setPaused,
-                    onRunNow = { vm.runNow() },
+                    onRunNow = {
+                        if (!vm.runNow()) {
+                            scope.launch { snackbarHostState.showSnackbar(runUnavailableMsg) }
+                        }
+                    },
                     onCancelActive = { vm.cancelActive() },
                 )
             }
@@ -552,7 +597,9 @@ fun AutoBackupScreen(
                     lastLog = lastLog,
                     isJobActive = activeJob?.phase?.isActive == true,
                     onRetryFailed = { paths, sourceJobId ->
-                        vm.retryFailed(paths, sourceJobId = sourceJobId)
+                        if (!vm.retryFailed(paths, sourceJobId = sourceJobId)) {
+                            scope.launch { snackbarHostState.showSnackbar(retryUnavailableMsg) }
+                        }
                     },
                     onOpenHistory = onOpenHistory,
                 )
@@ -612,10 +659,10 @@ fun AutoBackupScreen(
                             val sortedUris = remember(prefs.backupFolderUris) { prefs.backupFolderUris.sorted() }
                             sortedUris.forEach { uriStr ->
                                 val parsed = remember(uriStr) { Uri.parse(uriStr) }
-                                val displayName = remember(uriStr) {
-                                    runCatching { DocumentFile.fromTreeUri(context, parsed)?.name }.getOrNull()
-                                        ?: Uri.decode(uriStr).substringAfterLast(':').substringAfterLast('/').ifBlank { uriStr }
-                                }
+                                val displayName = state.folderDisplayNames[uriStr]
+                                    ?: remember(uriStr) {
+                                        Uri.decode(uriStr).substringAfterLast(':').substringAfterLast('/').ifBlank { uriStr }
+                                    }
                                 val perm = persistedPermissions[uriStr]
                                 val hasRead = perm?.isReadPermission == true
                                 val missingWrite = prefs.backupDeleteAfterUpload && perm?.isWritePermission != true
@@ -675,10 +722,10 @@ fun AutoBackupScreen(
                                                     modifier = Modifier.heightIn(min = 48.dp),
                                                 ) {
                                                     Text(
-                                                        text = stringResource(R.string.backup_fix_permission),
+                                                        text = stringResource(R.string.backup_fix_permission_cta),
                                                         style = TgTypography.Caption,
                                                         color = MaterialTheme.colorScheme.error,
-                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontWeight = FontWeight.Bold,
                                                     )
                                                 }
                                             } else if (missingWrite) {
@@ -735,14 +782,7 @@ fun AutoBackupScreen(
                                         }
                                         IconButton(
                                             onClick = {
-                                                runCatching {
-                                                    context.contentResolver.releasePersistableUriPermission(
-                                                        parsed,
-                                                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                                                    )
-                                                }
-                                                permissionVersion++
-                                                vm.removeFolderUri(uriStr)
+                                                removeFolderConfirmTarget = uriStr to displayName
                                             },
                                             modifier = Modifier.size(48.dp),
                                         ) {
@@ -764,7 +804,8 @@ fun AutoBackupScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FOLDER_PRESET_SPECS.forEach { (labelRes, docId) ->
-                                    AssistChip(
+                                    EditorialPillChip(
+                                        selected = false,
                                         onClick = {
                                             val hintUri = runCatching {
                                                 DocumentsContract.buildDocumentUri(
@@ -774,20 +815,10 @@ fun AutoBackupScreen(
                                             }.getOrNull()
                                             pickFolderLauncher.launch(hintUri)
                                         },
-                                        shape = TgShapes.Pill,
-                                        colors = AssistChipDefaults.assistChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        border = AssistChipDefaults.assistChipBorder(
-                                            enabled = true,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                        ),
                                         leadingIcon = {
                                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         },
-                                        label = { Text(stringResource(labelRes)) },
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        label = stringResource(labelRes),
                                     )
                                 }
                             }
@@ -809,7 +840,7 @@ fun AutoBackupScreen(
 
             // ---- Backup destination
             item {
-                SectionCard(stringResource(R.string.backup_target)) {
+                EditorialSectionCard(stringResource(R.string.backup_target)) {
                     EditorialRadioRow(
                         title = stringResource(R.string.backup_target_saved),
                         selected = prefs.backupTargetFolderId <= 0,
@@ -827,7 +858,7 @@ fun AutoBackupScreen(
 
             // ---- Schedule + Time Window
             item {
-                SectionCard(stringResource(R.string.backup_schedule)) {
+                EditorialSectionCard(stringResource(R.string.backup_schedule)) {
                     BackupSchedule.entries.forEach { sched ->
                         val label = when (sched) {
                             BackupSchedule.ON_CHANGE -> stringResource(R.string.backup_schedule_on_change)
@@ -894,13 +925,14 @@ fun AutoBackupScreen(
                         onChange = vm::setWifiOnly,
                     )
                     if (!prefs.backupWifiOnly) {
-                        SectionCard(stringResource(R.string.backup_cellular_quota_title)) {
+                        EditorialSectionCard(stringResource(R.string.backup_cellular_quota_title)) {
                             val todayKey = remember { LocalDate.now().toString() }
                             val usedToday = if (prefs.backupCellularUsageDay == todayKey) prefs.backupCellularUsedBytes else 0L
+                            val unlimitedLbl = stringResource(R.string.backup_quota_unlimited)
                             val limitLabel = if (prefs.backupCellularDailyLimitMb <= 0) {
-                                stringResource(R.string.backup_quota_unlimited)
+                                unlimitedLbl
                             } else {
-                                "${prefs.backupCellularDailyLimitMb} MB"
+                                stringResource(R.string.backup_mb_suffix, prefs.backupCellularDailyLimitMb)
                             }
                             Text(
                                 text = stringResource(R.string.backup_cellular_used_today, usedToday.toHumanSize(), limitLabel),
@@ -911,7 +943,9 @@ fun AutoBackupScreen(
                             ChipSelectorRow(
                                 options = listOf(0, 50, 100, 250, 500),
                                 selected = prefs.backupCellularDailyLimitMb,
-                                labelFor = { if (it == 0) "∞" else "$it MB" },
+                                labelFor = { mb ->
+                                    if (mb == 0) unlimitedLbl else stringResource(R.string.backup_mb_suffix, mb)
+                                },
                                 onSelect = vm::setCellularDailyLimitMb,
                             )
                         }
@@ -930,11 +964,11 @@ fun AutoBackupScreen(
                         checked = prefs.backupChargingOnly,
                         onChange = vm::setChargingOnly,
                     )
-                    SectionCard(stringResource(R.string.backup_min_battery_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_min_battery_title)) {
                         ChipSelectorRow(
                             options = listOf(15, 25, 40),
                             selected = prefs.backupMinBatteryPercent,
-                            labelFor = { "$it%" },
+                            labelFor = { pct -> stringResource(R.string.backup_percent_suffix, pct) },
                             onSelect = vm::setMinBatteryPercent,
                         )
                     }
@@ -945,7 +979,7 @@ fun AutoBackupScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(text = stringResource(R.string.backup_smart_options))
-                    SectionCard(stringResource(R.string.backup_upload_order_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_upload_order_title)) {
                         val newestLbl = stringResource(R.string.backup_order_newest)
                         val oldestLbl = stringResource(R.string.backup_order_oldest)
                         val smallestLbl = stringResource(R.string.backup_order_smallest)
@@ -962,7 +996,7 @@ fun AutoBackupScreen(
                             onSelect = vm::setUploadOrder,
                         )
                     }
-                    SectionCard(stringResource(R.string.backup_media_filter_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_media_filter_title)) {
                         val allFilesLbl = stringResource(R.string.backup_filter_all)
                         val mediaLbl = stringResource(R.string.backup_filter_media)
                         val photosLbl = stringResource(R.string.backup_filter_photos)
@@ -979,7 +1013,7 @@ fun AutoBackupScreen(
                             onSelect = vm::setMediaFilter,
                         )
                     }
-                    SectionCard(stringResource(R.string.backup_quality_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_quality_title)) {
                         val origLbl = stringResource(R.string.backup_quality_original)
                         val saverLbl = stringResource(R.string.backup_quality_saver)
                         ChipSelectorRow(
@@ -994,7 +1028,7 @@ fun AutoBackupScreen(
                             onSelect = vm::setQuality,
                         )
                     }
-                    SectionCard(stringResource(R.string.backup_max_file_size_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_max_file_size_title)) {
                         val accountMaxLbl = stringResource(R.string.backup_max_size_account)
                         val oneGbLbl = stringResource(R.string.backup_max_size_1gb)
                         ChipSelectorRow(
@@ -1004,7 +1038,7 @@ fun AutoBackupScreen(
                                 when (mb) {
                                     0 -> accountMaxLbl
                                     1024 -> oneGbLbl
-                                    else -> "$mb MB"
+                                    else -> stringResource(R.string.backup_mb_suffix, mb)
                                 }
                             },
                             onSelect = vm::setMaxFileSizeMb,
@@ -1093,7 +1127,7 @@ fun AutoBackupScreen(
                     } else {
                         stringResource(R.string.backup_key_mode_unset)
                     }
-                    SectionCard(stringResource(R.string.backup_key_mode_title)) {
+                    EditorialSectionCard(stringResource(R.string.backup_key_mode_title)) {
                         Surface(
                             shape = TgShapes.Large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1147,7 +1181,7 @@ fun AutoBackupScreen(
                             onChange = vm::setZipIncremental,
                         )
                     }
-                    SectionCard(stringResource(R.string.backup_exclude_patterns)) {
+                    EditorialSectionCard(stringResource(R.string.backup_exclude_patterns)) {
                         OutlinedTextField(
                             value = excludeDraft,
                             onValueChange = { excludeDraft = it },
@@ -1171,6 +1205,7 @@ fun AutoBackupScreen(
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
     }
 }
 
@@ -1230,20 +1265,53 @@ private fun ShortcutCard(
 
 @Composable
 private fun BackupPassphraseDialog(
-    onSavePassphrase: (String) -> Unit,
+    onSavePassphrase: suspend (passphrase: String, forceReplace: Boolean) -> AutoBackupViewModel.PassVaultSaveOutcome,
+    onSaved: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var showPwd by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var cloudMismatch by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val errEmpty = stringResource(R.string.backup_passphrase_error_empty)
     val errShort = stringResource(R.string.backup_passphrase_error_short)
     val errMismatch = stringResource(R.string.backup_passphrase_error_mismatch)
+    val errCloudMismatch = stringResource(R.string.backup_passphrase_cloud_mismatch)
+    val errSaveFailed = stringResource(R.string.backup_passphrase_save_failed)
+
+    fun submit(forceReplace: Boolean) {
+        when {
+            passphrase.isBlank() -> error = errEmpty
+            passphrase.length < 8 -> error = errShort
+            passphrase != confirm -> error = errMismatch
+            busy -> Unit
+            else -> {
+                busy = true
+                error = null
+                scope.launch {
+                    val outcome = onSavePassphrase(passphrase, forceReplace)
+                    busy = false
+                    when (outcome) {
+                        AutoBackupViewModel.PassVaultSaveOutcome.SAVED -> onSaved()
+                        AutoBackupViewModel.PassVaultSaveOutcome.CLOUD_MISMATCH -> {
+                            cloudMismatch = true
+                            error = errCloudMismatch
+                        }
+                        AutoBackupViewModel.PassVaultSaveOutcome.FAILED -> {
+                            error = errSaveFailed
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         shape = TgShapes.XXLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
@@ -1269,8 +1337,10 @@ private fun BackupPassphraseDialog(
                     value = passphrase,
                     onValueChange = {
                         passphrase = it
+                        cloudMismatch = false
                         error = null
                     },
+                    enabled = !busy,
                     label = { Text(stringResource(R.string.backup_passphrase_label)) },
                     singleLine = true,
                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1300,8 +1370,10 @@ private fun BackupPassphraseDialog(
                     value = confirm,
                     onValueChange = {
                         confirm = it
+                        cloudMismatch = false
                         error = null
                     },
+                    enabled = !busy,
                     label = { Text(stringResource(R.string.backup_passphrase_confirm)) },
                     singleLine = true,
                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1310,6 +1382,7 @@ private fun BackupPassphraseDialog(
                         autoCorrectEnabled = false,
                         imeAction = ImeAction.Done,
                     ),
+                    keyboardActions = KeyboardActions(onDone = { submit(forceReplace = false) }),
                     modifier = Modifier.fillMaxWidth(),
                     shape = TgShapes.Large,
                 )
@@ -1320,22 +1393,31 @@ private fun BackupPassphraseDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    when {
-                        passphrase.isBlank() -> error = errEmpty
-                        passphrase.length < 8 -> error = errShort
-                        passphrase != confirm -> error = errMismatch
-                        else -> onSavePassphrase(passphrase)
-                    }
-                },
+                enabled = !busy,
+                onClick = { submit(forceReplace = cloudMismatch) },
                 shape = TgShapes.Large,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.backup_save), fontWeight = FontWeight.Bold)
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text(
+                        stringResource(
+                            if (cloudMismatch) R.string.backup_passphrase_replace_anyway
+                            else R.string.backup_save,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         },
         dismissButton = {
             TextButton(
+                enabled = !busy,
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
@@ -1346,75 +1428,12 @@ private fun BackupPassphraseDialog(
 }
 
 @Composable
-private fun BatteryOptimizationBanner(
-    onAllowBackground: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.BatteryAlert,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.backup_battery_opt_title),
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.backup_dismiss),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.backup_battery_opt_desc),
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = onAllowBackground,
-                shape = TgShapes.Large,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.backup_allow_background))
-            }
-        }
-    }
-}
-
-@Composable
 private fun <T> ChipSelectorRow(
     options: List<T>,
     selected: T,
-    labelFor: (T) -> String,
+    labelFor: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1422,21 +1441,10 @@ private fun <T> ChipSelectorRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { option ->
-            val isSelected = option == selected
-            FilterChip(
-                selected = isSelected,
+            EditorialPillChip(
+                selected = option == selected,
                 onClick = { onSelect(option) },
-                label = { Text(labelFor(option)) },
-                shape = TgShapes.Pill,
-                colors = chipColors,
-                border = if (isSelected) null else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
+                label = labelFor(option),
             )
         }
     }
@@ -1452,13 +1460,6 @@ private fun ScheduleTimePickerDialog(
     var hour by remember { mutableIntStateOf(initialHour) }
     var minute by remember { mutableIntStateOf(initialMinute) }
 
-    val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = TgShapes.XXLarge,
@@ -1471,30 +1472,24 @@ private fun ScheduleTimePickerDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(2 to 0, 3 to 0, 7 to 0, 23 to 0).forEach { (h, m) ->
-                        val isSelected = hour == h && minute == m
-                        FilterChip(
-                            selected = isSelected,
+                        EditorialPillChip(
+                            selected = hour == h && minute == m,
                             onClick = {
                                 hour = h
                                 minute = m
                             },
-                            label = { Text(String.format(Locale.US, "%02d:%02d", h, m)) },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = if (isSelected) null else {
-                                FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = false,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = String.format(Locale.US, "%02d:%02d", h, m),
                         )
                     }
                 }
@@ -1560,22 +1555,16 @@ private fun ScheduleTimePickerDialog(
     )
 }
 
-@Composable
-private fun SectionCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionLabel(text = title, modifier = Modifier.padding(bottom = 8.dp))
-        Surface(
-            shape = TgShapes.XLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) { content() }
+private fun openBatteryOptimizationSettings(context: android.content.Context) {
+    val pkgUri = Uri.parse("package:${context.packageName}")
+    val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+    val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+    runCatching { context.startActivity(directIntent) }
+        .onFailure {
+            runCatching { context.startActivity(fallbackIntent) }
+                .onFailure { runCatching { context.startActivity(detailsIntent) } }
         }
-    }
 }
 
 private fun isIgnoringBatteryOptimizations(context: android.content.Context): Boolean {

@@ -2,7 +2,6 @@ package com.tgdrive.feature.player
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -44,17 +42,15 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,7 +64,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,7 +88,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -105,6 +99,7 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.ui.InlineVideoPlayerView
 import com.tgdrive.core.ui.InlineVideoSource
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.SwipeDismissGalleryPager
 import com.tgdrive.core.ui.ZoomableImagePage
 import com.tgdrive.designsystem.theme.TgShapes
@@ -144,7 +139,6 @@ fun ImagePlayerScreen(
     var showChrome by remember(chatId, messageId) { mutableStateOf(true) }
     var isCurrentZoomed by remember { mutableStateOf(false) }
     var showExifSheet by remember { mutableStateOf(false) }
-    var showCropDialog by remember { mutableStateOf(false) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var inlineVideoMuted by remember { mutableStateOf(true) }
     var exifInfo by remember { mutableStateOf<ImageExifInfo?>(null) }
@@ -217,8 +211,8 @@ fun ImagePlayerScreen(
     }
 
     val activeRef = pages.getOrNull(pagerState.currentPage) ?: pages.first()
-    SecureWindowForSensitiveEntry(
-        isSensitive = activeRef.entity?.isLocked == true || activeRef.entity?.isEncryptedVault == true,
+    SecureWindowEffect(
+        enabled = activeRef.entity?.isLocked == true || activeRef.entity?.isEncryptedVault == true,
     )
     val activePath = remember(activeRef, downloadState.items) {
         vm.getLocalPath(activeRef.messageId, activeRef.chatId)
@@ -255,7 +249,9 @@ fun ImagePlayerScreen(
             val isDownloading =
                 downloadItem?.status == DownloadStatus.DOWNLOADING ||
                     downloadItem?.status == DownloadStatus.QUEUED
-            val isFailed = downloadItem?.status == DownloadStatus.FAILED
+            val isPaused = downloadItem?.status == DownloadStatus.PAUSED
+            val isFailed = downloadItem?.status == DownloadStatus.FAILED ||
+                downloadItem?.status == DownloadStatus.CANCELLED
             val downloadProgress = downloadItem?.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
             val fileReady = pagePath != null
 
@@ -338,6 +334,34 @@ fun ImagePlayerScreen(
                         onTap = { showChrome = !showChrome },
                         rotationDegrees = rotations[ref.chatId to ref.messageId] ?: 0f,
                     )
+                }
+                isPaused -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Pause,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.player_download_paused),
+                            color = Color.White,
+                            style = TgTypography.Display.bodyMedium,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.player_download_resume))
+                        }
+                    }
                 }
                 isFailed -> {
                     Column(
@@ -518,20 +542,6 @@ fun ImagePlayerScreen(
                 }
                 if (!activeIsVideo && activePath != null) {
                     IconButton(
-                        onClick = { showCropDialog = true },
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    ) {
-                        Icon(
-                            Icons.Filled.Crop,
-                            contentDescription = stringResource(R.string.player_crop_title),
-                            tint = Color.White,
-                        )
-                    }
-                    IconButton(
                         onClick = {
                             val key = activeRef.chatId to activeRef.messageId
                             val next = (rotations[key] ?: 0f) + 90f
@@ -657,12 +667,15 @@ fun ImagePlayerScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             scope.launch {
                                 val nextLocked = vm.toggleVaultLock(entity)
-                                Toast.makeText(context, vaultHiddenToast, Toast.LENGTH_SHORT).show()
                                 if (nextLocked) {
                                     val remaining = siblings.filterNot {
                                         it.chatId == entity.chatId && it.messageId == entity.messageId
                                     }
-                                    if (remaining.isEmpty()) onBack() else siblings = remaining
+                                    if (remaining.isEmpty()) {
+                                        onBack()
+                                        return@launch
+                                    }
+                                    siblings = remaining
                                 } else {
                                     siblings = siblings.map { ref ->
                                         if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
@@ -672,6 +685,7 @@ fun ImagePlayerScreen(
                                         }
                                     }
                                 }
+                                snackbarHostState.showSnackbar(vaultHiddenToast)
                             }
                         },
                     )
@@ -690,7 +704,9 @@ fun ImagePlayerScreen(
                                 val remaining = siblings.filterNot {
                                     it.chatId == entity.chatId && it.messageId == entity.messageId
                                 }
-                                siblings = remaining
+                                if (remaining.isNotEmpty()) {
+                                    siblings = remaining
+                                }
                                 val res = snackbarHostState.showSnackbar(
                                     message = trashedMsg,
                                     actionLabel = undoTrashLabel,
@@ -698,11 +714,13 @@ fun ImagePlayerScreen(
                                 )
                                 if (res == SnackbarResult.ActionPerformed) {
                                     vm.restoreFromTrash(entity)
-                                    val restoredList = remaining.toMutableList().apply {
-                                        add(removedIdx.coerceIn(0, size), removedRef)
+                                    if (remaining.isNotEmpty()) {
+                                        val restoredList = remaining.toMutableList().apply {
+                                            add(removedIdx.coerceIn(0, size), removedRef)
+                                        }
+                                        siblings = restoredList
+                                        pagerState.scrollToPage(removedIdx.coerceIn(0, restoredList.lastIndex))
                                     }
-                                    siblings = restoredList
-                                    pagerState.scrollToPage(removedIdx.coerceIn(0, restoredList.lastIndex))
                                 } else if (remaining.isEmpty()) {
                                     onBack()
                                 }
@@ -722,99 +740,6 @@ fun ImagePlayerScreen(
         )
     }
 
-    if (showCropDialog && activePath != null) {
-        var aspectChoice by remember { mutableStateOf<Float?>(null) }
-        var saving by remember { mutableStateOf(false) }
-        val activeRotation = rotations[activeRef.chatId to activeRef.messageId] ?: 0f
-        AlertDialog(
-            onDismissRequest = { if (!saving) showCropDialog = false },
-            shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text(stringResource(R.string.player_crop_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "${activeRef.entity?.fileName ?: ""} · ${(activeRotation % 360f).toInt()}°",
-                        style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val chipColors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                        listOf(
-                            null to stringResource(R.string.player_crop_original),
-                            1f to "1:1",
-                            4f / 3f to "4:3",
-                            16f / 9f to "16:9",
-                        ).forEach { (ratio, label) ->
-                            val selected = aspectChoice == ratio
-                            FilterChip(
-                                selected = selected,
-                                shape = TgShapes.Pill,
-                                colors = chipColors,
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                onClick = { aspectChoice = ratio },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !saving,
-                    shape = TgShapes.Large,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            val outName = vm.saveCroppedCopyToDownloads(
-                                sourcePath = activePath,
-                                originalName = activeRef.entity?.fileName ?: "photo.jpg",
-                                rotationDeg = activeRotation,
-                                targetAspect = aspectChoice,
-                            )
-                            saving = false
-                            showCropDialog = false
-                            val msg = if (outName != null) {
-                                context.getString(R.string.player_crop_saved, outName)
-                            } else {
-                                context.getString(R.string.player_crop_failed)
-                            }
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.player_crop_save_btn))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !saving,
-                    onClick = { showCropDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.player_back))
-                }
-            },
-        )
-    }
-
     if (showEditorSheet && activePath != null) {
         val targetEntity = activeRef.entity
         val targetChatId = targetEntity?.chatId ?: activeRef.chatId
@@ -827,22 +752,16 @@ fun ImagePlayerScreen(
                 dispatchers = vm.editorDispatchers,
                 onExportDownloads = { file, name ->
                     val ok = vm.exportLocalFileToDownloads(file, name, "video/mp4")
-                    Toast.makeText(
-                        context,
-                        context.getString(
-                            if (ok) R.string.player_saved_trimmed_copy else R.string.player_export_failed,
-                        ),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    val msg = context.getString(
+                        if (ok) R.string.player_saved_trimmed_copy else R.string.player_export_failed,
+                    )
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                     ok
                 },
                 onSaveCopyToDrive = { file, name ->
                     vm.uploadEditedMediaFile(targetChatId, file, name, "video/mp4", targetVpath)
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.player_uploading_trimmed_copy),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    val msg = context.getString(R.string.player_uploading_trimmed_copy)
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                 },
                 onDismiss = { showEditorSheet = false },
             )
@@ -854,22 +773,16 @@ fun ImagePlayerScreen(
                 dispatchers = vm.editorDispatchers,
                 onExportDownloads = { file, name ->
                     val ok = vm.exportLocalFileToDownloads(file, name, "image/jpeg")
-                    Toast.makeText(
-                        context,
-                        context.getString(
-                            if (ok) R.string.player_saved_edited_copy else R.string.player_export_failed,
-                        ),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    val msg = context.getString(
+                        if (ok) R.string.player_saved_edited_copy else R.string.player_export_failed,
+                    )
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                     ok
                 },
                 onSaveCopyToDrive = { file, name ->
                     vm.uploadEditedMediaFile(targetChatId, file, name, "image/jpeg", targetVpath)
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.player_uploading_edited_copy),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    val msg = context.getString(R.string.player_uploading_edited_copy)
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                 },
                 onDismiss = { showEditorSheet = false },
             )
@@ -1015,7 +928,8 @@ fun ImagePlayerScreen(
                                         ref
                                     }
                                 }
-                                Toast.makeText(context, noteSavedMsg, Toast.LENGTH_SHORT).show()
+                                showExifSheet = false
+                                scope.launch { snackbarHostState.showSnackbar(noteSavedMsg) }
                             }
                         },
                     ) {
@@ -1054,7 +968,7 @@ private fun ViewerActionItem(
         )
         Text(
             text = label,
-            fontSize = 11.sp,
+            style = TgTypography.Caption,
             color = effectiveTint,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

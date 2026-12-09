@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -71,8 +70,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -117,7 +114,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -127,6 +123,7 @@ import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlin.math.roundToInt
@@ -770,7 +767,7 @@ fun PhotosTimelineScreen(
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
                         item(key = "device_media_toggle") {
-                            FilterChip(
+                            EditorialPillChip(
                                 selected = state.showLocalDeviceMedia,
                                 onClick = {
                                     if (!state.showLocalDeviceMedia && !LocalMediaScanner.hasMediaReadPermission(context)) {
@@ -794,22 +791,7 @@ fun PhotosTimelineScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                 },
-                                label = { Text(stringResource(R.string.photos_device_media)) },
-                                shape = TgShapes.Pill,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                border = if (state.showLocalDeviceMedia) null else {
-                                    FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = stringResource(R.string.photos_device_media),
                             )
                         }
                         items(TimelineZoomLevel.entries, key = { "z_${it.name}" }) { zLevel ->
@@ -818,31 +800,15 @@ fun PhotosTimelineScreen(
                                 TimelineZoomLevel.MONTH -> R.string.photos_zoom_month
                                 TimelineZoomLevel.YEAR -> R.string.photos_zoom_year
                             }
-                            val zSelected = state.zoomLevel == zLevel
-                            FilterChip(
-                                selected = zSelected,
+                            EditorialPillChip(
+                                selected = state.zoomLevel == zLevel,
                                 onClick = { vm.setZoomLevel(zLevel) },
-                                label = { Text(stringResource(zLabelRes)) },
-                                shape = TgShapes.Pill,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                                border = if (zSelected) null else {
-                                    FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = stringResource(zLabelRes),
                             )
                         }
                         if (state.sections.size >= 2) {
                             item(key = "jump_month") {
-                                FilterChip(
+                                EditorialPillChip(
                                     selected = false,
                                     onClick = { showMonthJump = true },
                                     leadingIcon = {
@@ -852,18 +818,7 @@ fun PhotosTimelineScreen(
                                             modifier = Modifier.size(16.dp),
                                         )
                                     },
-                                    label = { Text(stringResource(R.string.photos_jump_month_btn)) },
-                                    shape = TgShapes.Pill,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        labelColor = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    label = stringResource(R.string.photos_jump_month_btn),
                                 )
                             }
                         }
@@ -875,26 +830,10 @@ fun PhotosTimelineScreen(
                                 MediaFilter.FAVORITES -> R.string.photos_filter_favorites
                                 MediaFilter.OFFLINE -> R.string.photos_filter_offline
                             }
-                            val selected = state.filter == filter
-                            FilterChip(
-                                selected = selected,
+                            EditorialPillChip(
+                                selected = state.filter == filter,
                                 onClick = { vm.setFilter(filter) },
-                                label = { Text(stringResource(labelRes)) },
-                                shape = TgShapes.Pill,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                                border = if (selected) null else {
-                                    FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = false,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                label = stringResource(labelRes),
                             )
                         }
                     }
@@ -1145,7 +1084,7 @@ fun PhotosTimelineScreen(
                                                 }
                                                 .width(6.dp)
                                                 .height(36.dp)
-                                                .clip(RoundedCornerShape(3.dp))
+                                                .clip(TgShapes.Pill)
                                                 .background(
                                                     MaterialTheme.colorScheme.primary.copy(
                                                         alpha = if (scrubberDragging) 0.9f else 0.45f,
@@ -1167,7 +1106,7 @@ fun PhotosTimelineScreen(
                                                             ).roundToInt(),
                                                     )
                                                 }
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(TgShapes.Large)
                                                 .background(MaterialTheme.colorScheme.primaryContainer)
                                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                                         ) {
@@ -1414,7 +1353,7 @@ private fun PhotosLiveBackupPill(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -1426,6 +1365,7 @@ private fun PhotosLiveBackupPill(
             },
             border = if (backupProgress.active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
+                .weight(1f, fill = false)
                 .heightIn(min = 48.dp)
                 .clip(TgShapes.Pill)
                 .semantics { contentDescription = openBackupCd }
@@ -1462,10 +1402,13 @@ private fun PhotosLiveBackupPill(
                         style = TgTypography.Tabular,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
+        Spacer(Modifier.weight(1f))
         Surface(
             shape = TgShapes.Pill,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1491,6 +1434,8 @@ private fun PhotosLiveBackupPill(
                     style = TgTypography.Caption,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -1809,8 +1754,7 @@ private fun MediaGridTile(
                 if (!durationLabel.isNullOrBlank()) {
                     Text(
                         text = durationLabel,
-                        style = TgTypography.Tabular,
-                        fontSize = 10.sp,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
                     )
@@ -1906,7 +1850,7 @@ private fun DeviceMediaHybridStrip(
                             text = stringResource(
                                 if (isSynced) R.string.photos_source_synced else R.string.photos_source_local,
                             ),
-                            fontSize = 9.sp,
+                            style = TgTypography.Caption,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isSynced) {
                                 MaterialTheme.colorScheme.onPrimaryContainer

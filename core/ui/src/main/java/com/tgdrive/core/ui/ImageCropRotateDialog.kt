@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.BitmapUtils
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +135,7 @@ fun ImageCropRotateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -175,6 +177,7 @@ fun ImageCropRotateDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
+                        enabled = !saving,
                         onClick = { rotationDeg = (rotationDeg - 90f + 360f) % 360f },
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -186,11 +189,12 @@ fun ImageCropRotateDialog(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = "${rotationDeg.toInt()}°",
-                        style = TgTypography.Mono,
+                        style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(12.dp))
                     IconButton(
+                        enabled = !saving,
                         onClick = { rotationDeg = (rotationDeg + 90f) % 360f },
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -213,11 +217,11 @@ fun ImageCropRotateDialog(
                         4f / 3f to "4:3",
                         16f / 9f to "16:9",
                     ).forEach { (ratio, label) ->
-                        FilterChip(
+                        EditorialPillChip(
                             selected = aspectRatio == ratio,
+                            enabled = !saving,
                             onClick = { aspectRatio = ratio },
-                            label = { Text(label) },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = label,
                         )
                     }
                 }

@@ -26,8 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.telegram.TelegramFolder
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -167,12 +166,6 @@ fun MoveToFolderSheet(
                 val segs = remember(currentVirtualPath) {
                     currentVirtualPath.trim('/').split('/').filter { it.isNotEmpty() }
                 }
-                val chipColors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -180,39 +173,17 @@ fun MoveToFolderSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val rootSelected = currentVirtualPath.isEmpty()
-                    FilterChip(
-                        selected = rootSelected,
+                    EditorialPillChip(
+                        selected = currentVirtualPath.isEmpty(),
                         onClick = { currentVirtualPath = "" },
-                        label = { Text(selectedChat?.title ?: "") },
-                        shape = TgShapes.Pill,
-                        colors = chipColors,
-                        border = if (rootSelected) null else {
-                            FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = false,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = selectedChat?.title ?: "",
                     )
                     segs.forEachIndexed { idx, seg ->
                         val pathUpTo = segs.take(idx + 1).joinToString("/")
-                        val segSelected = idx == segs.lastIndex
-                        FilterChip(
-                            selected = segSelected,
+                        EditorialPillChip(
+                            selected = idx == segs.lastIndex,
                             onClick = { currentVirtualPath = pathUpTo },
-                            label = { Text(seg) },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = if (segSelected) null else {
-                                FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = false,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = seg,
                         )
                     }
                 }

@@ -28,7 +28,8 @@ object TgColors {
 
     // ── Dark Accents ──
     val Primary = Color(0xFFF5A623)            // warm amber — signature primary accent
-    val PrimaryContainer = Color(0xFFFFD17A)
+    val OnPrimaryContainerDark = Color(0xFFFFD17A)
+    val PrimaryContainer = OnPrimaryContainerDark // backward-compat alias
     val PrimaryContainerDark = Color(0xFF2B200D)
     val OnPrimary = Color(0xFF1A1100)
     val Secondary = Color(0xFF94A3B8)          // quiet slate — subdued secondary

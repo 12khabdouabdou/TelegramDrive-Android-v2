@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -364,10 +365,12 @@ fun CacheSettingsScreen(
                         )
                     }
                     Text(
-                        text = "  " + stringResource(R.string.settings_clear_cache),
+                        text = stringResource(R.string.settings_clear_cache),
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

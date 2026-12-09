@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
@@ -17,7 +18,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +46,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadEncryptionSpec
+import com.tgdrive.core.zip.ZipCompressionMode
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -60,8 +62,10 @@ class UploadSecurityState internal constructor(
 ) {
     var encrypt by mutableStateOf(false)
     var useSavedPassphrase by mutableStateOf(hasSavedPassphrase)
+    var userTouchedUseSaved by mutableStateOf(false)
     var saveAsPassVault by mutableStateOf(false)
     var wifiOnly by mutableStateOf(defaultWifiOnly)
+    var userTouchedWifiOnly by mutableStateOf(false)
     var password by mutableStateOf("")
     var confirm by mutableStateOf("")
     var showPassword by mutableStateOf(false)
@@ -119,10 +123,14 @@ fun rememberUploadSecurityState(
         )
     }
     LaunchedEffect(hasSavedPassphrase) {
-        state.useSavedPassphrase = hasSavedPassphrase
+        if (!state.userTouchedUseSaved || !hasSavedPassphrase) {
+            state.useSavedPassphrase = hasSavedPassphrase
+        }
     }
     LaunchedEffect(defaultWifiOnly) {
-        state.wifiOnly = defaultWifiOnly
+        if (!state.userTouchedWifiOnly) {
+            state.wifiOnly = defaultWifiOnly
+        }
     }
     return state
 }
@@ -133,6 +141,7 @@ fun ConflictStrategyRow(
     onSelect: (UploadConflictStrategy) -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    enabled: Boolean = true,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title != null) {
@@ -149,23 +158,68 @@ fun ConflictStrategyRow(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            EditorialPillChip(
                 selected = selected == UploadConflictStrategy.SKIP,
                 onClick = { onSelect(UploadConflictStrategy.SKIP) },
-                label = { Text(stringResource(R.string.upload_conflict_skip)) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                enabled = enabled,
+                label = stringResource(R.string.upload_conflict_skip),
             )
-            FilterChip(
+            EditorialPillChip(
                 selected = selected == UploadConflictStrategy.KEEP_BOTH,
                 onClick = { onSelect(UploadConflictStrategy.KEEP_BOTH) },
-                label = { Text(stringResource(R.string.upload_conflict_keep_both)) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                enabled = enabled,
+                label = stringResource(R.string.upload_conflict_keep_both),
             )
-            FilterChip(
+            EditorialPillChip(
                 selected = selected == UploadConflictStrategy.REPLACE,
                 onClick = { onSelect(UploadConflictStrategy.REPLACE) },
-                label = { Text(stringResource(R.string.upload_conflict_replace)) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                enabled = enabled,
+                label = stringResource(R.string.upload_conflict_replace),
+            )
+        }
+    }
+}
+
+@Composable
+fun ZipCompressionModeRow(
+    selected: ZipCompressionMode,
+    onSelect: (ZipCompressionMode) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = stringResource(R.string.upload_zip_compression_label),
+    enabled: Boolean = true,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = TgTypography.Caption,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            EditorialPillChip(
+                selected = selected == ZipCompressionMode.SMART,
+                onClick = { onSelect(ZipCompressionMode.SMART) },
+                enabled = enabled,
+                label = stringResource(R.string.upload_zip_comp_smart),
+            )
+            EditorialPillChip(
+                selected = selected == ZipCompressionMode.STORE,
+                onClick = { onSelect(ZipCompressionMode.STORE) },
+                enabled = enabled,
+                label = stringResource(R.string.upload_zip_comp_store),
+            )
+            EditorialPillChip(
+                selected = selected == ZipCompressionMode.DEFLATE,
+                onClick = { onSelect(ZipCompressionMode.DEFLATE) },
+                enabled = enabled,
+                label = stringResource(R.string.upload_zip_comp_deflate),
             )
         }
     }
@@ -179,6 +233,8 @@ fun UploadSecuritySection(
     encryptTitle: String = stringResource(R.string.upload_zip_password_protect),
     encryptSubtitle: String? = stringResource(R.string.upload_zip_encrypt_desc),
     showWifiOnly: Boolean = true,
+    enabled: Boolean = true,
+    onSubmit: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -187,6 +243,7 @@ fun UploadSecuritySection(
             .clip(TgShapes.Large)
             .toggleable(
                 value = state.encrypt,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = {
                     state.encrypt = it
@@ -220,7 +277,7 @@ fun UploadSecuritySection(
                 )
             }
         }
-        Switch(checked = state.encrypt, onCheckedChange = null)
+        Switch(checked = state.encrypt, enabled = enabled, onCheckedChange = null)
     }
 
     if (state.encrypt) {
@@ -230,26 +287,27 @@ fun UploadSecuritySection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            EditorialPillChip(
                 selected = state.useSavedPassphrase,
-                enabled = hasSavedPassphrase,
+                enabled = enabled && hasSavedPassphrase,
                 onClick = {
                     if (hasSavedPassphrase) {
+                        state.userTouchedUseSaved = true
                         state.useSavedPassphrase = true
                         state.error = null
                     }
                 },
-                label = { Text(stringResource(R.string.upload_encrypt_vault_key)) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                label = stringResource(R.string.upload_encrypt_vault_key),
             )
-            FilterChip(
+            EditorialPillChip(
                 selected = !state.useSavedPassphrase,
+                enabled = enabled,
                 onClick = {
+                    state.userTouchedUseSaved = true
                     state.useSavedPassphrase = false
                     state.error = null
                 },
-                label = { Text(stringResource(R.string.upload_encrypt_custom_password)) },
-                modifier = Modifier.heightIn(min = 48.dp),
+                label = stringResource(R.string.upload_encrypt_custom_password),
             )
         }
         if (state.useSavedPassphrase) {
@@ -265,6 +323,7 @@ fun UploadSecuritySection(
                     state.password = it
                     state.error = null
                 },
+                enabled = enabled,
                 label = { Text(stringResource(R.string.upload_zip_password)) },
                 singleLine = true,
                 visualTransformation = if (state.showPassword) {
@@ -307,6 +366,7 @@ fun UploadSecuritySection(
                     state.confirm = it
                     state.error = null
                 },
+                enabled = enabled,
                 label = { Text(stringResource(R.string.upload_zip_confirm)) },
                 singleLine = true,
                 visualTransformation = if (state.showPassword) {
@@ -319,6 +379,7 @@ fun UploadSecuritySection(
                     imeAction = ImeAction.Done,
                     autoCorrectEnabled = false,
                 ),
+                keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke() }),
                 modifier = Modifier.fillMaxWidth(),
                 shape = TgShapes.Large,
             )
@@ -331,6 +392,7 @@ fun UploadSecuritySection(
                         .clip(TgShapes.Medium)
                         .toggleable(
                             value = state.saveAsPassVault,
+                            enabled = enabled,
                             role = Role.Checkbox,
                             onValueChange = {
                                 state.saveAsPassVault = it
@@ -338,7 +400,7 @@ fun UploadSecuritySection(
                             },
                         ),
                 ) {
-                    Checkbox(checked = state.saveAsPassVault, onCheckedChange = null)
+                    Checkbox(checked = state.saveAsPassVault, enabled = enabled, onCheckedChange = null)
                     Text(
                         stringResource(R.string.upload_encrypt_save_as_passvault),
                         style = TgTypography.Caption,
@@ -357,8 +419,12 @@ fun UploadSecuritySection(
                 .clip(TgShapes.Large)
                 .toggleable(
                     value = state.wifiOnly,
+                    enabled = enabled,
                     role = Role.Switch,
-                    onValueChange = { state.wifiOnly = it },
+                    onValueChange = {
+                        state.userTouchedWifiOnly = true
+                        state.wifiOnly = it
+                    },
                 )
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -385,7 +451,7 @@ fun UploadSecuritySection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = state.wifiOnly, onCheckedChange = null)
+            Switch(checked = state.wifiOnly, enabled = enabled, onCheckedChange = null)
         }
     }
 

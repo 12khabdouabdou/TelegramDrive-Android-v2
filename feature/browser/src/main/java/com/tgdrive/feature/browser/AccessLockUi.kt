@@ -232,6 +232,23 @@ fun SetAccessPasswordDialog(
     val tooShortMsg = stringResource(R.string.access_lock_password_short, AccessLockManager.MIN_PASSWORD_LENGTH)
     val mismatchMsg = stringResource(R.string.access_lock_password_mismatch)
     val needAuthMsg = stringResource(R.string.access_lock_need_method)
+    val submitSave = {
+        val trimmed = password.trim()
+        when {
+            trimmed.isNotEmpty() && trimmed.length < AccessLockManager.MIN_PASSWORD_LENGTH -> {
+                errorMsg = tooShortMsg
+            }
+            trimmed.isNotEmpty() && trimmed != confirm.trim() -> {
+                errorMsg = mismatchMsg
+            }
+            trimmed.isEmpty() && !hasExistingPassword && !(biometricAvailable && useFingerprint) -> {
+                errorMsg = needAuthMsg
+            }
+            else -> {
+                onSave(trimmed.ifEmpty { null }, useFingerprint)
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -274,6 +291,11 @@ fun SetAccessPasswordDialog(
                         autoCorrectEnabled = false,
                         imeAction = if (password.isNotEmpty() || !hasExistingPassword) ImeAction.Next else ImeAction.Done,
                     ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (password.isEmpty() && hasExistingPassword) submitSave()
+                        },
+                    ),
                     trailingIcon = {
                         IconButton(
                             onClick = { showPass = !showPass },
@@ -306,6 +328,7 @@ fun SetAccessPasswordDialog(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Done,
                         ),
+                        keyboardActions = KeyboardActions(onDone = { submitSave() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -347,23 +370,7 @@ fun SetAccessPasswordDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    val trimmed = password.trim()
-                    when {
-                        trimmed.isNotEmpty() && trimmed.length < AccessLockManager.MIN_PASSWORD_LENGTH -> {
-                            errorMsg = tooShortMsg
-                        }
-                        trimmed.isNotEmpty() && trimmed != confirm.trim() -> {
-                            errorMsg = mismatchMsg
-                        }
-                        trimmed.isEmpty() && !hasExistingPassword && !(biometricAvailable && useFingerprint) -> {
-                            errorMsg = needAuthMsg
-                        }
-                        else -> {
-                            onSave(trimmed.ifEmpty { null }, useFingerprint)
-                        }
-                    }
-                },
+                onClick = submitSave,
                 shape = TgShapes.Large,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {

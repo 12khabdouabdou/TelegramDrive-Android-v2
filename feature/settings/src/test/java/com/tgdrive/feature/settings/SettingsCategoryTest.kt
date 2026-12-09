@@ -20,4 +20,15 @@ class SettingsCategoryTest {
         assertTrue(SettingsCategory.SECURITY.includes(SettingsCategory.SECURITY))
         assertFalse(SettingsCategory.SECURITY.includes(SettingsCategory.ACCOUNT))
     }
+
+    @Test
+    fun `last unlock method guard blocks removal when locks are active without fallback`() {
+        assertFalse(canRemoveAccessPassword(hasAnyLocks = true, biometricUsable = false))
+        assertTrue(canRemoveAccessPassword(hasAnyLocks = true, biometricUsable = true))
+        assertTrue(canRemoveAccessPassword(hasAnyLocks = false, biometricUsable = false))
+
+        assertFalse(canDisableBiometricUnlock(hasAnyLocks = true, hasAccessPassword = false))
+        assertTrue(canDisableBiometricUnlock(hasAnyLocks = true, hasAccessPassword = true))
+        assertTrue(canDisableBiometricUnlock(hasAnyLocks = false, hasAccessPassword = false))
+    }
 }

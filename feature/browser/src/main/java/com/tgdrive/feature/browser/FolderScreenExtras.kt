@@ -406,7 +406,7 @@ internal fun handleFileTap(
     onOpenVideo: (Long, Long) -> Unit,
     onOpenImage: (Long, Long) -> Unit,
     onOpenPdf: (Long, Long) -> Unit,
-    onOpenZip: (Long) -> Unit,
+    onOpenZip: (Long, Long) -> Unit,
     onOpenText: (Long, Long) -> Unit,
     context: Context,
     noAppMessage: String,
@@ -420,8 +420,7 @@ internal fun handleFileTap(
             vm.startDecryptFlow(item)
         }
         bucket == FileBucket.ARCHIVES && item.fileName.lowercase().endsWith(".zip") -> {
-            if (localPath == null) vm.downloadFile(item)
-            onOpenZip(messageId)
+            onOpenZip(item.chatId, messageId)
         }
         bucket == FileBucket.VIDEOS -> {
             onOpenVideo(item.chatId, messageId)

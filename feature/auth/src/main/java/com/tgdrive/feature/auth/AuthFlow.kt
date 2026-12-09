@@ -107,6 +107,20 @@ internal fun authStepProgress(step: AuthStep): Pair<Int, Int> = when (step) {
  * step backtracking, password visibility toggle, and loading feedback.
  */
 @Composable
+private fun AuthState.resolvedError(): String? {
+    val resId = errorRes
+    return if (resId != null) {
+        if (errorArgs.isNotEmpty()) {
+            stringResource(resId, *errorArgs.toTypedArray())
+        } else {
+            stringResource(resId)
+        }
+    } else {
+        error
+    }
+}
+
+@Composable
 fun AuthFlow(
     vm: AuthViewModel = hiltViewModel(),
 ) {
@@ -116,7 +130,7 @@ fun AuthFlow(
         state.step != AuthStep.Done
 
     BackHandler(enabled = canStepBack && !state.loading) {
-        vm.goToPhone()
+        vm.goBackStep()
     }
 
     Box(
@@ -148,7 +162,7 @@ fun AuthFlow(
                 Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.CenterStart) {
                     if (canStepBack) {
                         IconButton(
-                            onClick = vm::goToPhone,
+                            onClick = vm::goBackStep,
                             enabled = !state.loading,
                             modifier = Modifier.size(48.dp),
                         ) {
@@ -425,7 +439,7 @@ private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
         enabled = !state.loading,
         modifier = Modifier.focusRequester(hashFocus),
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_api_save),
         loading = state.loading,
@@ -452,7 +466,7 @@ private fun ColumnScope.PhoneForm(state: AuthState, vm: AuthViewModel) {
         textStyle = TgTypography.Tabular.copy(fontSize = 16.sp),
         enabled = !state.loading,
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_phone_continue),
         loading = state.loading,
@@ -574,7 +588,7 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
             color = MaterialTheme.colorScheme.error,
         )
     }
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_phone_continue),
         loading = state.loading,
@@ -602,6 +616,7 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
         ) {
             Text(
                 text = resendLabel,
+                style = TgTypography.Display.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = if (canResend) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -637,7 +652,7 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
         if (state.qrLink.isBlank()) {
             null
         } else {
-            runCatching { QRCodeWriter().encode(state.qrLink, BarcodeFormat.QR_CODE, 48, 48) }.getOrNull()
+            runCatching { QRCodeWriter().encode(state.qrLink, BarcodeFormat.QR_CODE, 0, 0) }.getOrNull()
         }
     }
 
@@ -723,7 +738,7 @@ private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
             }
         }
     }
-    ErrorBanner(error = state.error ?: localNotice, onDismiss = {
+    ErrorBanner(error = state.resolvedError() ?: localNotice, onDismiss = {
         localNotice = null
         vm.clearError()
     })
@@ -808,7 +823,7 @@ private fun ColumnScope.EmailAddressForm(state: AuthState, vm: AuthViewModel) {
         onImeAction = vm::submitEmail,
         enabled = !state.loading,
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_phone_continue),
         loading = state.loading,
@@ -851,7 +866,7 @@ private fun ColumnScope.EmailCodeForm(state: AuthState, vm: AuthViewModel) {
         textStyle = TgTypography.Mono.copy(fontSize = 18.sp, letterSpacing = 4.sp),
         enabled = !state.loading,
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_phone_continue),
         loading = state.loading,
@@ -912,7 +927,7 @@ private fun ColumnScope.PasswordForm(state: AuthState, vm: AuthViewModel) {
         onToggleReveal = { reveal = !reveal },
         enabled = !state.loading,
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_password_continue),
         loading = state.loading,
@@ -965,7 +980,7 @@ private fun ColumnScope.RegistrationForm(state: AuthState, vm: AuthViewModel) {
         enabled = !state.loading,
         modifier = Modifier.focusRequester(lastNameFocus),
     )
-    ErrorBanner(error = state.error, onDismiss = vm::clearError)
+    ErrorBanner(error = state.resolvedError(), onDismiss = vm::clearError)
     AuthButton(
         text = stringResource(R.string.auth_registration_submit),
         loading = state.loading,

@@ -378,4 +378,50 @@ class ZipUploaderChunkedTest {
         assertThat(previousVol?.exists()).isFalse()
         assertThat(splitDir.listFiles().orEmpty().filter { it.isFile }).isEmpty()
     }
+
+    @Test
+    fun `listEntriesStrict reads encrypted and standard zip entries`(@TempDir tmp: File) {
+        val plainZip = File(tmp, "plain.zip")
+        java.util.zip.ZipOutputStream(plainZip.outputStream()).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("docs/"))
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("docs/note.txt"))
+            zos.write("hello zip".toByteArray())
+            zos.closeEntry()
+        }
+        val plainEntries = ZipUploader.listEntriesStrict(plainZip.absolutePath)
+        assertThat(plainEntries.map { it.name }).containsExactly("docs/", "docs/note.txt")
+        assertThat(plainEntries.none { it.isEncrypted }).isTrue()
+
+        val encSrc = File(tmp, "secret.txt").apply { writeText("top secret") }
+        val encZip = File(tmp, "enc.zip")
+        ZipUploader.zipFiles(
+            files = listOf(encSrc),
+            destZip = encZip,
+            password = "strong-password-123",
+        )
+        val encEntries = ZipUploader.listEntriesStrict(encZip.absolutePath)
+        assertThat(encEntries).hasSize(1)
+        assertThat(encEntries.single().name).isEqualTo("secret.txt")
+        assertThat(encEntries.single().isEncrypted).isTrue()
+    }
+
+    @Test
+    fun `listEntriesStrict returns emptyList only for valid empty zip and throws on missing or corrupt files`(
+        @TempDir tmp: File,
+    ) {
+        val emptyZip = File(tmp, "empty.zip")
+        java.util.zip.ZipOutputStream(emptyZip.outputStream()).close()
+        assertThat(ZipUploader.listEntriesStrict(emptyZip.absolutePath)).isEmpty()
+
+        val missing = File(tmp, "does_not_exist.zip")
+        assertThrows<Exception> {
+            ZipUploader.listEntriesStrict(missing.absolutePath)
+        }
+
+        val corrupt = File(tmp, "corrupt.zip").apply { writeBytes("not a zip archive at all".toByteArray()) }
+        assertThrows<Exception> {
+            ZipUploader.listEntriesStrict(corrupt.absolutePath)
+        }
+    }
 }

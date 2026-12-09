@@ -13,13 +13,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,9 +52,10 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,7 +67,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,16 +91,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
+import com.tgdrive.core.download.BatchExportErrorKind
 import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.BatchExportPhase
 import com.tgdrive.core.download.BatchExportState
@@ -102,17 +111,23 @@ import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.UploadStatus
 import com.tgdrive.core.download.UploadTracker
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
+import com.tgdrive.core.ui.BatchExportResultDialog
 import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.designsystem.components.EmptyState
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -128,14 +143,25 @@ class DownloadListViewModel @Inject constructor(
     private val dispatchers: DispatchersProvider,
 ) : ViewModel() {
 
-    val hasSavedBackupPassphrase: Boolean
-        get() = backupCrypto.hasVaultPassphrase()
+    private val _hasSavedBackupPassphrase = MutableStateFlow(false)
+    val hasSavedBackupPassphrase: StateFlow<Boolean> = _hasSavedBackupPassphrase.asStateFlow()
+
+    init {
+        refreshVaultPassphraseState()
+    }
+
+    fun refreshVaultPassphraseState() {
+        viewModelScope.launch(dispatchers.io) {
+            _hasSavedBackupPassphrase.value = backupCrypto.hasVaultPassphrase()
+        }
+    }
 
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
         if (clean.length < 8) return
         viewModelScope.launch(dispatchers.io) {
             backupCrypto.setVaultPassphrase(clean)
+            _hasSavedBackupPassphrase.value = backupCrypto.hasVaultPassphrase()
         }
     }
 
@@ -143,8 +169,9 @@ class DownloadListViewModel @Inject constructor(
         downloadManager.saveCompletedToDownloads(item)
     }
 
-    fun detectEncryptedFormat(file: File): EncryptedFileFormat =
+    suspend fun detectEncryptedFormat(file: File): EncryptedFileFormat = withContext(dispatchers.io) {
         uploadManager.detectEncryptedFormat(file)
+    }
 
     suspend fun decryptLocalFile(
         encryptedFile: File,
@@ -227,6 +254,8 @@ fun DownloadListScreen(
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     val uploadState by vm.uploadTracker.state.collectAsStateWithLifecycle()
     val batchExportState by vm.batchExportManager.state.collectAsStateWithLifecycle()
+    val hasSavedPassphrase by vm.hasSavedBackupPassphrase.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -235,10 +264,22 @@ fun DownloadListScreen(
     var typeFilter by rememberSaveable { mutableStateOf(TransferTypeFilter.ALL) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var overflowOpen by remember { mutableStateOf(false) }
+    var showStopAllConfirm by remember { mutableStateOf(false) }
+    var showBatchResultDialog by remember { mutableStateOf(false) }
 
     var decryptTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var decryptInProgress by remember { mutableStateOf(false) }
     var decryptError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshVaultPassphraseState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val allRows = remember(uploadState.items, downloadState.items) {
         uploadState.items.map { TransferRowUi.Upload(it) } +
@@ -287,38 +328,27 @@ fun DownloadListScreen(
     val openFailedMsg = stringResource(R.string.transfers_open_failed)
     val savedDecryptedMsg = stringResource(R.string.transfers_decrypted_saved)
     val savedDownloadsMsg = stringResource(R.string.transfers_saved_to_downloads)
-    val bottomNavPad = if (showBack) {
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    } else {
-        0.dp
+    val activeTabCount = active.size + if (batchExportState.isRunning) 1 else 0
+
+    fun resumeAllTransfers() {
+        vm.uploadManager.resumeAll()
+        val result = vm.downloadManager.resumeAll()
+        if (result.skippedWifiCount > 0) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.transfers_resume_wifi_skipped, result.skippedWifiCount),
+                )
+            }
+        }
     }
 
     fun shareLocalFile(file: File, mimeType: String?) {
-        if (!file.exists()) {
-            scope.launch { snackbarHostState.showSnackbar(openFailedMsg) }
-            return
-        }
-        val ext = file.extension.lowercase()
-        val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
-            ?: runCatching { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext) }.getOrNull()
-            ?: "*/*"
-        try {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file,
-            )
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = resolvedMime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(
-                Intent.createChooser(shareIntent, file.name)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        } catch (t: Throwable) {
-            Log.w("DownloadListScreen: share failed for ${file.name}", t)
+        val shared = ShareCopyHelper.shareFiles(
+            uiContext = context,
+            files = listOf(file to mimeType),
+            chooserTitle = file.name,
+        )
+        if (!shared) {
             scope.launch { snackbarHostState.showSnackbar(openFailedMsg) }
         }
     }
@@ -384,18 +414,21 @@ fun DownloadListScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomNavPad),
-            )
+        contentWindowInsets = if (showBack) {
+            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+        } else {
+            WindowInsets(0, 0, 0, 0)
         },
-    ) { _ ->
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState)
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding(),
         ) {
             Row(
@@ -442,10 +475,7 @@ fun DownloadListScreen(
                     }
                 } else if (hasPausedTransfers) {
                     IconButton(
-                        onClick = {
-                            vm.uploadManager.resumeAll()
-                            vm.downloadManager.resumeAll()
-                        },
+                        onClick = ::resumeAllTransfers,
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
@@ -488,8 +518,7 @@ fun DownloadListScreen(
                                     text = { Text(stringResource(R.string.transfers_resume_all)) },
                                     onClick = {
                                         overflowOpen = false
-                                        vm.uploadManager.resumeAll()
-                                        vm.downloadManager.resumeAll()
+                                        resumeAllTransfers()
                                     },
                                 )
                             }
@@ -503,8 +532,7 @@ fun DownloadListScreen(
                                     },
                                     onClick = {
                                         overflowOpen = false
-                                        vm.uploadManager.cancelAll()
-                                        vm.downloadManager.cancelAll()
+                                        showStopAllConfirm = true
                                     },
                                 )
                             }
@@ -541,7 +569,7 @@ fun DownloadListScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TabButton(
-                    label = stringResource(R.string.transfers_tab_active_count, active.size),
+                    label = stringResource(R.string.transfers_tab_active_count, activeTabCount),
                     selected = !showCompleted && typeFilter != TransferTypeFilter.FAILED,
                     onClick = {
                         showCompleted = false
@@ -568,11 +596,10 @@ fun DownloadListScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TransferTypeFilter.entries.forEach { filter ->
-                    FilterChip(
+                    EditorialPillChip(
                         selected = typeFilter == filter,
                         onClick = { typeFilter = filter },
-                        label = { Text(stringResource(filter.labelRes)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = stringResource(filter.labelRes),
                     )
                 }
             }
@@ -606,10 +633,24 @@ fun DownloadListScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            if (!showCompleted && batchExportState.isRunning) {
+            val showExportCard = batchExportState.phase != BatchExportPhase.IDLE &&
+                (!showCompleted || batchExportState.phase == BatchExportPhase.DONE)
+            if (showExportCard) {
+                val hasWrongPass = batchExportState.failures.any {
+                    it.kind == BatchExportErrorKind.WRONG_PASSPHRASE
+                }
                 ActiveBatchExportCard(
                     state = batchExportState,
+                    needsPassphraseToRetry = hasWrongPass && !hasSavedPassphrase,
                     onCancel = { vm.batchExportManager.cancel() },
+                    onRetryFailed = {
+                        if (hasWrongPass) {
+                            showBatchResultDialog = true
+                        } else {
+                            vm.batchExportManager.retryFailed()
+                        }
+                    },
+                    onDismiss = { vm.batchExportManager.dismissResult() },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
@@ -619,8 +660,7 @@ fun DownloadListScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 32.dp, vertical = 48.dp)
-                        .padding(bottom = bottomNavPad),
+                        .padding(horizontal = 32.dp, vertical = 48.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -650,14 +690,13 @@ fun DownloadListScreen(
                         Text(stringResource(R.string.transfers_clear_filters))
                     }
                 }
-            } else if (list.isEmpty() && (showCompleted || !batchExportState.isRunning)) {
+            } else if (list.isEmpty() && !showExportCard) {
                 EmptyState(
                     icon = Icons.Filled.DownloadDone,
                     title = stringResource(
                         if (showCompleted) R.string.transfers_empty_completed else R.string.transfers_empty_active,
                     ),
                     description = stringResource(R.string.transfers_empty_hint),
-                    modifier = Modifier.padding(bottom = bottomNavPad),
                 )
             } else {
                 LazyColumn(
@@ -666,7 +705,7 @@ fun DownloadListScreen(
                         start = 16.dp,
                         top = 4.dp,
                         end = 16.dp,
-                        bottom = bottomNavPad + 24.dp,
+                        bottom = 24.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -731,18 +770,65 @@ fun DownloadListScreen(
         }
     }
 
+    if (showStopAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showStopAllConfirm = false },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.transfers_stop_all_title)) },
+            text = { Text(stringResource(R.string.transfers_stop_all_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showStopAllConfirm = false
+                        vm.uploadManager.cancelAll()
+                        vm.downloadManager.cancelAll()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.transfers_stop_all_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showStopAllConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.transfers_cancel_dialog))
+                }
+            },
+        )
+    }
+
+    if (showBatchResultDialog && batchExportState.phase == BatchExportPhase.DONE) {
+        BatchExportResultDialog(
+            state = batchExportState,
+            onRetryFailed = { overridePass ->
+                showBatchResultDialog = false
+                vm.batchExportManager.retryFailed(overridePass)
+            },
+            onDismiss = {
+                showBatchResultDialog = false
+                vm.batchExportManager.dismissResult()
+            },
+        )
+    }
+
     decryptTarget?.let { target ->
         val localPath = target.localPath
         val localFile = localPath?.let(::File)
-        val detectedFmt = localFile?.let { vm.detectEncryptedFormat(it) }
+        var detectedFmt by remember(target.id, localPath) { mutableStateOf<EncryptedFileFormat?>(null) }
+        LaunchedEffect(target.id, localPath) {
+            detectedFmt = localFile?.let { vm.detectEncryptedFormat(it) }
+        }
         DecryptFileDialog(
             fileName = target.fileName,
             detectedFormat = detectedFmt,
-            hasSavedBackupPassphrase = vm.hasSavedBackupPassphrase,
+            hasSavedBackupPassphrase = hasSavedPassphrase,
             inProgress = decryptInProgress,
             errorMessage = decryptError,
-            onSaveAsVaultPassphrase = vm::saveVaultPassphrase,
-            onDecryptAndOpen = { passphrase ->
+            onDecryptAndOpen = { passphrase, saveToVault ->
                 if (localFile == null || !localFile.isFile) {
                     decryptError = openFailedMsg
                     return@DecryptFileDialog
@@ -752,6 +838,9 @@ fun DownloadListScreen(
                     decryptError = null
                     when (val outcome = vm.decryptLocalFile(localFile, target.fileName, passphrase, false, target.chatId, target.id)) {
                         is DecryptOutcome.Success -> {
+                            if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                                vm.saveVaultPassphrase(passphrase)
+                            }
                             decryptInProgress = false
                             decryptTarget = null
                             openLocalFile(outcome.file, outcome.mimeType, outcome.displayName)
@@ -767,7 +856,7 @@ fun DownloadListScreen(
                     }
                 }
             },
-            onDecryptAndSave = { passphrase ->
+            onDecryptAndSave = { passphrase, saveToVault ->
                 if (localFile == null || !localFile.isFile) {
                     decryptError = openFailedMsg
                     return@DecryptFileDialog
@@ -777,6 +866,9 @@ fun DownloadListScreen(
                     decryptError = null
                     when (val outcome = vm.decryptLocalFile(localFile, target.fileName, passphrase, true, target.chatId, target.id)) {
                         is DecryptOutcome.Success -> {
+                            if (saveToVault && passphrase != null && passphrase.length >= 8) {
+                                vm.saveVaultPassphrase(passphrase)
+                            }
                             decryptInProgress = false
                             decryptTarget = null
                             snackbarHostState.showSnackbar("$savedDecryptedMsg: ${outcome.displayName}")
@@ -835,8 +927,7 @@ private fun TabButton(
         ) {
             Text(
                 text = label,
-                fontSize = 13.sp,
-                style = TgTypography.Tabular,
+                style = TgTypography.Display.labelMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -849,22 +940,40 @@ private fun TabButton(
 @Composable
 private fun ActiveBatchExportCard(
     state: BatchExportState,
+    needsPassphraseToRetry: Boolean,
     onCancel: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val total = state.totalCount.coerceAtLeast(1)
     val overallFraction = ((state.completedCount.toFloat() + state.currentItemProgress) / total.toFloat())
         .coerceIn(0f, 1f)
+    val isDone = state.phase == BatchExportPhase.DONE
+    val hasFailures = state.failedCount > 0
     val phaseLabel = when (state.phase) {
         BatchExportPhase.DECRYPTING -> stringResource(R.string.transfers_export_decrypting)
         BatchExportPhase.SAVING -> stringResource(R.string.transfers_export_saving)
         else -> stringResource(R.string.transfers_export_downloading)
     }
+    val statusIcon = when {
+        isDone && hasFailures -> Icons.Filled.ErrorOutline
+        isDone -> Icons.Filled.CheckCircle
+        else -> Icons.Filled.SaveAlt
+    }
+    val statusTint = when {
+        isDone && hasFailures -> MaterialTheme.colorScheme.error
+        isDone -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDone && hasFailures) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -882,9 +991,9 @@ private fun ActiveBatchExportCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Filled.SaveAlt,
+                            imageVector = statusIcon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = statusTint,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -900,41 +1009,103 @@ private fun ActiveBatchExportCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val step = state.completedCount + 1
+                    val subtitle = if (isDone) {
+                        if (hasFailures) {
+                            stringResource(
+                                R.string.transfers_export_failed_summary,
+                                state.failedCount,
+                                state.destinationLabel,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.transfers_export_done_summary,
+                                state.succeededCount,
+                                state.totalCount,
+                                state.destinationLabel,
+                            )
+                        }
+                    } else {
+                        val step = (state.completedCount + 1).coerceAtMost(total)
+                        "$phaseLabel · $step/${state.totalCount} · ${state.destinationLabel}"
+                    }
                     Text(
-                        text = "$phaseLabel · $step/${state.totalCount} · ${state.destinationLabel}",
-                        style = TgTypography.Mono.copy(fontSize = TgTypography.Caption.fontSize),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = subtitle,
+                        style = TgTypography.Mono.copy(
+                            fontSize = TgTypography.Caption.fontSize,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (isDone && hasFailures) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(
-                    onClick = onCancel,
+                    onClick = if (isDone) onDismiss else onCancel,
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.transfers_cancel),
+                        contentDescription = stringResource(
+                            if (isDone) R.string.transfers_dismiss else R.string.transfers_cancel,
+                        ),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            if (state.currentRelativePath.isNotBlank()) {
-                Text(
-                    text = state.currentRelativePath,
-                    style = TgTypography.Caption,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (isDone) {
+                val firstFailure = state.failures.firstOrNull()
+                if (firstFailure != null) {
+                    Text(
+                        text = "${firstFailure.relativePath.ifBlank { firstFailure.fileName }}: ${firstFailure.detail}",
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (state.failedItems.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        OutlinedButton(
+                            onClick = onRetryFailed,
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (needsPassphraseToRetry) {
+                                        R.string.transfers_export_details
+                                    } else {
+                                        R.string.transfers_export_retry_failed
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (state.currentRelativePath.isNotBlank()) {
+                    Text(
+                        text = state.currentRelativePath,
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { overallFraction },
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(TgShapes.Pill),
                 )
             }
-            LinearProgressIndicator(
-                progress = { overallFraction },
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                strokeCap = StrokeCap.Round,
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(TgShapes.Pill),
-            )
         }
     }
 }
@@ -1339,7 +1510,9 @@ private fun UploadTransferRow(
                 }
             }
 
-            if (item.status.isActive && item.status != UploadStatus.QUEUED) {
+            if ((item.status.isActive || item.status == UploadStatus.PAUSED) &&
+                item.status != UploadStatus.QUEUED
+            ) {
                 TransferProgressBar(
                     progress = item.progress,
                     transferredBytes = item.uploadedBytes,
@@ -1377,18 +1550,27 @@ private fun TransferProgressBar(
                     .clip(TgShapes.Pill),
             )
             Spacer(Modifier.height(6.dp))
+            val speedText = if (speedBytesPerSec > 0L) {
+                stringResource(R.string.transfers_speed_bps, speedBytesPerSec.toHumanSize())
+            } else {
+                null
+            }
+            val etaFormatted = etaSeconds?.takeIf { it > 0L }?.let { formatTransferEta(it) }
+            val etaText = etaFormatted?.let { stringResource(R.string.transfers_export_eta_prefix, it) }
             val text = buildString {
                 append("${transferredBytes.toHumanSize()} / ${totalBytes.toHumanSize()} · ${(clamped * 100).toInt()}%")
-                if (speedBytesPerSec > 0L) {
-                    append(" · ${speedBytesPerSec.toHumanSize()}/s")
+                if (speedText != null) {
+                    append(" · ")
+                    append(speedText)
                 }
-                if (etaSeconds != null && etaSeconds > 0L) {
-                    append(" · ETA ${formatTransferEta(etaSeconds)}")
+                if (etaText != null) {
+                    append(" · ")
+                    append(etaText)
                 }
             }
             Text(
                 text = text,
-                style = TgTypography.Mono,
+                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1407,13 +1589,14 @@ private fun TransferProgressBar(
     }
 }
 
+@Composable
 private fun formatTransferEta(seconds: Long): String {
     val hrs = seconds / 3600L
     val mins = (seconds % 3600L) / 60L
     val secs = seconds % 60L
     return when {
-        hrs > 0L -> "${hrs}h ${mins}m"
-        mins > 0L -> "${mins}m ${secs}s"
-        else -> "${secs}s"
+        hrs > 0L -> stringResource(R.string.transfers_eta_hm, hrs, mins)
+        mins > 0L -> stringResource(R.string.transfers_eta_ms, mins, secs)
+        else -> stringResource(R.string.transfers_eta_s, secs)
     }
 }

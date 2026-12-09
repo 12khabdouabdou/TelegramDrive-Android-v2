@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -43,8 +42,6 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +76,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.audio.AudioQueueLogic
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -169,7 +167,26 @@ fun MiniAudioPlayerBar(
         if (!isSeeking) {
             seekFraction = (initPos.toFloat() / initDur.toFloat()).coerceIn(0f, 1f)
         }
-        if (!state.isPlaying) return@LaunchedEffect
+        if (!state.isPlaying) {
+            if (initDur <= 1) {
+                var attempts = 0
+                while (isActive && attempts < 12) {
+                    delay(250L)
+                    attempts++
+                    val dur = controller.duration().coerceAtLeast(1)
+                    if (dur > 1) {
+                        val pos = controller.currentPosition().coerceAtLeast(0)
+                        positionMs = pos
+                        durationMs = dur
+                        if (!isSeeking) {
+                            seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                        }
+                        break
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
         while (isActive) {
             delay(250L)
             val pos = controller.currentPosition().coerceAtLeast(0)
@@ -411,7 +428,7 @@ fun MiniAudioPlayerBar(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 12.dp, vertical = 0.dp)
                     .semantics { contentDescription = seekDesc },
             )
@@ -610,12 +627,6 @@ fun MiniAudioPlayerBar(
     }
 
     if (showQueueSheet && isVisible) {
-        val sleepChipColors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-        )
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -658,33 +669,15 @@ fun MiniAudioPlayerBar(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val offSelected = state.sleepTimerRemainingMs == 0L && !state.sleepTimerEndOfTrack
-                    FilterChip(
+                    EditorialPillChip(
                         selected = offSelected,
-                        shape = TgShapes.Pill,
-                        colors = sleepChipColors,
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = offSelected,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { controller.cancelSleepTimer() },
-                        label = { Text(stringResource(R.string.player_audio_sleep_off)) },
+                        label = stringResource(R.string.player_audio_sleep_off),
                     )
-                    FilterChip(
+                    EditorialPillChip(
                         selected = state.sleepTimerEndOfTrack,
-                        shape = TgShapes.Pill,
-                        colors = sleepChipColors,
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = state.sleepTimerEndOfTrack,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { controller.setSleepTimerEndOfTrack() },
-                        label = { Text(stringResource(R.string.player_audio_sleep_end_track)) },
+                        label = stringResource(R.string.player_audio_sleep_end_track),
                     )
                     for ((mins, strId) in listOf(
                         15 to R.string.player_audio_sleep_15m,
@@ -694,19 +687,10 @@ fun MiniAudioPlayerBar(
                         val selectedMins = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L)
                             .toInt() == mins &&
                             !state.sleepTimerEndOfTrack && state.sleepTimerRemainingMs > 0L
-                        FilterChip(
+                        EditorialPillChip(
                             selected = selectedMins,
-                            shape = TgShapes.Pill,
-                            colors = sleepChipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selectedMins,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = { controller.setSleepTimerMinutes(mins) },
-                            label = { Text(stringResource(strId)) },
+                            label = stringResource(strId),
                         )
                     }
                 }

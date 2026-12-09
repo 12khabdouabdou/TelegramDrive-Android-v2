@@ -26,8 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -35,22 +34,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 import com.tgdrive.designsystem.theme.TgShapes
 
-/**
- * Animated horizontal shimmer highlight over surface container tokens for loading skeletons.
- */
-fun Modifier.shimmerEffect(): Modifier = composed {
-    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val colors = remember(baseColor, highlightColor) {
-        listOf(baseColor, highlightColor, baseColor)
-    }
+@Composable
+fun rememberShimmerProgress(): State<Float> {
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val progress by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = -1f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
@@ -59,23 +52,43 @@ fun Modifier.shimmerEffect(): Modifier = composed {
         ),
         label = "shimmer_x",
     )
-    drawWithCache {
-        val width = size.width.coerceAtLeast(1f)
-        val height = size.height.coerceAtLeast(1f)
-        val highlightBrush = Brush.linearGradient(
-            colors = colors,
-            start = Offset.Zero,
-            end = Offset(width, height),
-        )
-        onDrawBehind {
-            drawRect(color = baseColor)
-            clipRect {
-                translate(left = progress * width) {
-                    drawRect(brush = highlightBrush)
-                }
+}
+
+/**
+ * Animated horizontal shimmer highlight over surface container tokens for loading skeletons,
+ * sharing a single transition [progressState] across sibling skeleton boxes.
+ */
+fun Modifier.shimmerEffect(
+    progressState: State<Float>,
+    baseColor: Color,
+    highlightColor: Color,
+): Modifier = drawWithCache {
+    val colors = listOf(baseColor, highlightColor, baseColor)
+    val width = size.width.coerceAtLeast(1f)
+    val height = size.height.coerceAtLeast(1f)
+    val highlightBrush = Brush.linearGradient(
+        colors = colors,
+        start = Offset.Zero,
+        end = Offset(width, height),
+    )
+    onDrawBehind {
+        drawRect(color = baseColor)
+        clipRect {
+            translate(left = progressState.value * width) {
+                drawRect(brush = highlightBrush)
             }
         }
     }
+}
+
+/**
+ * Animated horizontal shimmer highlight over surface container tokens for loading skeletons.
+ */
+fun Modifier.shimmerEffect(): Modifier = composed {
+    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val progress = rememberShimmerProgress()
+    shimmerEffect(progress, baseColor, highlightColor)
 }
 
 /**
@@ -86,6 +99,9 @@ fun FileGridSkeleton(
     count: Int = 8,
     modifier: Modifier = Modifier,
 ) {
+    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val shimmerProgress = rememberShimmerProgress()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 156.dp),
         modifier = modifier.fillMaxSize(),
@@ -106,7 +122,7 @@ fun FileGridSkeleton(
                             .fillMaxWidth()
                             .aspectRatio(1.15f)
                             .clip(TgShapes.Large)
-                            .shimmerEffect(),
+                            .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                     )
                     Spacer(Modifier.height(10.dp))
                     Box(
@@ -114,7 +130,7 @@ fun FileGridSkeleton(
                             .fillMaxWidth(0.82f)
                             .height(14.dp)
                             .clip(TgShapes.Small)
-                            .shimmerEffect(),
+                            .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                     )
                     Spacer(Modifier.height(6.dp))
                     Box(
@@ -122,7 +138,7 @@ fun FileGridSkeleton(
                             .fillMaxWidth(0.45f)
                             .height(10.dp)
                             .clip(TgShapes.Small)
-                            .shimmerEffect(),
+                            .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                     )
                 }
             }
@@ -138,6 +154,9 @@ fun FileListSkeleton(
     count: Int = 8,
     modifier: Modifier = Modifier,
 ) {
+    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val highlightColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val shimmerProgress = rememberShimmerProgress()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         userScrollEnabled = false,
@@ -161,7 +180,7 @@ fun FileListSkeleton(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(TgShapes.Large)
-                            .shimmerEffect(),
+                            .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(
@@ -173,14 +192,14 @@ fun FileListSkeleton(
                                 .fillMaxWidth(0.72f)
                                 .height(14.dp)
                                 .clip(TgShapes.Small)
-                                .shimmerEffect(),
+                                .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.38f)
                                 .height(10.dp)
                                 .clip(TgShapes.Small)
-                                .shimmerEffect(),
+                                .shimmerEffect(shimmerProgress, baseColor, highlightColor),
                         )
                     }
                 }

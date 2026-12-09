@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -45,8 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +94,8 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.ui.SecureWindowEffect
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -135,8 +136,8 @@ fun TextViewerScreen(
     val isEncryptedSource = cachedEntry?.isEncryptedVault == true ||
         cachedEntry?.fileName?.endsWith(".tgenc", ignoreCase = true) == true ||
         initialLocalPath?.contains("/decrypted/") == true
-    SecureWindowForSensitiveEntry(
-        isSensitive = cachedEntry?.isLocked == true || isEncryptedSource,
+    SecureWindowEffect(
+        enabled = cachedEntry?.isLocked == true || isEncryptedSource,
     )
     var localPath by remember(chatId, messageId, initialLocalPath) {
         mutableStateOf<String?>(initialLocalPath?.takeIf { it.isNotBlank() } ?: vm.getLocalPath(messageId, chatId))
@@ -156,7 +157,11 @@ fun TextViewerScreen(
             downloadItem?.status == DownloadStatus.DOWNLOADING ||
                 downloadItem?.status == DownloadStatus.QUEUED
             )
-    val isFailed = initialLocalPath.isNullOrBlank() && downloadItem?.status == DownloadStatus.FAILED
+    val isPaused = initialLocalPath.isNullOrBlank() && downloadItem?.status == DownloadStatus.PAUSED
+    val isFailed = initialLocalPath.isNullOrBlank() && (
+        downloadItem?.status == DownloadStatus.FAILED ||
+            downloadItem?.status == DownloadStatus.CANCELLED
+        )
     val downloadProgress = downloadItem?.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 
     LaunchedEffect(chatId, messageId, initialLocalPath) {
@@ -224,8 +229,10 @@ fun TextViewerScreen(
     var editMode by remember { mutableStateOf(false) }
     var editDraft by remember(content) { mutableStateOf(content?.fullText.orEmpty()) }
     var showDiscardEditDialog by remember { mutableStateOf(false) }
+    var discardShouldLeave by remember { mutableStateOf(false) }
     val hasUnsavedEdits = editMode && editDraft != content?.fullText.orEmpty()
     BackHandler(enabled = hasUnsavedEdits) {
+        discardShouldLeave = true
         showDiscardEditDialog = true
     }
     val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -329,6 +336,7 @@ fun TextViewerScreen(
                 IconButton(
                     onClick = {
                         if (hasUnsavedEdits) {
+                            discardShouldLeave = true
                             showDiscardEditDialog = true
                         } else {
                             onBack()
@@ -376,6 +384,7 @@ fun TextViewerScreen(
                                 editDraft = content!!.fullText
                                 editMode = true
                             } else if (hasUnsavedEdits) {
+                                discardShouldLeave = false
                                 showDiscardEditDialog = true
                             } else {
                                 editMode = false
@@ -566,12 +575,6 @@ fun TextViewerScreen(
             }
 
             if (content != null) {
-                val chipColors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -581,64 +584,28 @@ fun TextViewerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!editMode) {
-                        FilterChip(
+                        EditorialPillChip(
                             selected = showLineNumbers,
                             onClick = { showLineNumbers = !showLineNumbers },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = showLineNumbers,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            label = { Text(stringResource(R.string.player_text_line_numbers)) },
+                            label = stringResource(R.string.player_text_line_numbers),
                         )
-                        FilterChip(
+                        EditorialPillChip(
                             selected = wrapLines,
                             onClick = { wrapLines = !wrapLines },
-                            shape = TgShapes.Pill,
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = wrapLines,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            label = { Text(stringResource(R.string.player_text_wrap)) },
+                            label = stringResource(R.string.player_text_wrap),
                         )
                         if (isMarkdown) {
-                            FilterChip(
+                            EditorialPillChip(
                                 selected = markdownMode,
                                 onClick = { markdownMode = !markdownMode },
-                                shape = TgShapes.Pill,
-                                colors = chipColors,
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = markdownMode,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                label = { Text(stringResource(R.string.player_text_markdown)) },
+                                label = stringResource(R.string.player_text_markdown),
                             )
                         }
                         if (isJson) {
-                            FilterChip(
+                            EditorialPillChip(
                                 selected = jsonPrettyMode,
                                 onClick = { jsonPrettyMode = !jsonPrettyMode },
-                                shape = TgShapes.Pill,
-                                colors = chipColors,
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = jsonPrettyMode,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                label = { Text(stringResource(R.string.player_text_json_pretty)) },
+                                label = stringResource(R.string.player_text_json_pretty),
                             )
                         }
                     } else {
@@ -901,6 +868,32 @@ fun TextViewerScreen(
                             )
                         }
                     }
+                    isPaused -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                Icons.Filled.Pause,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.player_download_paused),
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Button(
+                                onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                                shape = TgShapes.Large,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.player_download_resume))
+                            }
+                        }
+                    }
                     isFailed -> {
                         Column(
                             modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -983,8 +976,11 @@ fun TextViewerScreen(
                     modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         showDiscardEditDialog = false
+                        val leaveAfter = discardShouldLeave
+                        discardShouldLeave = false
                         editDraft = content?.fullText.orEmpty()
                         editMode = false
+                        if (leaveAfter) onBack()
                     },
                 ) {
                     Text(

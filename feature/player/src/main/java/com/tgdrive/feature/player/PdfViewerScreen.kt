@@ -54,13 +54,10 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -113,11 +110,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.ui.SecureWindowEffect
+import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -181,8 +181,8 @@ fun PdfViewerScreen(
     var loading by remember(chatId, messageId, initialLocalPath) { mutableStateOf(true) }
     var error by remember(chatId, messageId, initialLocalPath) { mutableStateOf<String?>(null) }
     var cachedEntry by remember(chatId, messageId, initialLocalPath) { mutableStateOf<FileCacheEntity?>(null) }
-    SecureWindowForSensitiveEntry(
-        isSensitive = cachedEntry?.isLocked == true ||
+    SecureWindowEffect(
+        enabled = cachedEntry?.isLocked == true ||
             cachedEntry?.isEncryptedVault == true ||
             initialLocalPath?.contains("/decrypted/") == true,
     )
@@ -249,6 +249,14 @@ fun PdfViewerScreen(
     var ocrScanning by remember { mutableStateOf(false) }
     var ocrScannedCount by remember(chatId, messageId, initialLocalPath) { mutableIntStateOf(0) }
     val ocrTextByPage = remember(chatId, messageId, initialLocalPath) { mutableStateMapOf<Int, String>() }
+    var ocrJob by remember(chatId, messageId, initialLocalPath) { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(chatId, messageId, initialLocalPath) {
+        onDispose {
+            ocrJob?.cancel()
+            ocrJob = null
+        }
+    }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -644,27 +652,17 @@ fun PdfViewerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FilterChip(
+                        EditorialPillChip(
                             selected = ocrScanning,
-                            shape = TgShapes.Pill,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = ocrScanning,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                            ),
                             onClick = {
-                                if (ocrScanning) return@FilterChip
-                                val activeSession = session ?: return@FilterChip
+                                if (ocrScanning) {
+                                    ocrJob?.cancel()
+                                    ocrJob = null
+                                    return@EditorialPillChip
+                                }
+                                val activeSession = session ?: return@EditorialPillChip
                                 ocrScanning = true
-                                scope.launch {
+                                ocrJob = scope.launch {
                                     try {
                                         val limit = minOf(pageCount, 40)
                                         for (pIdx in 0 until limit) {
@@ -717,13 +715,13 @@ fun PdfViewerScreen(
                                     }
                                 }
                             },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        R.string.player_pdf_ocr_scan_all,
-                                        ocrScannedCount,
-                                        minOf(pageCount, 40),
-                                    ),
+                            label = if (ocrScanning) {
+                                stringResource(R.string.player_pdf_ocr_cancel)
+                            } else {
+                                stringResource(
+                                    R.string.player_pdf_ocr_scan_all,
+                                    ocrScannedCount,
+                                    minOf(pageCount, 40),
                                 )
                             },
                         )
@@ -1071,36 +1069,14 @@ fun PdfViewerScreen(
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(validBookmarks) { bmPage ->
-                                    val selected = bmPage == currentPage
-                                    FilterChip(
-                                        selected = selected,
-                                        shape = TgShapes.Pill,
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = selected,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                        ),
+                                    EditorialPillChip(
+                                        selected = bmPage == currentPage,
                                         onClick = {
                                             val targetIdx = (bmPage - 1).coerceIn(0, pageCount - 1)
                                             showJumpDialog = false
                                             scope.launch { listState.scrollToItem(targetIdx) }
                                         },
-                                        label = {
-                                            Text(
-                                                text = "p.$bmPage",
-                                                style = TgTypography.Caption.copy(
-                                                    fontFeatureSettings = "tnum",
-                                                ),
-                                            )
-                                        },
+                                        label = "p.$bmPage",
                                     )
                                 }
                             }
@@ -1160,7 +1136,11 @@ private fun PdfPage(
 
     DisposableEffect(session, path, pageIndex) {
         onDispose {
+            val prev = bitmap
             bitmap = null
+            if (prev != null && !prev.isRecycled) {
+                prev.recycle()
+            }
         }
     }
 
@@ -1190,9 +1170,13 @@ private fun PdfPage(
                 null
             }
         }
+        val prev = bitmap
         if (bmp != null) {
             bitmap = bmp
             renderFailed = false
+            if (prev != null && prev !== bmp && !prev.isRecycled) {
+                prev.recycle()
+            }
         } else {
             renderFailed = true
         }
@@ -1200,8 +1184,9 @@ private fun PdfPage(
 
     val bmp = bitmap
     if (bmp != null && !bmp.isRecycled) {
+        val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = imageBitmap,
             contentDescription = stringResource(R.string.player_pdf_page_desc, pageIndex + 1),
             contentScale = ContentScale.FillWidth,
             colorFilter = if (nightMode) NIGHT_INVERT_COLOR_FILTER else null,

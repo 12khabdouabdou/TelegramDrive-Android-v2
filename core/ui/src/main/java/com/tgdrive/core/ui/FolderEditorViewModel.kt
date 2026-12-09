@@ -53,6 +53,7 @@ class FolderEditorViewModel @Inject constructor(
     fun setColor(color: Int) = _state.update { it.copy(color = color) }
 
     fun create() {
+        if (_state.value.loading) return
         val title = _state.value.title.trim()
         val chosenColor = _state.value.color
         if (title.isEmpty()) {
@@ -80,12 +81,13 @@ class FolderEditorViewModel @Inject constructor(
     }
 
     fun rename(folder: FolderEntity, newTitle: String) {
-        if (newTitle.isBlank()) return
+        val clean = newTitle.trim()
+        if (_state.value.loading || clean.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
             _state.update { it.copy(loading = true) }
             try {
-                telegramClient.renameFolder(folder.channelId, newTitle)
-                folderDao.update(folder.copy(title = newTitle))
+                telegramClient.renameFolder(folder.channelId, clean)
+                folderDao.update(folder.copy(title = clean))
                 _state.update { it.copy(loading = false, saved = true) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (t: Throwable) {
@@ -95,6 +97,7 @@ class FolderEditorViewModel @Inject constructor(
     }
 
     fun delete(folder: FolderEntity) {
+        if (_state.value.loading) return
         viewModelScope.launch(dispatchers.io) {
             _state.update { it.copy(loading = true) }
             try {

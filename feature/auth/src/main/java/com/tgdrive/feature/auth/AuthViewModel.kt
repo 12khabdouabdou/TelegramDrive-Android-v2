@@ -1,5 +1,6 @@
 package com.tgdrive.feature.auth
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
@@ -62,6 +63,8 @@ data class AuthState(
     val lastName: String = "",
     val loading: Boolean = false,
     val error: String? = null,
+    @StringRes val errorRes: Int? = null,
+    val errorArgs: List<String> = emptyList(),
     val attemptsRemaining: Int = 3,
     val cooldownSeconds: Int = 0,
 )
@@ -104,23 +107,23 @@ class AuthViewModel @Inject constructor(
                 _state.update { prev ->
                     when (st) {
                         AuthorizationState.WaitInitialization ->
-                            if (prev.step != AuthStep.ApiCreds) prev.copy(step = AuthStep.ApiCreds, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.ApiCreds) prev.copy(step = AuthStep.ApiCreds, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         AuthorizationState.WaitPhoneNumber ->
-                            if (prev.step != AuthStep.Phone) prev.copy(step = AuthStep.Phone, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.Phone) prev.copy(step = AuthStep.Phone, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         AuthorizationState.WaitCode ->
-                            if (prev.step != AuthStep.Code) prev.copy(step = AuthStep.Code, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.Code) prev.copy(step = AuthStep.Code, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         is AuthorizationState.WaitQrConfirmation ->
-                            prev.copy(step = AuthStep.QrLogin, qrLink = st.link, loading = false, error = null)
+                            prev.copy(step = AuthStep.QrLogin, qrLink = st.link, loading = false, error = null, errorRes = null, errorArgs = emptyList())
                         AuthorizationState.WaitEmailAddress ->
-                            if (prev.step != AuthStep.EmailAddress) prev.copy(step = AuthStep.EmailAddress, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.EmailAddress) prev.copy(step = AuthStep.EmailAddress, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         is AuthorizationState.WaitEmailCode ->
-                            prev.copy(step = AuthStep.EmailCode, emailPattern = st.emailPattern, loading = false, error = null)
+                            prev.copy(step = AuthStep.EmailCode, emailPattern = st.emailPattern, loading = false, error = null, errorRes = null, errorArgs = emptyList())
                         AuthorizationState.WaitPassword ->
-                            if (prev.step != AuthStep.Password) prev.copy(step = AuthStep.Password, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.Password) prev.copy(step = AuthStep.Password, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         AuthorizationState.WaitRegistration ->
-                            if (prev.step != AuthStep.Registration) prev.copy(step = AuthStep.Registration, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.Registration) prev.copy(step = AuthStep.Registration, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         AuthorizationState.Ready ->
-                            if (prev.step != AuthStep.Done) prev.copy(step = AuthStep.Done, loading = false, error = null) else prev
+                            if (prev.step != AuthStep.Done) prev.copy(step = AuthStep.Done, loading = false, error = null, errorRes = null, errorArgs = emptyList()) else prev
                         else -> prev
                     }
                 }
@@ -151,56 +154,103 @@ class AuthViewModel @Inject constructor(
     // ----------------------------------------------------------------- bindings
 
     fun onApiIdChanged(v: String) =
-        _state.update { it.copy(apiId = v.filter { c -> c.isDigit() }, error = null) }
+        _state.update { it.copy(apiId = v.filter { c -> c.isDigit() }, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onApiHashChanged(v: String) =
-        _state.update { it.copy(apiHash = v, error = null) }
+        _state.update { it.copy(apiHash = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onPhoneChanged(v: String) =
-        _state.update { it.copy(phone = v, error = null) }
+        _state.update { it.copy(phone = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onCodeChanged(v: String) =
-        _state.update { it.copy(code = v.filter { c -> c.isDigit() }.take(6), error = null) }
+        _state.update { it.copy(code = v.filter { c -> c.isDigit() }.take(6), error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onEmailChanged(v: String) =
-        _state.update { it.copy(email = v, error = null) }
+        _state.update { it.copy(email = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onEmailCodeChanged(v: String) =
-        _state.update { it.copy(emailCode = v.filter { c -> c.isDigit() }.take(8), error = null) }
+        _state.update { it.copy(emailCode = v.filter { c -> c.isDigit() }.take(8), error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onPasswordChanged(v: String) =
-        _state.update { it.copy(password = v, error = null) }
+        _state.update { it.copy(password = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onFirstNameChanged(v: String) =
-        _state.update { it.copy(firstName = v, error = null) }
+        _state.update { it.copy(firstName = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun onLastNameChanged(v: String) =
-        _state.update { it.copy(lastName = v, error = null) }
+        _state.update { it.copy(lastName = v, error = null, errorRes = null, errorArgs = emptyList()) }
 
-    fun clearError() = _state.update { it.copy(error = null) }
+    fun clearError() = _state.update { it.copy(error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun goToApiCreds() =
-        _state.update { it.copy(step = AuthStep.ApiCreds, loading = false, error = null) }
+        _state.update { it.copy(step = AuthStep.ApiCreds, loading = false, error = null, errorRes = null, errorArgs = emptyList()) }
 
     fun goToPhone() =
-        _state.update { it.copy(step = AuthStep.Phone, loading = false, error = null) }
+        _state.update {
+            it.copy(
+                step = AuthStep.Phone,
+                loading = false,
+                code = "",
+                emailCode = "",
+                password = "",
+                error = null,
+                errorRes = null,
+                errorArgs = emptyList(),
+            )
+        }
+
+    fun goBackStep() {
+        when (_state.value.step) {
+            AuthStep.EmailCode -> _state.update {
+                it.copy(
+                    step = AuthStep.EmailAddress,
+                    emailCode = "",
+                    loading = false,
+                    error = null,
+                    errorRes = null,
+                    errorArgs = emptyList(),
+                )
+            }
+            AuthStep.Code,
+            AuthStep.QrLogin,
+            AuthStep.EmailAddress,
+            AuthStep.Password,
+            AuthStep.Registration,
+            -> goToPhone()
+            AuthStep.Phone -> goToApiCreds()
+            AuthStep.ApiCreds, AuthStep.Done -> Unit
+        }
+    }
 
     // ----------------------------------------------------------------- actions
 
     fun submitApiCreds() {
         val s = _state.value
+        if (s.loading) return
         val trimmedHash = s.apiHash.trim()
         if (s.apiId.isBlank() || trimmedHash.isBlank()) {
-            _state.update { it.copy(error = "Both API ID and Hash are required") }
+            _state.update {
+                it.copy(
+                    error = "Both API ID and Hash are required",
+                    errorRes = R.string.auth_api_required,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         val parsedId = s.apiId.trim().toIntOrNull()
         if (parsedId == null || parsedId <= 0) {
-            _state.update { it.copy(error = "API ID must be a valid positive number") }
+            _state.update {
+                it.copy(
+                    error = "API ID must be a valid positive number",
+                    errorRes = R.string.auth_api_invalid_id,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         viewModelScope.launch(dispatchers.io) {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, error = null, errorRes = null, errorArgs = emptyList()) }
             try {
                 keystore.saveApiCreds(parsedId.toString(), trimmedHash)
 
@@ -219,7 +269,14 @@ class AuthViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _state.update { it.copy(loading = false, error = t.message ?: "Init failed") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = t.message ?: "Init failed",
+                        errorRes = if (t.message.isNullOrBlank()) R.string.auth_error_init_failed else null,
+                        errorArgs = emptyList(),
+                    )
+                }
             }
         }
     }
@@ -228,10 +285,16 @@ class AuthViewModel @Inject constructor(
         val cleaned = _state.value.phone.replace(Regex("[\\s\\-()]"), "").trim()
         val normalized = if (cleaned.isNotEmpty() && !cleaned.startsWith("+")) "+$cleaned" else cleaned
         if (!normalized.isE164()) {
-            _state.update { it.copy(error = "Enter a valid E.164 phone number (with country code, e.g. +15551234567)") }
+            _state.update {
+                it.copy(
+                    error = "Enter a valid E.164 phone number (with country code, e.g. +15551234567)",
+                    errorRes = R.string.auth_phone_invalid,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
-        _state.update { it.copy(phone = normalized, code = "", error = null) }
+        _state.update { it.copy(phone = normalized, code = "", error = null, errorRes = null, errorArgs = emptyList()) }
         runAuthAction { telegramClient.sendPhoneNumber(normalized) }
     }
 
@@ -248,7 +311,13 @@ class AuthViewModel @Inject constructor(
     fun submitEmail() {
         val email = _state.value.email.trim()
         if (email.isBlank() || !email.contains("@")) {
-            _state.update { it.copy(error = "Enter a valid email address") }
+            _state.update {
+                it.copy(
+                    error = "Enter a valid email address",
+                    errorRes = R.string.auth_email_invalid,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         runAuthAction { telegramClient.sendEmailAddress(email) }
@@ -257,7 +326,13 @@ class AuthViewModel @Inject constructor(
     fun submitEmailCode() {
         val code = _state.value.emailCode.trim()
         if (code.length < 4) {
-            _state.update { it.copy(error = "Code must be at least 4 digits") }
+            _state.update {
+                it.copy(
+                    error = "Code must be at least 4 digits",
+                    errorRes = R.string.auth_code_min_length,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         runAuthAction { telegramClient.sendEmailCode(code) }
@@ -265,8 +340,15 @@ class AuthViewModel @Inject constructor(
 
     fun submitCode() {
         val s = _state.value
+        if (s.loading || s.cooldownSeconds > 0) return
         if (s.code.length < 4) {
-            _state.update { it.copy(error = "Code must be at least 4 digits") }
+            _state.update {
+                it.copy(
+                    error = "Code must be at least 4 digits",
+                    errorRes = R.string.auth_code_min_length,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         runAuthAction {
@@ -287,7 +369,13 @@ class AuthViewModel @Inject constructor(
     fun submitPassword() {
         val s = _state.value
         if (s.password.isBlank()) {
-            _state.update { it.copy(error = "Password required") }
+            _state.update {
+                it.copy(
+                    error = "Password required",
+                    errorRes = R.string.auth_password_required,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         runAuthAction { telegramClient.sendAuthPassword(s.password) }
@@ -297,7 +385,13 @@ class AuthViewModel @Inject constructor(
         val s = _state.value
         val first = s.firstName.trim()
         if (first.isBlank()) {
-            _state.update { it.copy(error = "First name is required") }
+            _state.update {
+                it.copy(
+                    error = "First name is required",
+                    errorRes = R.string.auth_registration_required,
+                    errorArgs = emptyList(),
+                )
+            }
             return
         }
         runAuthAction { telegramClient.registerNewUser(first, s.lastName.trim()) }
@@ -306,7 +400,7 @@ class AuthViewModel @Inject constructor(
     private fun runAuthAction(block: suspend () -> Unit) {
         if (_state.value.loading) return
         viewModelScope.launch(dispatchers.io) {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, error = null, errorRes = null, errorArgs = emptyList()) }
             try {
                 block()
             } catch (e: CancellationException) {
@@ -318,24 +412,49 @@ class AuthViewModel @Inject constructor(
                 } else {
                     null
                 }
+                var errorRes: Int? = null
+                var errorArgs: List<String> = emptyList()
                 val friendly = when {
                     raw.contains("UPDATE_APP_TO_LOGIN", ignoreCase = true) ||
-                        raw.contains("PHONE_NUMBER_APP_SIGNUP_FORBIDDEN", ignoreCase = true) ->
+                        raw.contains("PHONE_NUMBER_APP_SIGNUP_FORBIDDEN", ignoreCase = true) -> {
+                        errorRes = R.string.auth_error_update_app_qr
+                        errorArgs = listOf(raw)
                         "Telegram blocked direct SMS login for this API key ($raw). Use \"Sign in with Telegram app / QR\" instead."
-                    raw.contains("API_ID_INVALID", ignoreCase = true) ->
+                    }
+                    raw.contains("API_ID_INVALID", ignoreCase = true) -> {
+                        errorRes = R.string.auth_error_api_invalid
                         "Invalid Telegram API ID or API Hash. Double-check your credentials at my.telegram.org."
-                    raw.contains("PHONE_NUMBER_BANNED", ignoreCase = true) ->
+                    }
+                    raw.contains("PHONE_NUMBER_BANNED", ignoreCase = true) -> {
+                        errorRes = R.string.auth_error_phone_banned
                         "This phone number is banned by Telegram."
-                    raw.contains("FLOOD_WAIT", ignoreCase = true) ->
+                    }
+                    raw.contains("FLOOD_WAIT", ignoreCase = true) -> {
+                        errorRes = R.string.auth_error_flood_wait
+                        errorArgs = listOf(raw)
                         "Too many login attempts ($raw). Wait before retrying, or try QR sign-in later."
-                    else -> e.message ?: "Authentication error"
+                    }
+                    else -> {
+                        if (e.message.isNullOrBlank()) {
+                            errorRes = R.string.auth_error_generic_fallback
+                        }
+                        e.message ?: "Authentication error"
+                    }
                 }
-                _state.update { it.copy(loading = false, step = resyncedStep ?: it.step, error = friendly) }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        step = resyncedStep ?: it.step,
+                        error = friendly,
+                        errorRes = errorRes,
+                        errorArgs = errorArgs,
+                    )
+                }
             } catch (t: Throwable) {
                 Log.w("Auth action failed", t)
                 val detail = t.message?.takeIf { it.isNotBlank() }?.let { "${t.javaClass.simpleName}: $it" }
                     ?: t.javaClass.simpleName
-                _state.update { it.copy(loading = false, error = detail) }
+                _state.update { it.copy(loading = false, error = detail, errorRes = null, errorArgs = emptyList()) }
             } finally {
                 if (_state.value.error == null) {
                     _state.update { it.copy(loading = false) }

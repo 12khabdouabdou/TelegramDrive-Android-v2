@@ -4,14 +4,20 @@ import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.db.dao.FileCacheDao
+import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
+import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.index.ZipIndexService
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.KeystoreHelper
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.zip.ZipEntryInfo
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -277,6 +283,99 @@ class ZipBrowserViewModelTest {
             assertThat(s.unlockedPassword).isEqualTo(savedPwd)
             assertThat(s.extractedPath).isNotNull()
             assertThat(s.error).isNull()
+        }
+
+    @Test
+    fun `ensureArchiveQueued dismisses stale DONE item with missing local file and re-queues`() =
+        runTest {
+            val missingPath = File(cacheDir, "deleted_archive.zip").absolutePath
+            val staleItem = DownloadItem(
+                id = 77L,
+                chatId = 10L,
+                remoteId = "rem_77",
+                fileName = "docs.zip",
+                totalBytes = 512L,
+                status = DownloadStatus.DONE,
+                localPath = missingPath,
+            )
+            val cached = FileCacheEntity(
+                messageId = 77L,
+                chatId = 10L,
+                fileName = "docs.zip",
+                fileSize = 512L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_77",
+                date = 1L,
+            )
+            every { offlinePinStore.getPinnedFilePathSync(10L, 77L) } returns null
+            every { downloadManager.findItem(10L, 77L) } returns staleItem
+            coEvery { fileCacheDao.getById(10L, 77L) } returns cached
+
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 10L, messageId = 77L)
+            advanceUntilIdle()
+
+            verify { downloadManager.dismiss(10L, 77L) }
+            verify { downloadManager.enqueue(match { it.id == 77L && it.chatId == 10L }) }
+        }
+
+    @Test
+    fun `load tracks loadedLocalPath and forceRedownloadArchive clears state and re-enqueues`() =
+        runTest {
+            val firstZip = File(cacheDir, "first.zip").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val secondZip = File(cacheDir, "second.zip").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+            val cached = FileCacheEntity(
+                messageId = 88L,
+                chatId = 10L,
+                fileName = "first.zip",
+                fileSize = 256L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_88",
+                date = 2L,
+            )
+            every { offlinePinStore.getPinnedFilePathSync(10L, 88L) } returns firstZip.absolutePath
+            coEvery { fileCacheDao.getById(10L, 88L) } returns cached
+            val existingItem = DownloadItem(
+                id = 88L,
+                chatId = 10L,
+                remoteId = "rem_88",
+                fileName = "first.zip",
+                status = DownloadStatus.DONE,
+                localPath = firstZip.absolutePath,
+            )
+            every { downloadManager.findItem(10L, 88L) } returns existingItem
+
+            zipUploader.setEntries(
+                listOf(
+                    ZipEntryInfo("one.txt", false, 1, 1, false),
+                ),
+            )
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 10L, messageId = 88L)
+            advanceUntilIdle()
+            vm.load(firstZip.absolutePath)
+            advanceUntilIdle()
+            assertThat(vm.state.value.loadedLocalPath).isEqualTo(firstZip.absolutePath)
+            assertThat(vm.state.value.entries.map { it.name }).containsExactly("one.txt")
+
+            zipUploader.setEntries(
+                listOf(
+                    ZipEntryInfo("two.txt", false, 2, 2, false),
+                ),
+            )
+            vm.load(secondZip.absolutePath)
+            advanceUntilIdle()
+            assertThat(vm.state.value.loadedLocalPath).isEqualTo(secondZip.absolutePath)
+            assertThat(vm.state.value.entries.map { it.name }).containsExactly("two.txt")
+
+            vm.forceRedownloadArchive()
+            advanceUntilIdle()
+            verify { downloadManager.dismiss(10L, 88L) }
+            verify { downloadManager.enqueue(match { it.id == 88L && it.chatId == 10L }) }
+            assertThat(vm.state.value.loadedLocalPath).isNull()
+            assertThat(vm.state.value.zipReady).isFalse()
         }
 
     private fun newViewModel(): ZipBrowserViewModel =

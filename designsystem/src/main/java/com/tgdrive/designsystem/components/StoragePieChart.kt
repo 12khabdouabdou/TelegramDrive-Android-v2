@@ -56,12 +56,26 @@ fun StoragePieChart(
         ) {
             if (active.isEmpty() || totalBytes == 0L) {
                 Box(
-                    modifier = Modifier
-                        .size(168.dp)
-                        .clip(CircleShape)
-                        .background(trackColor),
+                    modifier = Modifier.size(168.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    Canvas(modifier = Modifier.size(168.dp)) {
+                        val stroke = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt)
+                        val diameter = minOf(size.width, size.height) - stroke.width
+                        val topLeft = Offset(
+                            (size.width - diameter) / 2f,
+                            (size.height - diameter) / 2f,
+                        )
+                        drawArc(
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = Size(diameter, diameter),
+                            style = stroke,
+                        )
+                    }
                     Text(
                         stringResource(R.string.ds_storage_no_data),
                         style = TgTypography.Mono,
@@ -100,7 +114,8 @@ fun StoragePieChart(
                     var start = -90f
                     for (seg in active) {
                         val sweep = (seg.bytes.toFloat() / total.toFloat()) * 360f
-                        val drawSweep = (sweep - gapDeg).coerceAtLeast(1f)
+                        val effectiveGap = minOf(gapDeg, sweep * 0.25f)
+                        val drawSweep = (sweep - effectiveGap).coerceAtLeast(minOf(sweep, 0.5f))
                         drawArc(
                             color = seg.color,
                             startAngle = start,
@@ -136,7 +151,8 @@ fun StoragePieChart(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             active.forEach { seg ->
-                val pct = ((seg.bytes.toDouble() / total.toDouble()) * 100.0).roundToInt()
+                val rawPct = (seg.bytes.toDouble() / total.toDouble()) * 100.0
+                val pctLabel = if (rawPct > 0.0 && rawPct < 1.0) "<1%" else "${rawPct.roundToInt()}%"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
@@ -157,7 +173,7 @@ fun StoragePieChart(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "${seg.bytes.toHumanSize()} · $pct%",
+                        "${seg.bytes.toHumanSize()} · $pctLabel",
                         style = TgTypography.Mono,
                         color = mutedColor,
                     )
