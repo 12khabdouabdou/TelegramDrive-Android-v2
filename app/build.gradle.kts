@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// CI-only switch for the AI tester emulators (GitHub Actions run x86_64, while
+// the release APK ships arm64-v8a only). With -PciEmulator=true we stop
+// splitting by ABI and keep the x86_64 TDLib native library so the debug APK
+// installs and runs on the emulator. Release builds are unaffected.
+val ciEmulator = providers.gradleProperty("ciEmulator").orNull == "true"
+
 android {
     namespace = "com.tgdrive.app"
     compileSdk = 35
@@ -24,9 +30,10 @@ android {
 
     // APK splits — produce only the arm64-v8a (ARMv8) split APK plus the
     // universal APK (which bundles all ABIs for older/other architectures).
+    // Disabled for the CI emulator build (see -PciEmulator above).
     splits {
         abi {
-            isEnable = true
+            isEnable = !ciEmulator
             reset()
             include("arm64-v8a")
             isUniversalApk = true
@@ -104,7 +111,12 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            excludes += listOf("**/x86/*.so", "**/x86_64/*.so")
+            // x86 is never needed; x86_64 only for the CI emulator build.
+            excludes += if (ciEmulator) {
+                listOf("**/x86/*.so")
+            } else {
+                listOf("**/x86/*.so", "**/x86_64/*.so")
+            }
         }
     }
 
