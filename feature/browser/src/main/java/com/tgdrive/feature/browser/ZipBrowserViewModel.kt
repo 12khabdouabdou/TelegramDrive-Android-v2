@@ -583,9 +583,10 @@ class ZipBrowserViewModel
                 onNeedPassword()
                 return
             }
-            unlockWithSavedPassphrase(entryName = entry.name) {
-                onNeedPassword()
-            }
+            unlockWithSavedPassphrase(
+                entryName = entry.name,
+                onFailurePromptNeeded = onNeedPassword,
+            )
         }
 
         fun unlockWithSavedPassphrase(
