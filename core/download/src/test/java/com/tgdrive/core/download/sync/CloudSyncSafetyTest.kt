@@ -212,4 +212,98 @@ class CloudSyncSafetyTest {
         assertThat(mgr.getCloudEncryptedThumbRemoteId(42L, 77L)).isEqualTo("sys_thumb_77")
         coVerify(exactly = 1) { tg.searchMessages(999L, "42_77.tgethumb", 10) }
     }
+
+    @Test
+    fun `syncFromCloud ignores synced records targeting unknown channels instead of mapping to Saved Messages`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val d = UnconfinedTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val main: CoroutineDispatcher = d
+            override val io: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val cacheRoot = File(tmp, "cache").apply { mkdirs() }
+        val ctx = mockk<Context>(relaxed = true) {
+            every { filesDir } returns File(tmp, "files").apply { mkdirs() }
+            every { cacheDir } returns cacheRoot
+        }
+        val snapshot = CloudSyncCodec.CloudSnapshot(
+            syncedFiles = listOf(
+                CloudSyncCodec.CloudSyncedFileRecord(
+                    localPath = "/storage/DCIM/other_channel.jpg",
+                    telegramMessageId = 701L,
+                    sha256 = "abc123",
+                    size = 1024L,
+                    syncedAt = 1_700_000_000L,
+                    channelId = 888_888L,
+                ),
+                CloudSyncCodec.CloudSyncedFileRecord(
+                    localPath = "/storage/DCIM/saved_msg.jpg",
+                    telegramMessageId = 702L,
+                    sha256 = "def456",
+                    size = 2048L,
+                    syncedAt = 1_700_000_000L,
+                    channelId = null,
+                ),
+            ),
+        )
+        val snapFile = File(tmp, CloudSyncCodec.META_SNAPSHOT_FILE)
+        snapFile.writeBytes(CloudSyncCodec.encodeGzip(snapshot))
+
+        val snapMsg = TelegramMessage(
+            id = 56L,
+            chatId = 999L,
+            fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
+            fileSize = snapFile.length(),
+            mimeType = "application/gzip",
+            date = 1_700_000_000L,
+            thumbnailPath = null,
+            fileRemoteId = "rem_meta_56",
+            isImage = false,
+            isVideo = false,
+            isAudio = false,
+            isDocument = true,
+        )
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { getOrCreateSystemChannel() } returns 999L
+            coEvery { searchMessages(999L, CloudSyncCodec.META_SNAPSHOT_FILE, 20) } returns listOf(snapMsg)
+            every { downloadFile("rem_meta_56", "") } returns flowOf(DownloadUpdate.Done(snapFile.absolutePath))
+        }
+        val folderDao = mockk<FolderDao>(relaxed = true) {
+            coEvery { getAll() } returns emptyList()
+        }
+        val syncedDao = mockk<SyncedFileDao>(relaxed = true) {
+            coEvery { getAll() } returns emptyList()
+        }
+        val prefs = mockk<AppPreferences>(relaxed = true) {
+            every { data } returns MutableStateFlow(AppPreferencesData())
+        }
+        val mgr = CloudSyncManager(
+            ctx = ctx,
+            telegramClient = tg,
+            folderDao = folderDao,
+            fileCacheDao = mockk<FileCacheDao>(relaxed = true),
+            zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
+            trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
+            syncedFileDao = syncedDao,
+            albumDao = mockk<AlbumDao>(relaxed = true),
+            preferences = prefs,
+            backupCrypto = mockk<BackupCrypto>(relaxed = true),
+            dispatchers = dispatchers,
+        )
+
+        val ok = mgr.syncFromCloud()
+        assertThat(ok).isTrue()
+        coVerify(exactly = 1) {
+            syncedDao.upsertAll(
+                match { list ->
+                    list.size == 1 &&
+                        list.single().localPath == "/storage/DCIM/saved_msg.jpg" &&
+                        list.single().folderId == null
+                },
+            )
+        }
+    }
 }

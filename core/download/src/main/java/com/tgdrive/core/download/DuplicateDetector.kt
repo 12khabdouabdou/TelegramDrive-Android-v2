@@ -81,6 +81,7 @@ class DuplicateDetector @Inject constructor(
         val chatId: Long,
         val folderNameKey: Pair<String, String>?,
         val contentHashes: Set<String>,
+        val normVpath: String = folderNameKey?.first ?: "",
     )
 
     class ChatDuplicateIndex internal constructor(
@@ -90,7 +91,8 @@ class DuplicateDetector @Inject constructor(
         internal val byFolderAndStem: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         internal val byBlindedPathAndName: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         internal val byFolderAndSplitBase: ConcurrentHashMap<Pair<String, String>, FileCacheEntity>,
-        internal val byContentHash: ConcurrentHashMap<String, FileCacheEntity>,
+        internal val byFolderAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
+        internal val byBlindedPathAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
     )
 
     private val chatHydrateMutexes = ConcurrentHashMap<Long, Mutex>()
@@ -104,7 +106,7 @@ class DuplicateDetector @Inject constructor(
 
     private val inFlightLock = Any()
     private val inFlightFolderNameKeys = ConcurrentHashMap<Long, MutableSet<Pair<String, String>>>()
-    private val inFlightHashes = ConcurrentHashMap<Long, MutableSet<String>>()
+    private val inFlightHashes = ConcurrentHashMap<Long, MutableSet<Pair<String, String>>>()
 
     private val shaCache = object : LinkedHashMap<String, String>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
@@ -211,7 +213,8 @@ class DuplicateDetector @Inject constructor(
         val byFolderAndStem = ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>()
         val byBlindedPathAndName = ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>()
         val byFolderAndSplitBase = ConcurrentHashMap<Pair<String, String>, FileCacheEntity>()
-        val byContentHash = ConcurrentHashMap<String, FileCacheEntity>()
+        val byFolderAndContentHash = ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>()
+        val byBlindedPathAndContentHash = ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>()
 
         for (rawRow in rawRows) {
             if (rawRow.messageId in trashedIds) continue
@@ -250,7 +253,8 @@ class DuplicateDetector @Inject constructor(
                 byFolderAndStem = byFolderAndStem,
                 byBlindedPathAndName = byBlindedPathAndName,
                 byFolderAndSplitBase = byFolderAndSplitBase,
-                byContentHash = byContentHash,
+                byFolderAndContentHash = byFolderAndContentHash,
+                byBlindedPathAndContentHash = byBlindedPathAndContentHash,
             )
         }
 
@@ -261,7 +265,8 @@ class DuplicateDetector @Inject constructor(
             byFolderAndStem = byFolderAndStem,
             byBlindedPathAndName = byBlindedPathAndName,
             byFolderAndSplitBase = byFolderAndSplitBase,
-            byContentHash = byContentHash,
+            byFolderAndContentHash = byFolderAndContentHash,
+            byBlindedPathAndContentHash = byBlindedPathAndContentHash,
         )
     }
 
@@ -304,18 +309,20 @@ class DuplicateDetector @Inject constructor(
         }
 
         // 1. Same folder/subfolder + canonical logical name
+        val blindedPathTag = if (normVpath.isNotEmpty()) {
+            backupCrypto.computeBlindedPathTag(normVpath, candidate.customPassphrase)
+        } else {
+            null
+        }
         val sameFolderCandidates = ArrayList<FileCacheEntity>(2)
         index.byFolderAndName[folderKey]?.let { list ->
             synchronized(list) { sameFolderCandidates.addAll(list) }
         }
-        if (normVpath.isNotEmpty()) {
-            val blindedPathTag = backupCrypto.computeBlindedPathTag(normVpath, candidate.customPassphrase)
-            if (blindedPathTag != null) {
-                index.byBlindedPathAndName[blindedPathTag to logicalName]?.let { matches ->
-                    synchronized(matches) {
-                        for (m in matches) {
-                            if (m !in sameFolderCandidates) sameFolderCandidates.add(m)
-                        }
+        if (blindedPathTag != null) {
+            index.byBlindedPathAndName[blindedPathTag to logicalName]?.let { matches ->
+                synchronized(matches) {
+                    for (m in matches) {
+                        if (m !in sameFolderCandidates) sameFolderCandidates.add(m)
                     }
                 }
             }
@@ -394,12 +401,14 @@ class DuplicateDetector @Inject constructor(
             )
         }
 
-        // 4. Content SHA-256 (plaintext + zero-knowledge blinded HMAC) across ENTIRE target channel
+        // 4. Content SHA-256 (plaintext + zero-knowledge blinded HMAC) scoped to target subfolder only
         val resolvedSha = resolveSha()
         val blindedHash = resolveBlindedHash(resolvedSha)
         if (resolvedSha != null) {
-            val hashMatch = index.byContentHash[resolvedSha]
-                ?: blindedHash?.let { index.byContentHash[it] }
+            val hashMatch = firstScopedHashMatch(index.byFolderAndContentHash, normVpath, resolvedSha, blindedHash)
+                ?: blindedPathTag?.let { bp ->
+                    firstScopedHashMatch(index.byBlindedPathAndContentHash, bp, resolvedSha, blindedHash)
+                }
             if (hashMatch != null) {
                 return DuplicateCheckResult(
                     isDuplicate = true,
@@ -411,7 +420,8 @@ class DuplicateDetector @Inject constructor(
             }
             val inFlightHashMatch = synchronized(inFlightLock) {
                 val active = inFlightHashes[index.chatId].orEmpty()
-                resolvedSha in active || (blindedHash != null && blindedHash in active)
+                (normVpath to resolvedSha) in active ||
+                    (blindedHash != null && (normVpath to blindedHash) in active)
             }
             if (inFlightHashMatch) {
                 return DuplicateCheckResult(
@@ -430,32 +440,59 @@ class DuplicateDetector @Inject constructor(
         )
     }
 
-    /** Finds all existing rows in [index] matching the same folder+name or content hash (for REPLACE). */
+    /** Finds all existing rows in [index] matching the same folder+name or same-folder content hash (for REPLACE). */
     fun findAllMatchesForReplace(
         index: ChatDuplicateIndex,
         virtualPath: String,
         displayName: String,
         plaintextSha256: String?,
         blindedHash: String?,
+        customPassphrase: String? = null,
     ): List<FileCacheEntity> {
         val normVpath = normalizeVpath(virtualPath)
         val logicalName = canonicalLogicalName(displayName)
+        val blindedPathTag = if (normVpath.isNotEmpty()) {
+            backupCrypto.computeBlindedPathTag(normVpath, customPassphrase)
+        } else {
+            null
+        }
         val matches = LinkedHashSet<FileCacheEntity>()
         index.byFolderAndName[normVpath to logicalName]?.let { list ->
             synchronized(list) { matches.addAll(list) }
         }
+        if (blindedPathTag != null) {
+            index.byBlindedPathAndName[blindedPathTag to logicalName]?.let { list ->
+                synchronized(list) { matches.addAll(list) }
+            }
+        }
         if (!plaintextSha256.isNullOrBlank()) {
-            index.byContentHash[plaintextSha256.lowercase(Locale.US)]?.let { matches.add(it) }
+            val shaLower = plaintextSha256.lowercase(Locale.US)
+            index.byFolderAndContentHash[normVpath to shaLower]?.let { list ->
+                synchronized(list) { matches.addAll(list) }
+            }
+            if (blindedPathTag != null) {
+                index.byBlindedPathAndContentHash[blindedPathTag to shaLower]?.let { list ->
+                    synchronized(list) { matches.addAll(list) }
+                }
+            }
         }
         if (!blindedHash.isNullOrBlank()) {
-            index.byContentHash[blindedHash.lowercase(Locale.US)]?.let { matches.add(it) }
+            val blindedLower = blindedHash.lowercase(Locale.US)
+            index.byFolderAndContentHash[normVpath to blindedLower]?.let { list ->
+                synchronized(list) { matches.addAll(list) }
+            }
+            if (blindedPathTag != null) {
+                index.byBlindedPathAndContentHash[blindedPathTag to blindedLower]?.let { list ->
+                    synchronized(list) { matches.addAll(list) }
+                }
+            }
         }
         return matches.toList()
     }
 
     /**
-     * Atomically reserves `(chatId, virtualPath, canonicalName)` and content hashes for an
-     * active upload. Returns `null` if another active upload already owns any of these keys.
+     * Atomically reserves `(chatId, virtualPath, canonicalName)` and folder-scoped content hashes
+     * for an active upload. Returns `null` if another active upload in that same folder owns any key.
      */
     fun reserveInFlight(
         chatId: Long,
@@ -464,19 +501,21 @@ class DuplicateDetector @Inject constructor(
         plaintextSha256: String?,
         blindedHash: String?,
     ): InFlightReservation? {
-        val folderKey = normalizeVpath(virtualPath) to canonicalLogicalName(displayName)
+        val normVpath = normalizeVpath(virtualPath)
+        val folderKey = normVpath to canonicalLogicalName(displayName)
         val hashSet = buildSet {
             plaintextSha256?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let(::add)
             blindedHash?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let(::add)
         }
+        val scopedHashes = hashSet.map { normVpath to it }
         synchronized(inFlightLock) {
             val chatFolderKeys = inFlightFolderNameKeys.computeIfAbsent(chatId) { HashSet() }
             if (folderKey in chatFolderKeys) return null
             val chatHashSet = inFlightHashes.computeIfAbsent(chatId) { HashSet() }
-            if (hashSet.any { it in chatHashSet }) return null
+            if (scopedHashes.any { it in chatHashSet }) return null
             chatFolderKeys.add(folderKey)
-            chatHashSet.addAll(hashSet)
-            return InFlightReservation(chatId, folderKey, hashSet)
+            chatHashSet.addAll(scopedHashes)
+            return InFlightReservation(chatId, folderKey, hashSet, normVpath)
         }
     }
 
@@ -487,7 +526,12 @@ class DuplicateDetector @Inject constructor(
                 inFlightFolderNameKeys[reservation.chatId]?.remove(key)
             }
             if (reservation.contentHashes.isNotEmpty()) {
-                inFlightHashes[reservation.chatId]?.removeAll(reservation.contentHashes)
+                val active = inFlightHashes[reservation.chatId]
+                if (active != null) {
+                    for (h in reservation.contentHashes) {
+                        active.remove(reservation.normVpath to h)
+                    }
+                }
             }
         }
     }
@@ -509,7 +553,8 @@ class DuplicateDetector @Inject constructor(
             byFolderAndStem = index.byFolderAndStem,
             byBlindedPathAndName = index.byBlindedPathAndName,
             byFolderAndSplitBase = index.byFolderAndSplitBase,
-            byContentHash = index.byContentHash,
+            byFolderAndContentHash = index.byFolderAndContentHash,
+            byBlindedPathAndContentHash = index.byBlindedPathAndContentHash,
             extraSha = plaintextSha256,
             extraBlindedSha = blindedHash,
         )
@@ -555,21 +600,42 @@ class DuplicateDetector @Inject constructor(
         computed
     }
 
+    private fun firstScopedHashMatch(
+        map: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
+        scopeKey: String,
+        resolvedSha: String,
+        blindedHash: String?,
+    ): FileCacheEntity? {
+        map[scopeKey to resolvedSha]?.let { list ->
+            synchronized(list) { list.firstOrNull() }?.let { return it }
+        }
+        if (blindedHash != null) {
+            map[scopeKey to blindedHash]?.let { list ->
+                synchronized(list) { list.firstOrNull() }?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun indexRow(
         row: FileCacheEntity,
         byFolderAndName: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         byFolderAndStem: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         byBlindedPathAndName: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         byFolderAndSplitBase: ConcurrentHashMap<Pair<String, String>, FileCacheEntity>,
-        byContentHash: ConcurrentHashMap<String, FileCacheEntity>,
+        byFolderAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
+        byBlindedPathAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         extraSha: String? = null,
         extraBlindedSha: String? = null,
     ) {
         val normVpath = normalizeVpath(row.virtualPath)
         val logicalName = canonicalLogicalName(row.fileName)
-        byFolderAndName.computeIfAbsent(normVpath to logicalName) {
-            Collections.synchronizedList(mutableListOf())
-        }.add(row)
+        val blindedPath = blindedPathTagsByMsgKey[row.chatId to row.messageId]
+        if (normVpath.isNotEmpty() || blindedPath.isNullOrBlank()) {
+            byFolderAndName.computeIfAbsent(normVpath to logicalName) {
+                Collections.synchronizedList(mutableListOf())
+            }.add(row)
+        }
 
         if (isStorageSaverImageCandidate(row.fileName)) {
             val stem = canonicalStem(row.fileName)
@@ -580,7 +646,6 @@ class DuplicateDetector @Inject constructor(
             }
         }
 
-        val blindedPath = blindedPathTagsByMsgKey[row.chatId to row.messageId]
         if (!blindedPath.isNullOrBlank()) {
             byBlindedPathAndName.computeIfAbsent(blindedPath to logicalName) {
                 Collections.synchronizedList(mutableListOf())
@@ -592,16 +657,35 @@ class DuplicateDetector @Inject constructor(
         }
 
         val hashes = buildSet {
-            row.contentSha256?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let(::add)
-            extraSha?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let(::add)
+            val rawSha = row.contentSha256?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
+            if (rawSha != null) {
+                add(rawSha)
+                if (!rawSha.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) && isEntityEncrypted(row)) {
+                    backupCrypto.computeBlindedContentTag(rawSha)?.let { tag ->
+                        add(BackupCrypto.formatBlindedContentHash(tag).lowercase(Locale.US))
+                    }
+                }
+            }
+            extraSha?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let { h ->
+                add(h)
+                if (!h.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) && isEntityEncrypted(row)) {
+                    backupCrypto.computeBlindedContentTag(h)?.let { tag ->
+                        add(BackupCrypto.formatBlindedContentHash(tag).lowercase(Locale.US))
+                    }
+                }
+            }
             extraBlindedSha?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let(::add)
         }
         for (h in hashes) {
-            byContentHash.putIfAbsent(h, row)
-            if (!h.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) && isEntityEncrypted(row)) {
-                backupCrypto.computeBlindedContentTag(h)?.let { tag ->
-                    byContentHash.putIfAbsent(BackupCrypto.formatBlindedContentHash(tag), row)
-                }
+            if (normVpath.isNotEmpty() || blindedPath.isNullOrBlank()) {
+                byFolderAndContentHash.computeIfAbsent(normVpath to h) {
+                    Collections.synchronizedList(mutableListOf())
+                }.add(row)
+            }
+            if (!blindedPath.isNullOrBlank()) {
+                byBlindedPathAndContentHash.computeIfAbsent(blindedPath to h) {
+                    Collections.synchronizedList(mutableListOf())
+                }.add(row)
             }
         }
     }

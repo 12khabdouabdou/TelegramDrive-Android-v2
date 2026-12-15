@@ -3,12 +3,17 @@ package com.tgdrive.feature.browser
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.google.common.truth.Truth.assertThat
+import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.security.KeystoreHelper
+import com.tgdrive.core.zip.ZipEntryInfo
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -383,7 +388,106 @@ class ZipThumbnailGeneratorTest {
         assertThat(fromDisk).isNotNull()
     }
 
+    @Test
+    fun `getRemoteThumbnail fetches image once and persists encrypted tgethumb on disk across clear`() = runTest {
+        val diskDir = File(tempDir, "remote_disk_thumbs")
+        val crypto = createTestBackupCrypto("passvault-secret-key")
+        val gen = ZipThumbnailGenerator(
+            cacheDir = File(tempDir, "work_cache"),
+            diskCacheDir = diskDir,
+            backupCrypto = crypto,
+        )
+        val bmp = createSolidColorBitmap(64, 64, 0xFF2288EE.toInt())
+        val pngBytes = ByteArrayOutputStream().apply {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, this)
+        }.toByteArray()
+
+        var fetchCount = 0
+        val first = gen.getRemoteThumbnail(
+            remoteArchiveKey = "remote:10:55:rem55",
+            entryName = "album/pic.png",
+            password = "passvault-secret-key",
+        ) { _, outFile, pwd ->
+            fetchCount++
+            assertThat(pwd).isEqualTo("passvault-secret-key")
+            outFile.writeBytes(pngBytes)
+            true
+        }
+        assertThat(first).isNotNull()
+        assertThat(fetchCount).isEqualTo(1)
+        val cachedFiles = diskDir.listFiles().orEmpty()
+        assertThat(cachedFiles.any { it.name.endsWith(".tgethumb") && it.length() > 0L }).isTrue()
+        assertThat(cachedFiles.any { it.name.endsWith(".jpg") }).isFalse()
+
+        // New generator instance with cleared RAM still hits encrypted disk cache with 0 network fetches
+        val gen2 = ZipThumbnailGenerator(
+            cacheDir = File(tempDir, "work_cache"),
+            diskCacheDir = diskDir,
+            backupCrypto = crypto,
+        )
+        val fromDisk = gen2.getRemoteThumbnail(
+            remoteArchiveKey = "remote:10:55:rem55",
+            entryName = "album/pic.png",
+            password = "passvault-secret-key",
+        ) { _, _, _ ->
+            fetchCount++
+            false
+        }
+        assertThat(fromDisk).isNotNull()
+        assertThat(fetchCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `getRemoteFolderCollage prefers smallest image entries and composes square bitmap`() = runTest {
+        val gen = ZipThumbnailGenerator(cacheDir = File(tempDir, "remote_collage_cache"))
+        val bmp = createSolidColorBitmap(40, 40, 0xFFAA4422.toInt())
+        val pngBytes = ByteArrayOutputStream().apply {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, this)
+        }.toByteArray()
+        val fetchedOrder = mutableListOf<String>()
+        val entries = listOf(
+            ZipEntryInfo("trip/clip.mp4", false, 5_000_000L, 5_000_000L, false),
+            ZipEntryInfo("trip/large.jpg", false, 400_000L, 400_000L, false),
+            ZipEntryInfo("trip/tiny1.png", false, 1_000L, 1_000L, false),
+            ZipEntryInfo("trip/tiny2.png", false, 2_000L, 2_000L, false),
+            ZipEntryInfo("trip/doc.pdf", false, 50_000L, 50_000L, false),
+            ZipEntryInfo("trip/mid.png", false, 50_000L, 50_000L, false),
+        )
+        val collage = gen.getRemoteFolderCollage(
+            remoteArchiveKey = "remote:9:77:rem77",
+            folderPrefix = "trip/",
+            entries = entries,
+        ) { entryName, outFile, _ ->
+            fetchedOrder += entryName
+            outFile.writeBytes(pngBytes)
+            true
+        }
+        assertThat(collage).isNotNull()
+        assertThat(fetchedOrder).containsExactly(
+            "trip/tiny1.png",
+            "trip/tiny2.png",
+            "trip/mid.png",
+            "trip/large.jpg",
+        ).inOrder()
+    }
+
     // ───────────────────────────────────────────────── test helpers ──
+
+    private fun createTestBackupCrypto(passphrase: String): BackupCrypto {
+        val prefs = mutableMapOf<String, String>()
+        val ks = object : KeystoreHelper(org.robolectric.RuntimeEnvironment.getApplication()) {
+            override fun getString(key: String, default: String?): String? = prefs[key] ?: default
+            override fun putString(key: String, value: String): Boolean {
+                prefs[key] = value
+                return true
+            }
+            override fun remove(key: String): Boolean {
+                prefs.remove(key)
+                return true
+            }
+        }
+        return BackupCrypto(ks).apply { setVaultPassphrase(passphrase) }
+    }
 
     private fun createSolidColorBitmap(
         w: Int,

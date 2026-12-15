@@ -551,7 +551,7 @@ class BackupOrchestratorTest {
         }
 
     @Test
-    fun `autobackup skips legacy-prefixed encrypted files and cross-subfolder content-hash duplicates`() =
+    fun `autobackup skips same-folder legacy or hash duplicates while allowing identical content in different subfolder`() =
         runTest(testDispatcher) {
             val folderUri = "content://com.android.externalstorage.documents/tree/primary%3ACamera"
             val legacyFile = LocalFile(
@@ -561,7 +561,7 @@ class BackupOrchestratorTest {
                 lastModified = 1_500L,
                 mimeType = "image/jpeg",
             )
-            val movedHashFile = LocalFile(
+            val otherSubfolderCopy = LocalFile(
                 absolutePath = "content://doc/sub",
                 name = "vacation_copy.jpg",
                 size = 2_048L,
@@ -571,7 +571,7 @@ class BackupOrchestratorTest {
                 relativePath = "2026",
             )
             coEvery { folderScanner.scanDetailed(folderUri, any(), any()) } returns FolderScanResult(
-                files = listOf(legacyFile, movedHashFile),
+                files = listOf(legacyFile, otherSubfolderCopy),
                 folderName = "Camera",
             )
             coEvery { fileCacheDao.countForChat(999L) } returns 2
@@ -602,6 +602,16 @@ class BackupOrchestratorTest {
                     contentSha256 = "deadbeef".repeat(8),
                 ),
             )
+            every { stagingManager.stageForUpload(any(), any(), any(), any(), any(), any()) } returns
+                StagingManager.StageOutcome.Ready(
+                    path = "/tmp/vacation_copy.jpg.tgenc",
+                    effectiveName = "vacation_copy.jpg.tgenc",
+                    effectiveMime = "application/octet-stream",
+                    effectiveSize = 2_100L,
+                    wasEncrypted = true,
+                    plaintextSha256 = "deadbeef".repeat(8),
+                )
+            coEvery { telegramClient.uploadFile(any(), any(), any(), any(), any()) } returns UploadResult(401L, "rem401")
             prefsFlow.value = prefsFlow.value.copy(
                 backupFolderUris = setOf(folderUri),
                 backupEncryptAll = true,
@@ -611,13 +621,68 @@ class BackupOrchestratorTest {
             val outcome = orchestrator.runBackup(jobId = "job_legacy_and_sha", isManual = true)
 
             assertThat(outcome).isEqualTo(
-                BackupOrchestrator.RunOutcome.Success(uploaded = 0, skipped = 2, total = 0),
+                BackupOrchestrator.RunOutcome.Success(uploaded = 1, skipped = 1, total = 1),
             )
-            coVerify(exactly = 0) { telegramClient.uploadFile(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 1) {
+                telegramClient.uploadFile(999L, any(), "vacation_copy.jpg.tgenc", any(), any())
+            }
             coVerify {
                 syncedFileDao.upsert(
-                    match { it.localPath == "content://doc/sub" && it.telegramMessageId == 302L && it.sha256 == "deadbeef".repeat(8) },
+                    match { it.localPath == "content://doc/legacy" && it.telegramMessageId == 301L },
                 )
             }
+        }
+
+    @Test
+    fun `strict mode with two watched folders in same channel does not skip file existing only in other folder`() =
+        runTest(testDispatcher) {
+            val uriA = "content://com.android.externalstorage.documents/tree/primary%3AFolderA"
+            val uriB = "content://com.android.externalstorage.documents/tree/primary%3AFolderB"
+            val sharedSha = "cafebabe".repeat(8)
+            val fileA = LocalFile("content://doc/a/shot.jpg", "shot.jpg", 2_048L, 1_500L, "image/jpeg", sha256 = sharedSha)
+            val fileB = LocalFile("content://doc/b/shot.jpg", "shot.jpg", 2_048L, 1_500L, "image/jpeg", sha256 = sharedSha)
+            coEvery { folderScanner.scanDetailed(uriA, any(), any()) } returns FolderScanResult(listOf(fileA), folderName = "FolderA")
+            coEvery { folderScanner.scanDetailed(uriB, any(), any()) } returns FolderScanResult(listOf(fileB), folderName = "FolderB")
+            coEvery { syncedFileDao.forFolder(any()) } returns listOf(
+                SyncedFileEntity(
+                    id = 1L,
+                    localPath = "content://doc/a/shot.jpg",
+                    telegramMessageId = 501L,
+                    sha256 = sharedSha,
+                    size = 2_048L,
+                    syncedAt = 100L,
+                    folderId = null,
+                    lastModified = 1_500L,
+                ),
+            )
+            coEvery { fileCacheDao.forChat(999L) } returns listOf(
+                FileCacheEntity(
+                    messageId = 501L,
+                    chatId = 999L,
+                    fileName = "shot.jpg",
+                    fileSize = 2_048L,
+                    mimeType = "image/jpeg",
+                    thumbnailPath = null,
+                    remoteId = "r501",
+                    date = 1_500L,
+                    virtualPath = "FolderA",
+                    contentSha256 = sharedSha,
+                ),
+            )
+            every { stagingManager.stageForUpload(any(), any(), any(), any(), any(), any()) } returns
+                StagingManager.StageOutcome.Ready("/tmp/shot.jpg", "shot.jpg", "image/jpeg", 2_048L, plaintextSha256 = sharedSha)
+            coEvery { telegramClient.uploadFile(any(), any(), any(), any(), any()) } returns UploadResult(502L, "rem502")
+            prefsFlow.value = prefsFlow.value.copy(
+                backupFolderUris = setOf(uriA, uriB),
+                backupEncryptAll = false,
+                backupStrictMode = true,
+            )
+
+            val outcome = orchestrator.runBackup(jobId = "job_strict_two_folders", isManual = true)
+
+            assertThat(outcome).isEqualTo(
+                BackupOrchestrator.RunOutcome.Success(uploaded = 1, skipped = 1, total = 1),
+            )
+            coVerify(exactly = 1) { telegramClient.uploadFile(999L, any(), "shot.jpg", any(), any()) }
         }
 }

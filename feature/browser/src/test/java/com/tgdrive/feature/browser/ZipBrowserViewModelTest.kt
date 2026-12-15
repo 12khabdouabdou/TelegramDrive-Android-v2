@@ -517,6 +517,59 @@ class ZipBrowserViewModelTest {
             verify(exactly = 0) { downloadManager.enqueue(any()) }
         }
 
+    @Test
+    fun `remote preview exposes remoteArchiveKey, auto-unlocks saved passphrase, and fetches thumbnail entry`() =
+        runTest {
+            val savedPwd = "auto-thumb-vault"
+            backupCrypto.setVaultPassphrase(savedPwd)
+            val cached = FileCacheEntity(
+                messageId = 209L,
+                chatId = 21L,
+                fileName = "gallery.zip",
+                fileSize = 80_000_000L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_209",
+                date = 9L,
+                isEncryptedVault = true,
+            )
+            val remoteEntries = listOf(
+                ZipEntryInfo("img/cover.jpg", isDirectory = false, compressedSize = 512L, uncompressedSize = 1024L, isEncrypted = true),
+            )
+            every { offlinePinStore.getPinnedFilePathSync(21L, 209L) } returns null
+            every { downloadManager.findItem(21L, 209L) } returns null
+            coEvery { fileCacheDao.getById(21L, 209L) } returns cached
+            coEvery { zipIndexService.getCachedOrPeekRemoteEntries(cached) } returns remoteEntries
+            coEvery { zipIndexService.probeRemoteZipPassword(cached, savedPwd) } returns true
+            coEvery {
+                zipIndexService.extractEntryForThumbnail(
+                    zipFile = cached,
+                    entryPath = "img/cover.jpg",
+                    outputFile = any(),
+                    password = savedPwd,
+                    maxCompressedBytes = ZipIndexService.THUMB_MAX_IMAGE_COMPRESSED_BYTES,
+                    maxUncompressedBytes = ZipIndexService.THUMB_MAX_IMAGE_UNCOMPRESSED_BYTES,
+                    prefixBytesWhenOversized = 0L,
+                )
+            } answers {
+                thirdArg<File>().writeBytes(byteArrayOf(9, 8, 7))
+                SurgicalExtractResult.SUCCESS
+            }
+
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 21L, messageId = 209L)
+            advanceUntilIdle()
+
+            assertThat(vm.state.value.remotePreviewOnly).isTrue()
+            assertThat(vm.state.value.remoteArchiveKey).isEqualTo("remote:21:209:rem_209")
+            assertThat(vm.state.value.unlockedPassword).isEqualTo(savedPwd)
+
+            val thumbOut = File(cacheDir, "cover_thumb.jpg")
+            val ok = vm.fetchRemoteEntryForThumbnail("img/cover.jpg", thumbOut, savedPwd)
+            assertThat(ok).isTrue()
+            assertThat(thumbOut.readBytes()).isEqualTo(byteArrayOf(9, 8, 7))
+        }
+
     private fun newViewModel(): ZipBrowserViewModel =
         ZipBrowserViewModel(
             telegramClient = telegramClient,

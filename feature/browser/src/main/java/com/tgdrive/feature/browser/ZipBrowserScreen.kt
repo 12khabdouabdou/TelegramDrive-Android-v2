@@ -107,6 +107,7 @@ import com.tgdrive.core.zip.ZipEntryInfo
 import com.tgdrive.designsystem.components.EmptyState as DsEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -656,8 +657,10 @@ fun ZipBrowserScreen(
                             isGridView = isGridView,
                             extractingEntry = state.extractingEntry,
                             zipPath = localPath,
+                            remoteArchiveKey = if (localPath == null && state.remotePreviewOnly) state.remoteArchiveKey else null,
                             unlockedPassword = state.unlockedPassword,
                             backupCrypto = vm.backupCrypto,
+                            onFetchRemoteEntry = vm::fetchRemoteEntryForThumbnail,
                             onFolderClick = { folder -> currentPath = folder.fullPrefix },
                             onFileClick = { fileNode ->
                                 val entry = fileNode.entry
@@ -1113,8 +1116,10 @@ private fun EntriesContent(
     isGridView: Boolean,
     extractingEntry: String?,
     zipPath: String?,
+    remoteArchiveKey: String?,
     unlockedPassword: String?,
     backupCrypto: com.tgdrive.core.security.BackupCrypto,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
     onFolderClick: (ZipBrowserItem.FolderNode) -> Unit,
     onFileClick: (ZipBrowserItem.FileNode) -> Unit,
     onSaveFileClick: (ZipBrowserItem.FileNode) -> Unit,
@@ -1128,6 +1133,7 @@ private fun EntriesContent(
         )
     }
     val thumbSemaphore = remember { Semaphore(3) }
+    val remoteThumbSemaphore = remember { Semaphore(2) }
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     var prevGridView by remember { mutableStateOf(isGridView) }
@@ -1145,15 +1151,15 @@ private fun EntriesContent(
         }
     }
     val bottomNavPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val childEntryNamesByPrefix = remember(allEntries) {
-        val map = LinkedHashMap<String, MutableList<String>>()
+    val childEntriesByPrefix = remember(allEntries) {
+        val map = LinkedHashMap<String, MutableList<ZipEntryInfo>>()
         for (e in allEntries) {
             if (e.isDirectory) continue
             val norm = e.name.replace('\\', '/').trimStart('/')
             var slash = norm.indexOf('/')
             while (slash > 0) {
                 val pref = norm.substring(0, slash + 1)
-                map.getOrPut(pref) { ArrayList() }.add(e.name)
+                map.getOrPut(pref) { ArrayList() }.add(e)
                 slash = norm.indexOf('/', slash + 1)
             }
         }
@@ -1183,10 +1189,13 @@ private fun EntriesContent(
                         ZipFolderGridTile(
                             folder = item,
                             zipPath = zipPath,
-                            childEntryNames = childEntryNamesByPrefix[item.fullPrefix].orEmpty(),
+                            remoteArchiveKey = remoteArchiveKey,
+                            childEntries = childEntriesByPrefix[item.fullPrefix].orEmpty(),
                             password = unlockedPassword,
                             thumbnailGenerator = thumbnailGenerator,
                             thumbSemaphore = thumbSemaphore,
+                            remoteThumbSemaphore = remoteThumbSemaphore,
+                            onFetchRemoteEntry = onFetchRemoteEntry,
                             onClick = { onFolderClick(item) },
                         )
                     is ZipBrowserItem.FileNode ->
@@ -1195,10 +1204,13 @@ private fun EntriesContent(
                             entry = item.entry,
                             isExtracting = extractingEntry == item.entry.name,
                             zipPath = zipPath,
+                            remoteArchiveKey = remoteArchiveKey,
                             password = unlockedPassword,
                             showThumbnail = !item.entry.isEncrypted || unlockedPassword != null,
                             thumbnailGenerator = thumbnailGenerator,
                             thumbSemaphore = thumbSemaphore,
+                            remoteThumbSemaphore = remoteThumbSemaphore,
+                            onFetchRemoteEntry = onFetchRemoteEntry,
                             onClick = { onFileClick(item) },
                             onSaveClick = { onSaveFileClick(item) },
                         )
@@ -1223,10 +1235,13 @@ private fun EntriesContent(
                         ZipFolderRow(
                             folder = item,
                             zipPath = zipPath,
-                            childEntryNames = childEntryNamesByPrefix[item.fullPrefix].orEmpty(),
+                            remoteArchiveKey = remoteArchiveKey,
+                            childEntries = childEntriesByPrefix[item.fullPrefix].orEmpty(),
                             password = unlockedPassword,
                             thumbnailGenerator = thumbnailGenerator,
                             thumbSemaphore = thumbSemaphore,
+                            remoteThumbSemaphore = remoteThumbSemaphore,
+                            onFetchRemoteEntry = onFetchRemoteEntry,
                             onClick = { onFolderClick(item) },
                         )
                     is ZipBrowserItem.FileNode ->
@@ -1235,10 +1250,13 @@ private fun EntriesContent(
                             entry = item.entry,
                             isExtracting = extractingEntry == item.entry.name,
                             zipPath = zipPath,
+                            remoteArchiveKey = remoteArchiveKey,
                             password = unlockedPassword,
                             showThumbnail = !item.entry.isEncrypted || unlockedPassword != null,
                             thumbnailGenerator = thumbnailGenerator,
                             thumbSemaphore = thumbSemaphore,
+                            remoteThumbSemaphore = remoteThumbSemaphore,
+                            onFetchRemoteEntry = onFetchRemoteEntry,
                             onClick = { onFileClick(item) },
                             onSaveClick = { onSaveFileClick(item) },
                         )
@@ -1252,22 +1270,48 @@ private fun EntriesContent(
 private fun ZipFolderRow(
     folder: ZipBrowserItem.FolderNode,
     zipPath: String?,
-    childEntryNames: List<String>,
+    remoteArchiveKey: String?,
+    childEntries: List<ZipEntryInfo>,
     password: String?,
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
+    remoteThumbSemaphore: Semaphore,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
     onClick: () -> Unit,
 ) {
-    var collage by remember(folder.fullPrefix, zipPath, password) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var collage by remember(folder.fullPrefix, zipPath, remoteArchiveKey, password) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
     val canPreview = !folder.encrypted || password != null
-    LaunchedEffect(folder.fullPrefix, zipPath, password, canPreview) {
-        if (!canPreview || zipPath == null || childEntryNames.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(folder.fullPrefix, zipPath, remoteArchiveKey, password, canPreview) {
+        if (!canPreview || (zipPath == null && remoteArchiveKey == null) || childEntries.isEmpty()) return@LaunchedEffect
         collage = withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                thumbSemaphore.withPermit {
-                    thumbnailGenerator.getFolderCollage(zipPath, folder.fullPrefix, childEntryNames, password)
+            try {
+                if (zipPath != null) {
+                    thumbSemaphore.withPermit {
+                        thumbnailGenerator.getFolderCollage(
+                            zipPath = zipPath,
+                            folderPrefix = folder.fullPrefix,
+                            entryNames = childEntries.map { it.name },
+                            password = password,
+                        )
+                    }
+                } else {
+                    remoteThumbSemaphore.withPermit {
+                        thumbnailGenerator.getRemoteFolderCollage(
+                            remoteArchiveKey = remoteArchiveKey!!,
+                            folderPrefix = folder.fullPrefix,
+                            entries = childEntries,
+                            password = password,
+                            fetchEntryToFile = onFetchRemoteEntry,
+                        )
+                    }
                 }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -1346,22 +1390,48 @@ private fun ZipFolderRow(
 private fun ZipFolderGridTile(
     folder: ZipBrowserItem.FolderNode,
     zipPath: String?,
-    childEntryNames: List<String>,
+    remoteArchiveKey: String?,
+    childEntries: List<ZipEntryInfo>,
     password: String?,
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
+    remoteThumbSemaphore: Semaphore,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
     onClick: () -> Unit,
 ) {
-    var collage by remember(folder.fullPrefix, zipPath, password) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var collage by remember(folder.fullPrefix, zipPath, remoteArchiveKey, password) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
     val canPreview = !folder.encrypted || password != null
-    LaunchedEffect(folder.fullPrefix, zipPath, password, canPreview) {
-        if (!canPreview || zipPath == null || childEntryNames.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(folder.fullPrefix, zipPath, remoteArchiveKey, password, canPreview) {
+        if (!canPreview || (zipPath == null && remoteArchiveKey == null) || childEntries.isEmpty()) return@LaunchedEffect
         collage = withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                thumbSemaphore.withPermit {
-                    thumbnailGenerator.getFolderCollage(zipPath, folder.fullPrefix, childEntryNames, password)
+            try {
+                if (zipPath != null) {
+                    thumbSemaphore.withPermit {
+                        thumbnailGenerator.getFolderCollage(
+                            zipPath = zipPath,
+                            folderPrefix = folder.fullPrefix,
+                            entryNames = childEntries.map { it.name },
+                            password = password,
+                        )
+                    }
+                } else {
+                    remoteThumbSemaphore.withPermit {
+                        thumbnailGenerator.getRemoteFolderCollage(
+                            remoteArchiveKey = remoteArchiveKey!!,
+                            folderPrefix = folder.fullPrefix,
+                            entries = childEntries,
+                            password = password,
+                            fetchEntryToFile = onFetchRemoteEntry,
+                        )
+                    }
                 }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -1426,25 +1496,48 @@ private fun ZipEntryGridTile(
     entry: ZipEntryInfo,
     isExtracting: Boolean,
     zipPath: String?,
+    remoteArchiveKey: String?,
     password: String?,
     showThumbnail: Boolean,
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
+    remoteThumbSemaphore: Semaphore,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
     onClick: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
-    var thumbnail by remember(entry.name, zipPath, password) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var thumbnailTried by remember(entry.name, zipPath, password) { mutableStateOf(false) }
+    var thumbnail by remember(entry.name, zipPath, remoteArchiveKey, password) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+    var thumbnailTried by remember(entry.name, zipPath, remoteArchiveKey, password) {
+        mutableStateOf(false)
+    }
 
-    LaunchedEffect(entry.name, zipPath, showThumbnail, password) {
-        if (!showThumbnail || zipPath == null || thumbnailTried) return@LaunchedEffect
+    LaunchedEffect(entry.name, zipPath, remoteArchiveKey, showThumbnail, password) {
+        if (!showThumbnail || (zipPath == null && remoteArchiveKey == null) || thumbnailTried) return@LaunchedEffect
         thumbnailTried = true
         thumbnail = withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                thumbSemaphore.withPermit {
-                    thumbnailGenerator.getThumbnail(zipPath, entry.name, password)
+            try {
+                if (zipPath != null) {
+                    thumbSemaphore.withPermit {
+                        thumbnailGenerator.getThumbnail(zipPath, entry.name, password)
+                    }
+                } else {
+                    remoteThumbSemaphore.withPermit {
+                        thumbnailGenerator.getRemoteThumbnail(
+                            remoteArchiveKey = remoteArchiveKey!!,
+                            entryName = entry.name,
+                            password = password,
+                            fetchEntryToFile = onFetchRemoteEntry,
+                        )
+                    }
                 }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("ZipBrowser: grid thumbnail decode failed", t)
+                null
+            }
         }
     }
 
@@ -1566,10 +1659,13 @@ private fun ZipEntryRow(
     entry: ZipEntryInfo,
     isExtracting: Boolean,
     zipPath: String?,
+    remoteArchiveKey: String?,
     password: String?,
     showThumbnail: Boolean,
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
+    remoteThumbSemaphore: Semaphore,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
     onClick: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
@@ -1592,10 +1688,13 @@ private fun ZipEntryRow(
             EntryLeading(
                 entry = entry,
                 zipPath = zipPath,
+                remoteArchiveKey = remoteArchiveKey,
                 password = password,
                 showThumbnail = showThumbnail,
                 thumbnailGenerator = thumbnailGenerator,
                 thumbSemaphore = thumbSemaphore,
+                remoteThumbSemaphore = remoteThumbSemaphore,
+                onFetchRemoteEntry = onFetchRemoteEntry,
             )
 
             Column(modifier = Modifier.weight(1f)) {
@@ -1657,23 +1756,41 @@ private fun ZipEntryRow(
 private fun EntryLeading(
     entry: ZipEntryInfo,
     zipPath: String?,
+    remoteArchiveKey: String?,
     password: String?,
     showThumbnail: Boolean,
     thumbnailGenerator: ZipThumbnailGenerator,
     thumbSemaphore: Semaphore,
+    remoteThumbSemaphore: Semaphore,
+    onFetchRemoteEntry: suspend (String, File, String?) -> Boolean,
 ) {
-    var thumbnail by remember(entry.name, zipPath, password) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var thumbnailTried by remember(entry.name, zipPath, password) { mutableStateOf(false) }
+    var thumbnail by remember(entry.name, zipPath, remoteArchiveKey, password) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+    var thumbnailTried by remember(entry.name, zipPath, remoteArchiveKey, password) {
+        mutableStateOf(false)
+    }
 
-    LaunchedEffect(entry.name, zipPath, showThumbnail, password) {
-        if (!showThumbnail || zipPath == null || thumbnailTried) return@LaunchedEffect
+    LaunchedEffect(entry.name, zipPath, remoteArchiveKey, showThumbnail, password) {
+        if (!showThumbnail || (zipPath == null && remoteArchiveKey == null) || thumbnailTried) return@LaunchedEffect
         thumbnailTried = true
         val bmp = withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                thumbSemaphore.withPermit {
-                    thumbnailGenerator.getThumbnail(zipPath, entry.name, password)
+                if (zipPath != null) {
+                    thumbSemaphore.withPermit {
+                        thumbnailGenerator.getThumbnail(zipPath, entry.name, password)
+                    }
+                } else {
+                    remoteThumbSemaphore.withPermit {
+                        thumbnailGenerator.getRemoteThumbnail(
+                            remoteArchiveKey = remoteArchiveKey!!,
+                            entryName = entry.name,
+                            password = password,
+                            fetchEntryToFile = onFetchRemoteEntry,
+                        )
+                    }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w("ZipBrowser: thumbnail decode failed", t)

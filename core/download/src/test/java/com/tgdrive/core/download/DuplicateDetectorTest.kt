@@ -161,7 +161,7 @@ class DuplicateDetectorTest {
     }
 
     @Test
-    fun `same content across different subfolders is skipped while different files sharing name are allowed`(@TempDir tmp: File) = runTest {
+    fun `same content in same subfolder is skipped while different subfolder or different content is allowed`(@TempDir tmp: File) = runTest {
         val d = StandardTestDispatcher(testScheduler)
         val crypto = inMemoryCrypto("vault-pass")
         val sameBytes = "identical-photo-content".toByteArray()
@@ -205,7 +205,22 @@ class DuplicateDetectorTest {
         val detector = createDetector(d, dao = dao, crypto = crypto)
         val index = detector.buildIndex(20L, hydrateRemote = false)
 
-        val contentMatch = detector.checkDuplicate(
+        val sameFolderHashMatch = detector.checkDuplicate(
+            index,
+            DuplicateDetector.Candidate(
+                chatId = 20L,
+                virtualPath = "FolderA",
+                displayName = "renamed_copy.jpg.tgenc",
+                plaintextSize = sameFile.length(),
+                uri = fileUri(sameFile),
+                isEncrypted = true,
+            ),
+        )
+        assertThat(sameFolderHashMatch.isDuplicate).isTrue()
+        assertThat(sameFolderHashMatch.reason).isEqualTo(DuplicateDetector.MatchReason.CONTENT_HASH)
+        assertThat(sameFolderHashMatch.matchedEntity?.messageId).isEqualTo(11L)
+
+        val otherFolderSameHash = detector.checkDuplicate(
             index,
             DuplicateDetector.Candidate(
                 chatId = 20L,
@@ -216,9 +231,25 @@ class DuplicateDetectorTest {
                 isEncrypted = true,
             ),
         )
-        assertThat(contentMatch.isDuplicate).isTrue()
-        assertThat(contentMatch.reason).isEqualTo(DuplicateDetector.MatchReason.CONTENT_HASH)
-        assertThat(contentMatch.matchedEntity?.messageId).isEqualTo(11L)
+        assertThat(otherFolderSameHash.isDuplicate).isFalse()
+
+        val replaceOtherFolder = detector.findAllMatchesForReplace(
+            index = index,
+            virtualPath = "FolderB/Sub",
+            displayName = "renamed_copy.jpg.tgenc",
+            plaintextSha256 = sameSha,
+            blindedHash = blindedHash,
+        )
+        assertThat(replaceOtherFolder).isEmpty()
+
+        val replaceSameFolder = detector.findAllMatchesForReplace(
+            index = index,
+            virtualPath = "FolderA",
+            displayName = "renamed_copy.jpg.tgenc",
+            plaintextSha256 = sameSha,
+            blindedHash = blindedHash,
+        )
+        assertThat(replaceSameFolder.map { it.messageId }).containsExactly(11L)
 
         val sameNameDiffContent = detector.checkDuplicate(
             index,
@@ -392,5 +423,32 @@ class DuplicateDetectorTest {
         )
         assertThat(check.isDuplicate).isTrue()
         assertThat(check.matchedEntity?.messageId).isEqualTo(501L)
+
+        // Same content into a different subfolder or root must NOT collide with blinded path in Finance/Taxes
+        val otherSubfolderCheck = detector.checkDuplicate(
+            index,
+            DuplicateDetector.Candidate(
+                chatId = 40L,
+                virtualPath = "Other/Subfolder",
+                displayName = "tax_return_copy.pdf",
+                plaintextSize = localFile.length(),
+                uri = fileUri(localFile),
+                isEncrypted = true,
+            ),
+        )
+        assertThat(otherSubfolderCheck.isDuplicate).isFalse()
+
+        val rootCheck = detector.checkDuplicate(
+            index,
+            DuplicateDetector.Candidate(
+                chatId = 40L,
+                virtualPath = "",
+                displayName = "tax_return_root.pdf",
+                plaintextSize = localFile.length(),
+                uri = fileUri(localFile),
+                isEncrypted = true,
+            ),
+        )
+        assertThat(rootCheck.isDuplicate).isFalse()
     }
 }

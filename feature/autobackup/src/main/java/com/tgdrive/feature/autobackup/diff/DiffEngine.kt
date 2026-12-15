@@ -152,14 +152,18 @@ class DiffEngine(
         local: List<LocalFile>,
         already: List<SyncedFileEntity>,
         strict: Boolean = false,
+        shaScopeForLocal: ((LocalFile) -> String?)? = null,
+        shaScopeForAlready: ((SyncedFileEntity) -> String?)? = null,
     ): DiffResult {
         // Index existing synced records by (path, size) — the primary match key.
         val byPathAndSize = HashMap<Pair<String, Long>, SyncedFileEntity>(already.size)
-        val bySha = HashMap<String, SyncedFileEntity>()
+        val bySha = HashMap<String, MutableList<SyncedFileEntity>>()
         for (a in already) {
             byPathAndSize[a.localPath to a.size] = a
             val aSha = a.sha256
-            if (aSha != null) bySha[aSha] = a
+            if (aSha != null) {
+                bySha.getOrPut(aSha) { ArrayList(1) }.add(a)
+            }
         }
 
         val localPaths = HashSet<String>(local.size)
@@ -228,10 +232,21 @@ class DiffEngine(
                 continue
             }
 
-            // No path+size match. In strict mode, compute SHA-256 and
-            // check the global SHA index — catches moved/renamed duplicates.
+            // No path+size match. In strict mode, compute SHA-256 and check same-scope
+            // synced records (or genuinely moved files whose source path no longer exists).
             val fSha = if (strict) (f.sha256 ?: sha256Provider(f.absolutePath)) else f.sha256
-            val shaMatch = if (strict && fSha != null) bySha[fSha] else null
+            val shaMatch = if (strict && fSha != null) {
+                val candidates = bySha[fSha].orEmpty()
+                if (shaScopeForLocal == null || shaScopeForAlready == null) {
+                    candidates.firstOrNull()
+                } else {
+                    val localScope = shaScopeForLocal(f)
+                    candidates.firstOrNull { shaScopeForAlready(it) == localScope }
+                        ?: candidates.firstOrNull { it.localPath !in localPaths }
+                }
+            } else {
+                null
+            }
             if (shaMatch != null) {
                 val updatedLocal = f.copy(sha256 = fSha)
                 toSkip.add(updatedLocal)

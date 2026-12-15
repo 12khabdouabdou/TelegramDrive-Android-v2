@@ -247,6 +247,89 @@ object SurgicalZipExtractor {
     }
 
     /**
+     * Extracts up to [maxBytes] from the head of a possibly truncated local slice stream
+     * (supporting `STORED`, `DEFLATED`, WinZip AES, and ZipCrypto) for media thumbnail generation.
+     *
+     * Truncated slices stop cleanly at EOF once plaintext prefix bytes have been written instead
+     * of failing on trailing ZIP data/MAC checks, while wrong passwords on encrypted entries still
+     * throw [SurgicalDecryptException.WrongPassword].
+     */
+    fun extractLocalSlicePrefixToStream(
+        sliceInput: InputStream,
+        entry: SurgicalZipEntry,
+        output: OutputStream,
+        password: String? = null,
+        maxBytes: Long,
+    ): Long {
+        require(maxBytes > 0L) { "maxBytes must be positive" }
+        require(entry.isSurgicallySupportedMethod) {
+            "Unsupported ZIP compression method: ${entry.compressionMethod}"
+        }
+        if (entry.isEncrypted && password.isNullOrEmpty()) {
+            throw SurgicalDecryptException.PasswordRequired()
+        }
+
+        val fileHeader = buildFileHeaderHint(entry)
+        val effectivePassword = if (entry.isEncrypted) password else null
+        val zis = if (!effectivePassword.isNullOrEmpty()) {
+            Zip4jInputStream(sliceInput, effectivePassword.toCharArray())
+        } else {
+            Zip4jInputStream(sliceInput)
+        }
+
+        var written = 0L
+        try {
+            val lfh = zis.getNextEntry(fileHeader, false)
+                ?: throw EOFException("Missing ZIP local file header for '${entry.name}'")
+            if (lfh.isDirectory) return 0L
+            val buf = ByteArray(16 * 1024)
+            while (written < maxBytes) {
+                val toRead = minOf(buf.size.toLong(), maxBytes - written).toInt()
+                val read = try {
+                    zis.read(buf, 0, toRead)
+                } catch (e: Zip4jException) {
+                    if (written > 0L && !isWrongPasswordZip4j(e)) {
+                        break
+                    }
+                    throw e
+                } catch (e: IOException) {
+                    if (written > 0L && !(entry.isEncrypted && isWrongPasswordIo(e))) {
+                        break
+                    }
+                    throw e
+                }
+                if (read <= 0) break
+                output.write(buf, 0, read)
+                written += read
+            }
+            output.flush()
+            return written
+        } catch (e: SurgicalDecryptException) {
+            throw e
+        } catch (e: Zip4jException) {
+            if (entry.isEncrypted && isWrongPasswordZip4j(e)) {
+                throw SurgicalDecryptException.WrongPassword(e)
+            }
+            if (written > 0L) {
+                output.flush()
+                return written
+            }
+            throw e
+        } catch (e: IOException) {
+            if (entry.isEncrypted && isWrongPasswordIo(e)) {
+                throw SurgicalDecryptException.WrongPassword(e)
+            }
+            if (written > 0L) {
+                output.flush()
+                return written
+            }
+            throw e
+        } finally {
+            runCatching { zis.close() }
+        }
+    }
+
+    /**
      * Probes [password] against a small Local File Header + encryption verifier head slice
      * (`headSlice`) without downloading large entry payloads.
      */

@@ -63,6 +63,7 @@ data class ZipBrowserUiState(
     val reassemblingSplit: Boolean = false,
     val splitMergedPath: String? = null,
     val remotePreviewOnly: Boolean = false,
+    val remoteArchiveKey: String? = null,
 )
 
 @HiltViewModel
@@ -90,6 +91,7 @@ class ZipBrowserViewModel
         private var currentZipName: String = ""
         private var currentChatId: Long = 0L
         private var currentMessageId: Long = 0L
+        private var currentZipEntity: FileCacheEntity? = null
         private var detectedSplitSiblings: List<FileCacheEntity> = emptyList()
         private var cachedPassword: String? = null
         private var isVaultHinted: Boolean = false
@@ -145,6 +147,7 @@ class ZipBrowserViewModel
                 } ?: return@launch
                 currentChatId = cached.chatId
                 currentZipName = cached.fileName
+                currentZipEntity = cached
                 isVaultHinted = cached.isEncryptedVault
                 refreshSplitPartsState(cached.chatId, cached.fileName)
                 offlinePinStore.getPinnedFilePathSync(cached.chatId, cached.messageId)
@@ -167,6 +170,8 @@ class ZipBrowserViewModel
                         zipIndexService.getCachedOrPeekRemoteEntries(cached)
                     }.getOrDefault(emptyList())
                     if (remoteEntries.isNotEmpty()) {
+                        val hasEncrypted = remoteEntries.any { e -> e.isEncrypted }
+                        val archiveKey = "remote:${cached.chatId}:${cached.messageId}:${cached.remoteId}"
                         _state.update {
                             it.copy(
                                 entries = remoteEntries,
@@ -175,10 +180,32 @@ class ZipBrowserViewModel
                                 zipReady = true,
                                 loadedLocalPath = null,
                                 remotePreviewOnly = true,
+                                remoteArchiveKey = archiveKey,
                                 archiveFileName = cached.fileName,
-                                passwordRequired = remoteEntries.any { e -> e.isEncrypted },
+                                passwordRequired = hasEncrypted,
                                 hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase(),
                             )
+                        }
+                        if (hasEncrypted && cachedPassword == null && backupCrypto.hasVaultPassphrase()) {
+                            viewModelScope.launch(dispatchers.io) {
+                                val saved = backupCrypto.getVaultPassphrase() ?: return@launch
+                                val ok = runCatching {
+                                    zipIndexService.probeRemoteZipPassword(cached, saved)
+                                }.getOrDefault(false)
+                                if (ok &&
+                                    currentMessageId == cached.messageId &&
+                                    currentZipPath == null &&
+                                    cachedPassword == null
+                                ) {
+                                    cachedPassword = saved
+                                    _state.update {
+                                        it.copy(
+                                            unlockedPassword = saved,
+                                            hasSavedBackupPassphrase = true,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         return@launch
                     }
@@ -206,6 +233,7 @@ class ZipBrowserViewModel
                     downloadManager.dismiss(existing.chatId, existing.id)
                 }
                 currentZipPath = null
+                currentZipEntity = null
                 _state.update {
                     it.copy(
                         entries = emptyList(),
@@ -214,6 +242,7 @@ class ZipBrowserViewModel
                         loadedLocalPath = null,
                         resolvedLocalPath = null,
                         remotePreviewOnly = false,
+                        remoteArchiveKey = null,
                         error = null,
                     )
                 }
@@ -340,6 +369,7 @@ class ZipBrowserViewModel
                             zipReady = true,
                             loadedLocalPath = zipPath,
                             remotePreviewOnly = false,
+                            remoteArchiveKey = null,
                             archiveFileName = currentZipName,
                             passwordRequired = hasEncrypted,
                             unlockedPassword = cachedPassword,
@@ -1210,13 +1240,57 @@ class ZipBrowserViewModel
             ) != null
         }
 
+        suspend fun fetchRemoteEntryForThumbnail(
+            entryName: String,
+            outputFile: File,
+            password: String? = null,
+        ): Boolean {
+            val entity = currentZipEntity ?: resolveCurrentZipEntity() ?: return false
+            val ext = entryName.substringAfterLast('.', "").lowercase()
+            val (maxCompressed, maxUncompressed, prefix) = when {
+                ext in THUMB_IMAGE_EXTS -> Triple(
+                    ZipIndexService.THUMB_MAX_IMAGE_COMPRESSED_BYTES,
+                    ZipIndexService.THUMB_MAX_IMAGE_UNCOMPRESSED_BYTES,
+                    0L,
+                )
+                ext in THUMB_PDF_EXTS -> Triple(
+                    ZipIndexService.THUMB_MAX_PDF_COMPRESSED_BYTES,
+                    ZipIndexService.THUMB_MAX_PDF_UNCOMPRESSED_BYTES,
+                    0L,
+                )
+                ext in THUMB_VIDEO_EXTS -> Triple(
+                    ZipIndexService.THUMB_MAX_VIDEO_FULL_BYTES,
+                    ZipIndexService.THUMB_MAX_VIDEO_FULL_BYTES,
+                    ZipIndexService.THUMB_VIDEO_PREFIX_BYTES,
+                )
+                else -> return false
+            }
+            val result = zipIndexService.extractEntryForThumbnail(
+                zipFile = entity,
+                entryPath = entryName,
+                outputFile = outputFile,
+                password = password,
+                maxCompressedBytes = maxCompressed,
+                maxUncompressedBytes = maxUncompressed,
+                prefixBytesWhenOversized = prefix,
+            )
+            return result == SurgicalExtractResult.SUCCESS
+        }
+
         /** Reset state for a fresh ZIP. */
         fun reset() {
             currentZipPath = null
             currentZipName = ""
+            currentZipEntity = null
             cachedPassword = null
             isVaultHinted = false
             _state.value = ZipBrowserUiState(hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase())
+        }
+
+        private companion object {
+            val THUMB_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
+            val THUMB_VIDEO_EXTS = setOf("mp4", "m4v", "mkv", "mov", "webm", "avi", "3gp")
+            val THUMB_PDF_EXTS = setOf("pdf")
         }
 
         fun clearError() {

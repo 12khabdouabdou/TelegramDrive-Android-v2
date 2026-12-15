@@ -323,4 +323,143 @@ class SurgicalZipExtractorTest {
             )
         }
     }
+
+    @Test
+    fun `extractLocalSlicePrefixToStream reads truncated STORED DEFLATED AES and ZipCrypto slices`(@TempDir tmp: File) {
+        val rawData = ByteArray(12_000) { (it * 13 + 7).toByte() }
+        val textData = "Prefix-extractable repeatable block 0123456789! ".repeat(250).toByteArray()
+
+        // 1. Plain STORED & DEFLATED truncated slice
+        val plainBaos = ByteArrayOutputStream()
+        ZipOutputStream(plainBaos).use { zos ->
+            val eStored = ZipEntry("clip.mp4").apply {
+                method = ZipEntry.STORED
+                size = rawData.size.toLong()
+                compressedSize = rawData.size.toLong()
+                crc = CRC32().apply { update(rawData) }.value
+            }
+            zos.putNextEntry(eStored)
+            zos.write(rawData)
+            zos.closeEntry()
+
+            zos.putNextEntry(ZipEntry("notes.txt"))
+            zos.write(textData)
+            zos.closeEntry()
+        }
+        val plainZip = plainBaos.toByteArray()
+        val plainCdRange = ZipUploader.findCentralDirectoryRange(plainZip, 0L)!!
+        val plainEntries = SurgicalZipExtractor.parseCentralDirectoryDetailed(
+            plainZip.copyOfRange(plainCdRange.offset.toInt(), (plainCdRange.offset + plainCdRange.size).toInt()),
+        )
+
+        val storedEntry = plainEntries.first { it.name == "clip.mp4" }
+        val truncatedStoredSlice = plainZip.copyOfRange(
+            storedEntry.localHeaderOffset.toInt(),
+            minOf(plainZip.size, storedEntry.localHeaderOffset.toInt() + 1800),
+        )
+        val outStored = ByteArrayOutputStream()
+        val storedWritten = SurgicalZipExtractor.extractLocalSlicePrefixToStream(
+            sliceInput = ByteArrayInputStream(truncatedStoredSlice),
+            entry = storedEntry,
+            output = outStored,
+            maxBytes = 1024L,
+        )
+        assertThat(storedWritten).isEqualTo(1024L)
+        assertThat(outStored.toByteArray()).isEqualTo(rawData.copyOfRange(0, 1024))
+
+        val deflatedEntry = plainEntries.first { it.name == "notes.txt" }
+        val truncatedDeflatedSlice = plainZip.copyOfRange(
+            deflatedEntry.localHeaderOffset.toInt(),
+            minOf(plainZip.size, deflatedEntry.localHeaderOffset.toInt() + 160),
+        )
+        val outDeflated = ByteArrayOutputStream()
+        val deflatedWritten = SurgicalZipExtractor.extractLocalSlicePrefixToStream(
+            sliceInput = ByteArrayInputStream(truncatedDeflatedSlice),
+            entry = deflatedEntry,
+            output = outDeflated,
+            maxBytes = 1500L,
+        )
+        assertThat(deflatedWritten).isGreaterThan(0L)
+        assertThat(deflatedWritten).isAtMost(1500L)
+        assertThat(outDeflated.toByteArray()).isEqualTo(textData.copyOfRange(0, deflatedWritten.toInt()))
+
+        // 2. AES-256 STORED truncated slice (no trailing MAC needed for prefix bytes)
+        val aesZip = File(tmp, "aes_prefix.zip")
+        Zip4jOutputStream(aesZip.outputStream().buffered(), "aes-prefix-pw".toCharArray()).use { zos ->
+            val p1 = ZipParameters().apply {
+                fileNameInZip = "video.mp4"
+                compressionMethod = CompressionMethod.STORE
+                entrySize = rawData.size.toLong()
+                isEncryptFiles = true
+                encryptionMethod = EncryptionMethod.AES
+                aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
+            }
+            zos.putNextEntry(p1)
+            zos.write(rawData.copyOf())
+            zos.closeEntry()
+        }
+        val aesBytes = aesZip.readBytes()
+        val aesCd = ZipUploader.findCentralDirectoryRange(aesBytes, 0L)!!
+        val aesEntry = SurgicalZipExtractor.parseCentralDirectoryDetailed(
+            aesBytes.copyOfRange(aesCd.offset.toInt(), (aesCd.offset + aesCd.size).toInt()),
+        ).single()
+        val truncatedAesSlice = aesBytes.copyOfRange(
+            aesEntry.localHeaderOffset.toInt(),
+            minOf(aesBytes.size, aesEntry.localHeaderOffset.toInt() + 2400),
+        )
+        val outAes = ByteArrayOutputStream()
+        val aesWritten = SurgicalZipExtractor.extractLocalSlicePrefixToStream(
+            sliceInput = ByteArrayInputStream(truncatedAesSlice),
+            entry = aesEntry,
+            output = outAes,
+            password = "aes-prefix-pw",
+            maxBytes = 1024L,
+        )
+        assertThat(aesWritten).isEqualTo(1024L)
+        assertThat(outAes.toByteArray()).isEqualTo(rawData.copyOfRange(0, 1024))
+
+        assertThrows<SurgicalDecryptException.WrongPassword> {
+            SurgicalZipExtractor.extractLocalSlicePrefixToStream(
+                sliceInput = ByteArrayInputStream(truncatedAesSlice),
+                entry = aesEntry,
+                output = ByteArrayOutputStream(),
+                password = "wrong-password",
+                maxBytes = 1024L,
+            )
+        }
+
+        // 3. ZipCrypto truncated slice
+        val zipCryptoFile = File(tmp, "zc_prefix.zip")
+        val srcRaw = File(tmp, "clip.bin").apply { writeBytes(rawData) }
+        ZipFile(zipCryptoFile, "zc-pw".toCharArray()).use { z ->
+            z.addFile(
+                srcRaw,
+                ZipParameters().apply {
+                    fileNameInZip = "zc/clip.bin"
+                    compressionMethod = CompressionMethod.STORE
+                    isEncryptFiles = true
+                    encryptionMethod = EncryptionMethod.ZIP_STANDARD
+                },
+            )
+        }
+        val zcBytes = zipCryptoFile.readBytes()
+        val zcCd = ZipUploader.findCentralDirectoryRange(zcBytes, 0L)!!
+        val zcEntry = SurgicalZipExtractor.parseCentralDirectoryDetailed(
+            zcBytes.copyOfRange(zcCd.offset.toInt(), (zcCd.offset + zcCd.size).toInt()),
+        ).single()
+        val truncatedZcSlice = zcBytes.copyOfRange(
+            zcEntry.localHeaderOffset.toInt(),
+            minOf(zcBytes.size, zcEntry.localHeaderOffset.toInt() + 2000),
+        )
+        val outZc = ByteArrayOutputStream()
+        val zcWritten = SurgicalZipExtractor.extractLocalSlicePrefixToStream(
+            sliceInput = ByteArrayInputStream(truncatedZcSlice),
+            entry = zcEntry,
+            output = outZc,
+            password = "zc-pw",
+            maxBytes = 1024L,
+        )
+        assertThat(zcWritten).isEqualTo(1024L)
+        assertThat(outZc.toByteArray()).isEqualTo(rawData.copyOfRange(0, 1024))
+    }
 }

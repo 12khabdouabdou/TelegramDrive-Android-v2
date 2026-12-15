@@ -1287,46 +1287,13 @@ class UploadManager @Inject constructor(
                         )
                     }
 
-                    val crossMatch = if (!options.encryption.enabled && !finalSha.isNullOrBlank()) {
-                        runCatching {
-                            fileCacheDao.findPublicDuplicateByShaInOtherChats(chatId, finalSha)
-                                ?: fileCacheDao.findDuplicateInOtherChats(chatId, targetName, uploadSize)
-                                    ?.takeIf { !it.isEncryptedVault && !it.isLocked && it.remoteId.isNotBlank() }
-                        }.getOrNull()
-                    } else {
-                        null
-                    }
-                    val copiedMsgId = if (crossMatch != null) {
-                        runCatching { telegramClient.copyFile(crossMatch.chatId, crossMatch.messageId, chatId) }
-                            .getOrNull()
-                            ?.takeIf { it != 0L }
-                    } else {
-                        null
-                    }
-                    val uploadResult = if (copiedMsgId != null && crossMatch != null) {
-                        uploadTracker.updatePhase(
-                            id = id,
-                            status = UploadStatus.UPLOADING,
-                            detail = "Instant cloud copy",
-                            progress = 1f,
-                            totalBytes = uploadSize,
-                            fileName = targetName,
-                            isEncrypted = false,
-                        )
-                        UploadResult(
-                            messageId = copiedMsgId,
-                            remoteId = crossMatch.remoteId,
-                            generatedThumbPath = crossMatch.thumbnailPath,
-                        )
-                    } else {
-                        uploadWithRetry(
-                            id = id,
-                            chatId = chatId,
-                            localPath = fileToUpload.absolutePath,
-                            fileName = targetName,
-                            mimeType = finalMime,
-                        )
-                    }
+                    val uploadResult = uploadWithRetry(
+                        id = id,
+                        chatId = chatId,
+                        localPath = fileToUpload.absolutePath,
+                        fileName = targetName,
+                        mimeType = finalMime,
+                    )
 
                     val thumbPath = if (options.encryption.enabled) {
                         val encBytes = prepared.encryptedThumbBytes
@@ -1412,6 +1379,7 @@ class UploadManager @Inject constructor(
                             displayName = targetName,
                             plaintextSha256 = finalSha,
                             blindedHash = blindedShaFormatted,
+                            customPassphrase = customPass,
                         ).filter { it.messageId != uploadResult.messageId }
                         val deletedIds = ArrayList<Long>()
                         replaceTargets.forEach { old ->

@@ -9,6 +9,7 @@ import androidx.collection.LruCache
 import com.tgdrive.core.common.BitmapUtils
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.security.BackupCrypto
+import com.tgdrive.core.zip.ZipEntryInfo
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.model.FileHeader
 import java.io.ByteArrayOutputStream
@@ -118,6 +119,115 @@ class ZipThumbnailGenerator(
         return collage
     }
 
+    /**
+     * Get a thumbnail bitmap for a remote ZIP entry via surgical byte-range fetch, checking
+     * in-memory and persistent disk caches before invoking [fetchEntryToFile].
+     */
+    suspend fun getRemoteThumbnail(
+        remoteArchiveKey: String,
+        entryName: String,
+        password: String? = null,
+        fetchEntryToFile: suspend (entryName: String, outFile: File, password: String?) -> Boolean,
+    ): Bitmap? {
+        if (remoteArchiveKey.isBlank() || !isThumbnailable(entryName)) return null
+        val key = "$remoteArchiveKey|$entryName|${password.orEmpty()}"
+        cache.get(key)?.let { return it }
+
+        val encrypted = !password.isNullOrEmpty()
+        val diskHash = computeRemoteDiskHash("entry", remoteArchiveKey, entryName)
+        readFromDiskCache(diskHash, encrypted)?.let { diskBmp ->
+            cache.put(key, diskBmp)
+            return diskBmp
+        }
+
+        val kind = thumbnailKind(entryName)
+        if (kind == ThumbnailKind.NONE) return null
+
+        var tempFile: File? = null
+        val bitmap = try {
+            cacheDir?.mkdirs()
+            val safeExt = entryName.substringAfterLast('.', "")
+                .lowercase()
+                .replace(Regex("[^a-z0-9]"), "")
+                .ifBlank {
+                    when (kind) {
+                        ThumbnailKind.VIDEO -> "mp4"
+                        ThumbnailKind.PDF -> "pdf"
+                        ThumbnailKind.IMAGE, ThumbnailKind.NONE -> "bin"
+                    }
+                }
+            val outFile = File.createTempFile("tgdrive_rthumb_", ".$safeExt", cacheDir)
+            tempFile = outFile
+            val fetched = fetchEntryToFile(entryName, outFile, password)
+            if (!fetched || !outFile.isFile || outFile.length() <= 0L) {
+                null
+            } else {
+                when (kind) {
+                    ThumbnailKind.IMAGE -> decodeImageBytes(outFile.readBytes())
+                    ThumbnailKind.VIDEO -> decodeVideoFile(outFile)
+                    ThumbnailKind.PDF -> decodePdfFile(outFile)
+                    ThumbnailKind.NONE -> null
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("ZipThumbnailGenerator: failed remote thumbnail for '$entryName'", t)
+            null
+        } finally {
+            runCatching { tempFile?.delete() }
+        }
+
+        if (bitmap != null) {
+            cache.put(key, bitmap)
+            writeToDiskCache(diskHash, bitmap, encrypted)
+        }
+        return bitmap
+    }
+
+    /**
+     * Builds (and caches) a 2x2 collage thumbnail for a remote ZIP subfolder, preferring the
+     * smallest image entries first to minimize remote byte-range traffic.
+     */
+    suspend fun getRemoteFolderCollage(
+        remoteArchiveKey: String,
+        folderPrefix: String,
+        entries: List<ZipEntryInfo>,
+        password: String? = null,
+        fetchEntryToFile: suspend (entryName: String, outFile: File, password: String?) -> Boolean,
+    ): Bitmap? {
+        if (remoteArchiveKey.isBlank() || entries.isEmpty()) return null
+        val key = "collage|$remoteArchiveKey|$folderPrefix|${password.orEmpty()}"
+        cache.get(key)?.let { return it }
+
+        val encrypted = !password.isNullOrEmpty()
+        val diskHash = computeRemoteDiskHash("collage", remoteArchiveKey, folderPrefix)
+        readFromDiskCache(diskHash, encrypted)?.let { diskBmp ->
+            cache.put(key, diskBmp)
+            return diskBmp
+        }
+
+        val candidates = entries
+            .filter { !it.isDirectory && isThumbnailable(it.name) }
+            .sortedWith(
+                compareBy<ZipEntryInfo> { kindSortPriority(it.name) }
+                    .thenBy { it.uncompressedSize.takeIf { s -> s > 0L } ?: Long.MAX_VALUE },
+            )
+        val decoded = ArrayList<Bitmap>(4)
+        for (candidate in candidates) {
+            val bmp = getRemoteThumbnail(remoteArchiveKey, candidate.name, password, fetchEntryToFile)
+            if (bmp != null && !bmp.isRecycled) {
+                decoded.add(bmp)
+                if (decoded.size >= 4) break
+            }
+        }
+        if (decoded.isEmpty()) return null
+        val collage = BitmapUtils.composeCollageBitmap(decoded, targetSizePx) ?: return null
+        cache.put(key, collage)
+        writeToDiskCache(diskHash, collage, encrypted)
+        return collage
+    }
+
     /** Drop in-memory thumbnails (persistent [diskCacheDir] remains intact). */
     fun clear() {
         cache.evictAll()
@@ -151,6 +261,39 @@ class ZipThumbnailGenerator(
         }
     }
 
+    private fun decodeImageBytes(bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx)
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        return BitmapUtils.applyExifOrientationFromBytes(bytes, decoded)
+    }
+
+    private fun decodeVideoFile(videoFile: File): Bitmap? {
+        val raw = videoFrameExtractor.extractFrame(videoFile) ?: return null
+        return downsampleIfNeeded(raw)
+    }
+
+    private fun decodePdfFile(pdfFile: File): Bitmap? {
+        val rendered = pdfPageRenderer.renderFirstPage(pdfFile, targetSizePx) ?: return null
+        return downsampleIfNeeded(rendered)
+    }
+
+    private fun kindSortPriority(entryName: String): Int =
+        when (thumbnailKind(entryName)) {
+            ThumbnailKind.IMAGE -> 0
+            ThumbnailKind.PDF -> 1
+            ThumbnailKind.VIDEO -> 2
+            ThumbnailKind.NONE -> 3
+        }
+
     private fun decodeImageEntry(
         zipPath: String,
         entryName: String,
@@ -179,19 +322,7 @@ class ZipThumbnailGenerator(
                     baos.toByteArray()
                 }
             }
-            if (bytes.isEmpty()) return null
-
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-            val sample = BitmapUtils.computeInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx)
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-            BitmapUtils.applyExifOrientationFromBytes(bytes, decoded)
+            decodeImageBytes(bytes)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -237,8 +368,7 @@ class ZipThumbnailGenerator(
                 true
             }
             if (!extractedOk) return null
-            val raw = videoFrameExtractor.extractFrame(outFile) ?: return null
-            downsampleIfNeeded(raw)
+            decodeVideoFile(outFile)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -282,8 +412,7 @@ class ZipThumbnailGenerator(
                 true
             }
             if (!extractedOk) return null
-            val rendered = pdfPageRenderer.renderFirstPage(outFile, targetSizePx) ?: return null
-            downsampleIfNeeded(rendered)
+            decodePdfFile(outFile)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -298,6 +427,12 @@ class ZipThumbnailGenerator(
         val mtime = runCatching { File(zipPath).lastModified() }.getOrDefault(0L)
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$prefix|$zipPath|$mtime|$target".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    private fun computeRemoteDiskHash(prefix: String, remoteArchiveKey: String, target: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$prefix|$remoteArchiveKey|$target".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(32)
     }
 
@@ -330,17 +465,20 @@ class ZipThumbnailGenerator(
             val plain = jpegOut.toByteArray()
             if (plain.isEmpty()) return@runCatching
             val targetName = if (encrypted) "$hash.tgethumb" else "$hash.jpg"
-            val tmp = File(dir, ".tmp_$targetName")
+            val tmp = File(dir, ".tmp_${targetName}_${System.nanoTime()}")
             val dest = File(dir, targetName)
-            if (!encrypted) {
-                tmp.writeBytes(plain)
-            } else {
-                val enc = backupCrypto!!.encryptThumbnailBytes(plain) ?: return@runCatching
-                tmp.writeBytes(enc)
-            }
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
+            try {
+                if (!encrypted) {
+                    tmp.writeBytes(plain)
+                } else {
+                    val enc = backupCrypto!!.encryptThumbnailBytes(plain) ?: return@runCatching
+                    tmp.writeBytes(enc)
+                }
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                }
+            } finally {
+                runCatching { tmp.delete() }
             }
             pruneDiskCacheIfNeeded(dir)
         }

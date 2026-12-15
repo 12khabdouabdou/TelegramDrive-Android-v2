@@ -1487,13 +1487,18 @@ class CloudSyncManager private constructor(
 
         val allTrashedMsgIds = trashedIdsByChat.values.flatten().toHashSet()
         val existingSyncedKeys = runCatching {
-            syncedFileDao.getAll().mapTo(HashSet()) { it.localPath to it.size }
-        }.getOrDefault(emptySet())
+            syncedFileDao.getAll().mapTo(HashSet()) { Triple(it.folderId, it.localPath, it.size) }
+        }.getOrDefault(HashSet())
         val syncedToInsert = ArrayList<SyncedFileEntity>()
         merged.syncedFiles.forEach { sf ->
             if (sf.telegramMessageId in allTrashedMsgIds) return@forEach
-            if ((sf.localPath to sf.size) !in existingSyncedKeys) {
-                val folderDbId = sf.channelId?.let { foldersByChannel[it]?.id }
+            val folderDbId = if (sf.channelId != null) {
+                foldersByChannel[sf.channelId]?.id ?: return@forEach
+            } else {
+                null
+            }
+            val key = Triple(folderDbId, sf.localPath, sf.size)
+            if (existingSyncedKeys.add(key)) {
                 syncedToInsert.add(
                     SyncedFileEntity(
                         localPath = sf.localPath,

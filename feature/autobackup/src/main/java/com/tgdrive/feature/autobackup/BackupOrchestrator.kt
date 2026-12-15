@@ -431,17 +431,9 @@ class BackupOrchestrator @Inject constructor(
                         rawAlready
                     }
                     val localForGroup = urisForTarget.flatMap { scannedByUri[it].orEmpty() }
-                    val groupDiff = diffEngine.compute(
-                        local = localForGroup,
-                        already = already,
-                        strict = prefs.backupStrictMode,
-                    )
-                    totalSkippedCount += groupDiff.toSkip.size
-                    val folderDbId = targetPrefId.takeIf { it > 0 }
-                    val claimedInFolder = HashSet<Pair<String, String>>()
-                    val claimedHashesInChat = HashSet<String>()
-                    val dedupedToUpload = ArrayList<LocalFile>(groupDiff.toUpload.size)
-                    for (item in groupDiff.toUpload) {
+                    val preCaptureMsByPath = HashMap<String, Long>(localForGroup.size)
+                    val preNormVpathByPath = HashMap<String, String>(localForGroup.size)
+                    for (item in localForGroup) {
                         val srcUri = sourceUriByPath[item.absolutePath].orEmpty()
                         val rootTitle = folderNameByUri[srcUri].orEmpty()
                         val captureMs = if (prefs.backupAutoOrganizeByDate) {
@@ -453,6 +445,34 @@ class BackupOrchestrator @Inject constructor(
                         } else {
                             item.lastModified
                         }
+                        val destVpath = buildVirtualPath(
+                            rootFolderTitle = rootTitle,
+                            relativeDir = item.relativePath,
+                            organizeByDate = prefs.backupAutoOrganizeByDate,
+                            captureTimestampMs = captureMs,
+                        )
+                        preCaptureMsByPath[item.absolutePath] = captureMs
+                        preNormVpathByPath[item.absolutePath] = DuplicateDetector.normalizeVpath(destVpath)
+                    }
+                    val liveVpathByMsgId = dupIndex.allRows.associate {
+                        it.messageId to DuplicateDetector.normalizeVpath(it.virtualPath)
+                    }
+                    val groupDiff = diffEngine.compute(
+                        local = localForGroup,
+                        already = already,
+                        strict = prefs.backupStrictMode,
+                        shaScopeForLocal = { preNormVpathByPath[it.absolutePath] },
+                        shaScopeForAlready = { liveVpathByMsgId[it.telegramMessageId] },
+                    )
+                    totalSkippedCount += groupDiff.toSkip.size
+                    val folderDbId = targetPrefId.takeIf { it > 0 }
+                    val claimedInFolder = HashSet<Pair<String, String>>()
+                    val claimedHashesInFolder = HashSet<Pair<String, String>>()
+                    val dedupedToUpload = ArrayList<LocalFile>(groupDiff.toUpload.size)
+                    for (item in groupDiff.toUpload) {
+                        val srcUri = sourceUriByPath[item.absolutePath].orEmpty()
+                        val rootTitle = folderNameByUri[srcUri].orEmpty()
+                        val captureMs = preCaptureMsByPath[item.absolutePath] ?: item.lastModified
                         val destVpath = buildVirtualPath(
                             rootFolderTitle = rootTitle,
                             relativeDir = item.relativePath,
@@ -490,7 +510,7 @@ class BackupOrchestrator @Inject constructor(
                             ),
                         )
                         val batchHash = dupCheck.computedSha256?.takeIf { it.isNotBlank() }
-                        val batchDupHash = batchHash != null && !claimedHashesInChat.add(batchHash)
+                        val batchDupHash = batchHash != null && !claimedHashesInFolder.add(normVpath to batchHash)
                         if (dupCheck.isDuplicate || !claimedInFolder.add(folderKey) || batchDupHash) {
                             totalSkippedCount++
                             val matchedMsgId = dupCheck.matchedEntity?.messageId

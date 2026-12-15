@@ -846,7 +846,7 @@ class UploadManagerTest {
     }
 
     @Test
-    fun `encrypted upload uses clean filename, blinded tags, records hash, and skips same content across subfolders`(@TempDir tmp: File) = runTest {
+    fun `encrypted upload uses clean filename, blinded tags, records hash, and scopes hash skip to same subfolder only`(@TempDir tmp: File) = runTest {
         val d = StandardTestDispatcher(testScheduler)
         val payload = "sensitive-contract-content".toByteArray()
         val expectedSha = DuplicateDetector.toHex(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
@@ -918,7 +918,7 @@ class UploadManagerTest {
             )
         }
 
-        // Uploading identical bytes with a different filename into a different subfolder must SKIP
+        // Uploading identical bytes with a different filename into a different subfolder must UPLOAD (scoped to target subfolder only)
         manager.enqueueFiles(
             chatId = 88L,
             files = listOf(UploadFileItem(fileUri(docB), "contract_copy.pdf", "application/pdf", docB.length())),
@@ -930,9 +930,72 @@ class UploadManagerTest {
         )
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { tg.uploadFile(88L, any(), any(), any(), any()) }
+        coVerify(exactly = 2) { tg.uploadFile(88L, any(), any(), any(), any()) }
+
+        // Uploading identical bytes with a different filename into the SAME subfolder must SKIP
+        val docC = File(tmp, "contract_same_folder.pdf").apply { writeBytes(payload) }
+        manager.enqueueFiles(
+            chatId = 88L,
+            files = listOf(UploadFileItem(fileUri(docC), "contract_same_folder.pdf", "application/pdf", docC.length())),
+            options = NormalUploadOptions(
+                conflictStrategy = UploadConflictStrategy.SKIP,
+                encryption = encSpec,
+                virtualPath = "Work/Q1",
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { tg.uploadFile(88L, any(), any(), any(), any()) }
         assertThat(tracker.state.value.items.last().status).isEqualTo(UploadStatus.DONE)
         assertThat(tracker.state.value.items.last().statusDetail).contains("Skipped")
+    }
+
+    @Test
+    fun `normal upload does not check or copy from other Telegram channels`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val payload = "shared-bytes-in-another-channel".toByteArray()
+        val src = File(tmp, "report.pdf").apply { writeBytes(payload) }
+
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } returns
+                UploadResult(messageId = 777L, remoteId = "rem777")
+        }
+        val otherChatRow = FileCacheEntity(
+            messageId = 55L,
+            chatId = 999L,
+            fileName = "report.pdf",
+            fileSize = src.length(),
+            mimeType = "application/pdf",
+            thumbnailPath = null,
+            remoteId = "rem_other_55",
+            date = 10L,
+            virtualPath = "Docs",
+            contentSha256 = "somehash",
+        )
+        val dao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { forChat(88L) } returns emptyList()
+            coEvery { findPublicDuplicateByShaInOtherChats(any(), any()) } returns otherChatRow
+            coEvery { findDuplicateInOtherChats(any(), any(), any()) } returns otherChatRow
+        }
+        val (manager, tracker) = createManager(tmp, d, tg, dao)
+        runCurrent()
+
+        manager.enqueueFiles(
+            chatId = 88L,
+            files = listOf(UploadFileItem(fileUri(src), "report.pdf", "application/pdf", src.length())),
+            options = NormalUploadOptions(
+                conflictStrategy = UploadConflictStrategy.SKIP,
+                virtualPath = "Docs",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertThat(tracker.state.value.items.single().status).isEqualTo(UploadStatus.DONE)
+        coVerify(exactly = 0) { dao.findPublicDuplicateByShaInOtherChats(any(), any()) }
+        coVerify(exactly = 0) { dao.findDuplicateInOtherChats(any(), any(), any()) }
+        coVerify(exactly = 0) { tg.copyFile(any(), any(), any()) }
+        coVerify(exactly = 1) { tg.uploadFile(88L, any(), "report.pdf", any(), any()) }
     }
 
     @Test
