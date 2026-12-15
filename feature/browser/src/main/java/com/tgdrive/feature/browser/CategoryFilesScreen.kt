@@ -392,11 +392,14 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             runCatching { fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis()) }
         }
-        if (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName)) {
+        val bucket = classifyFile(file.mimeType, file.fileName)
+        val isZipArchive = !BackupCrypto.isEncryptedFileName(file.fileName) &&
+            bucket == FileBucket.ARCHIVES &&
+            file.fileName.endsWith(".zip", ignoreCase = true)
+        if (!isZipArchive && (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName))) {
             startDecryptFlow(file)
             return
         }
-        val bucket = classifyFile(file.mimeType, file.fileName)
         val needsDownload = quickFileActions.resolveLocalPath(file) == null
         fun enqueueIfNeeded() {
             if (needsDownload && file.remoteId.isNotEmpty()) {

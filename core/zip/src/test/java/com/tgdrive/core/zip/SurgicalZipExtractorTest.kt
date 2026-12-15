@@ -1,9 +1,18 @@
 package com.tgdrive.core.zip
 
 import com.google.common.truth.Truth.assertThat
+import net.lingala.zip4j.ZipFile
+import net.lingala.zip4j.io.outputstream.ZipOutputStream as Zip4jOutputStream
+import net.lingala.zip4j.model.ZipParameters
+import net.lingala.zip4j.model.enums.AesKeyStrength
+import net.lingala.zip4j.model.enums.CompressionMethod
+import net.lingala.zip4j.model.enums.EncryptionMethod
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -150,6 +159,167 @@ class SurgicalZipExtractorTest {
                 expectedCompressedSize = compLen.toLong(),
                 output = ByteArrayOutputStream(),
                 maxOutputBytes = 1024L,
+            )
+        }
+    }
+
+    @Test
+    fun `extracts single AES-256 STORED and DEFLATED entry from streamed zip with data descriptors`(@TempDir tmp: File) {
+        val storedSecret = ByteArray(1024) { (it * 31).toByte() }
+        val deflatedSecret = "Confidential clause alpha beta gamma. ".repeat(90).toByteArray()
+        val zipFile = File(tmp, "streamed_aes.zip")
+
+        Zip4jOutputStream(zipFile.outputStream().buffered(), "aes-pass-42".toCharArray()).use { zos ->
+            val p1 = ZipParameters().apply {
+                fileNameInZip = "media/image.jpg"
+                compressionMethod = CompressionMethod.STORE
+                entrySize = storedSecret.size.toLong()
+                isEncryptFiles = true
+                encryptionMethod = EncryptionMethod.AES
+                aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
+            }
+            zos.putNextEntry(p1)
+            zos.write(storedSecret)
+            zos.closeEntry()
+
+            val p2 = ZipParameters().apply {
+                fileNameInZip = "docs/secret.txt"
+                compressionMethod = CompressionMethod.DEFLATE
+                isEncryptFiles = true
+                encryptionMethod = EncryptionMethod.AES
+                aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
+            }
+            zos.putNextEntry(p2)
+            zos.write(deflatedSecret)
+            zos.closeEntry()
+        }
+
+        val zipBytes = zipFile.readBytes()
+        val cdRange = ZipUploader.findCentralDirectoryRange(zipBytes, 0L)!!
+        val cdBytes = zipBytes.copyOfRange(cdRange.offset.toInt(), (cdRange.offset + cdRange.size).toInt())
+        val entries = SurgicalZipExtractor.parseCentralDirectoryDetailed(cdBytes)
+        assertThat(entries).hasSize(2)
+        entries.forEach { entry ->
+            assertThat(entry.isEncrypted).isTrue()
+            assertThat(entry.compressionMethod).isEqualTo(SurgicalZipExtractor.METHOD_WINZIP_AES)
+            assertThat(entry.isSurgicallySupportedMethod).isTrue()
+        }
+
+        val target = entries.first { it.name == "docs/secret.txt" }
+        val exactLen = SurgicalZipExtractor.computeExactLocalSliceLength(
+            zipBytes.copyOfRange(target.localHeaderOffset.toInt(), target.localHeaderOffset.toInt() + 30),
+            target.compressedSize,
+        )!!
+        val slice = zipBytes.copyOfRange(
+            target.localHeaderOffset.toInt(),
+            (target.localHeaderOffset + exactLen).toInt(),
+        )
+
+        val out = ByteArrayOutputStream()
+        val written = SurgicalZipExtractor.extractLocalSliceToStream(
+            sliceInput = ByteArrayInputStream(slice),
+            entry = target,
+            output = out,
+            password = "aes-pass-42",
+        )
+        assertThat(written).isEqualTo(deflatedSecret.size.toLong())
+        assertThat(out.toByteArray()).isEqualTo(deflatedSecret)
+
+        assertThrows<SurgicalDecryptException.PasswordRequired> {
+            SurgicalZipExtractor.extractLocalSliceToStream(
+                sliceInput = ByteArrayInputStream(slice),
+                entry = target,
+                output = ByteArrayOutputStream(),
+                password = null,
+            )
+        }
+        assertThrows<SurgicalDecryptException.WrongPassword> {
+            SurgicalZipExtractor.extractLocalSliceToStream(
+                sliceInput = ByteArrayInputStream(slice),
+                entry = target,
+                output = ByteArrayOutputStream(),
+                password = "wrong-password",
+            )
+        }
+        assertThat(
+            SurgicalZipExtractor.probeLocalHeaderPassword(
+                headSlice = slice.copyOfRange(0, minOf(slice.size, 128)),
+                entry = target,
+                password = "aes-pass-42",
+            ),
+        ).isTrue()
+        assertThat(
+            SurgicalZipExtractor.probeLocalHeaderPassword(
+                headSlice = slice.copyOfRange(0, minOf(slice.size, 128)),
+                entry = target,
+                password = "wrong-password",
+            ),
+        ).isFalse()
+
+        val storedEntry = entries.first { it.name == "media/image.jpg" }
+        val storedExactLen = SurgicalZipExtractor.computeExactLocalSliceLength(
+            zipBytes.copyOfRange(storedEntry.localHeaderOffset.toInt(), storedEntry.localHeaderOffset.toInt() + 30),
+            storedEntry.compressedSize,
+        )!!
+        val storedSlice = zipBytes.copyOfRange(
+            storedEntry.localHeaderOffset.toInt(),
+            (storedEntry.localHeaderOffset + storedExactLen).toInt(),
+        )
+        val storedOut = ByteArrayOutputStream()
+        SurgicalZipExtractor.extractLocalSliceToStream(
+            sliceInput = ByteArrayInputStream(storedSlice),
+            entry = storedEntry,
+            output = storedOut,
+            password = "aes-pass-42",
+        )
+        assertThat(storedOut.toByteArray()).isEqualTo(storedSecret)
+    }
+
+    @Test
+    fun `extracts single ZipCrypto encrypted entry and rejects wrong password`(@TempDir tmp: File) {
+        val payload = "Legacy ZipCrypto entry contents ".repeat(60).toByteArray()
+        val rawFile = File(tmp, "plain.txt").apply { writeBytes(payload) }
+        val zipFile = File(tmp, "zipcrypto.zip")
+
+        ZipFile(zipFile, "legacy-pw".toCharArray()).use { zip ->
+            val params = ZipParameters().apply {
+                fileNameInZip = "legacy/plain.txt"
+                isEncryptFiles = true
+                encryptionMethod = EncryptionMethod.ZIP_STANDARD
+            }
+            zip.addFile(rawFile, params)
+        }
+
+        val zipBytes = zipFile.readBytes()
+        val cdRange = ZipUploader.findCentralDirectoryRange(zipBytes, 0L)!!
+        val cdBytes = zipBytes.copyOfRange(cdRange.offset.toInt(), (cdRange.offset + cdRange.size).toInt())
+        val entry = SurgicalZipExtractor.parseCentralDirectoryDetailed(cdBytes).single()
+        assertThat(entry.isEncrypted).isTrue()
+        assertThat(entry.isSurgicallySupportedMethod).isTrue()
+
+        val exactLen = SurgicalZipExtractor.computeExactLocalSliceLength(
+            zipBytes.copyOfRange(entry.localHeaderOffset.toInt(), entry.localHeaderOffset.toInt() + 30),
+            entry.compressedSize,
+        )!!
+        val slice = zipBytes.copyOfRange(
+            entry.localHeaderOffset.toInt(),
+            (entry.localHeaderOffset + exactLen).toInt(),
+        )
+        val out = ByteArrayOutputStream()
+        SurgicalZipExtractor.extractLocalSliceToStream(
+            sliceInput = ByteArrayInputStream(slice),
+            entry = entry,
+            output = out,
+            password = "legacy-pw",
+        )
+        assertThat(out.toByteArray()).isEqualTo(payload)
+
+        assertThrows<SurgicalDecryptException.WrongPassword> {
+            SurgicalZipExtractor.extractLocalSliceToStream(
+                sliceInput = ByteArrayInputStream(slice),
+                entry = entry,
+                output = ByteArrayOutputStream(),
+                password = "bad-password",
             )
         }
     }

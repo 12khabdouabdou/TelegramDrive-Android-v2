@@ -9,6 +9,7 @@ import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.index.SurgicalExtractResult
 import com.tgdrive.core.download.index.ZipIndexService
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.KeystoreHelper
@@ -377,6 +378,143 @@ class ZipBrowserViewModelTest {
             verify { downloadManager.enqueue(match { it.id == 88L && it.chatId == 10L }) }
             assertThat(vm.state.value.loadedLocalPath).isNull()
             assertThat(vm.state.value.zipReady).isFalse()
+        }
+
+    @Test
+    fun `remote encrypted entry prompts password and extracts surgically without full archive download`() =
+        runTest {
+            val cached = FileCacheEntity(
+                messageId = 201L,
+                chatId = 15L,
+                fileName = "private_docs.zip",
+                fileSize = 50_000_000L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_201",
+                date = 5L,
+                isEncryptedVault = false,
+            )
+            val remoteEntries = listOf(
+                ZipEntryInfo("notes.txt", isDirectory = false, compressedSize = 128L, uncompressedSize = 256L, isEncrypted = true),
+                ZipEntryInfo("photo.jpg", isDirectory = false, compressedSize = 512L, uncompressedSize = 1024L, isEncrypted = true),
+            )
+            every { offlinePinStore.getPinnedFilePathSync(15L, 201L) } returns null
+            every { downloadManager.findItem(15L, 201L) } returns null
+            coEvery { fileCacheDao.getById(15L, 201L) } returns cached
+            coEvery { zipIndexService.getCachedOrPeekRemoteEntries(cached) } returns remoteEntries
+            coEvery {
+                zipIndexService.extractSingleEntrySurgicalResult(cached, "notes.txt", any(), "secret123")
+            } answers {
+                thirdArg<File>().apply {
+                    parentFile?.mkdirs()
+                    writeText("decrypted surgical notes")
+                }
+                SurgicalExtractResult.SUCCESS
+            }
+            coEvery {
+                zipIndexService.extractSingleEntrySurgicalResult(cached, "photo.jpg", any(), "secret123")
+            } answers {
+                thirdArg<File>().apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(1, 2, 3, 4))
+                }
+                SurgicalExtractResult.SUCCESS
+            }
+
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 15L, messageId = 201L)
+            advanceUntilIdle()
+
+            assertThat(vm.state.value.remotePreviewOnly).isTrue()
+            assertThat(vm.state.value.passwordRequired).isTrue()
+            verify(exactly = 0) { downloadManager.enqueue(any()) }
+
+            var promptCount = 0
+            vm.openOrPromptEntry(remoteEntries[0]) { promptCount++ }
+            assertThat(promptCount).isEqualTo(1)
+            verify(exactly = 0) { downloadManager.enqueue(any()) }
+
+            vm.extractEntry("notes.txt", "secret123")
+            advanceUntilIdle()
+
+            assertThat(vm.state.value.extractedPath).isNotNull()
+            assertThat(File(vm.state.value.extractedPath!!).readText()).isEqualTo("decrypted surgical notes")
+            assertThat(vm.state.value.unlockedPassword).isEqualTo("secret123")
+            vm.clearExtractedPath()
+
+            // Session-cached password unlocks encrypted image entry surgically without full download
+            vm.openImageEntryWithSiblings(remoteEntries[1], listOf(remoteEntries[1])) { promptCount++ }
+            advanceUntilIdle()
+            assertThat(promptCount).isEqualTo(1)
+            assertThat(vm.state.value.imageViewerData?.paths).hasSize(1)
+            verify(exactly = 0) { downloadManager.enqueue(any()) }
+        }
+
+    @Test
+    fun `remote vault-hinted zip auto-unlocks with saved PassVault passphrase and falls back to prompt without full download`() =
+        runTest {
+            val savedPwd = "vault-pass-999"
+            backupCrypto.setVaultPassphrase(savedPwd)
+            val cached = FileCacheEntity(
+                messageId = 202L,
+                chatId = 15L,
+                fileName = "backup_vault.zip",
+                fileSize = 100_000_000L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_202",
+                date = 6L,
+                isEncryptedVault = true,
+            )
+            val remoteEntries = listOf(
+                ZipEntryInfo("doc.pdf", isDirectory = false, compressedSize = 200L, uncompressedSize = 400L, isEncrypted = true),
+            )
+            every { offlinePinStore.getPinnedFilePathSync(15L, 202L) } returns null
+            every { downloadManager.findItem(15L, 202L) } returns null
+            coEvery { fileCacheDao.getById(15L, 202L) } returns cached
+            coEvery { zipIndexService.getCachedOrPeekRemoteEntries(cached) } returns remoteEntries
+            coEvery {
+                zipIndexService.extractSingleEntrySurgicalResult(cached, "doc.pdf", any(), savedPwd)
+            } answers {
+                thirdArg<File>().apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(7, 8, 9))
+                }
+                SurgicalExtractResult.SUCCESS
+            }
+
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 15L, messageId = 202L)
+            advanceUntilIdle()
+
+            var promptCount = 0
+            vm.openOrPromptEntry(remoteEntries[0]) { promptCount++ }
+            advanceUntilIdle()
+
+            assertThat(promptCount).isEqualTo(0)
+            assertThat(vm.state.value.extractedPath).isNotNull()
+            assertThat(vm.state.value.unlockedPassword).isEqualTo(savedPwd)
+            verify(exactly = 0) { downloadManager.enqueue(any()) }
+
+            // If a different archive uses a custom password, wrong Vault passphrase falls back to prompt without full download
+            val customCached = cached.copy(messageId = 203L, remoteId = "rem_203")
+            every { offlinePinStore.getPinnedFilePathSync(15L, 203L) } returns null
+            every { downloadManager.findItem(15L, 203L) } returns null
+            coEvery { fileCacheDao.getById(15L, 203L) } returns customCached
+            coEvery { zipIndexService.getCachedOrPeekRemoteEntries(customCached) } returns remoteEntries
+            coEvery {
+                zipIndexService.extractSingleEntrySurgicalResult(customCached, "doc.pdf", any(), savedPwd)
+            } returns SurgicalExtractResult.WRONG_PASSWORD
+
+            val vm2 = newViewModel()
+            vm2.ensureArchiveQueued(chatId = 15L, messageId = 203L)
+            advanceUntilIdle()
+            vm2.openOrPromptEntry(remoteEntries[0]) { promptCount++ }
+            advanceUntilIdle()
+
+            assertThat(promptCount).isEqualTo(1)
+            assertThat(vm2.state.value.extractedPath).isNull()
+            verify(exactly = 0) { downloadManager.enqueue(any()) }
         }
 
     private fun newViewModel(): ZipBrowserViewModel =

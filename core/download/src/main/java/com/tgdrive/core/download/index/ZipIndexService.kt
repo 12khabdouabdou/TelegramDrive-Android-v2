@@ -8,14 +8,28 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.db.entity.ZipEntryEntity
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.zip.SurgicalDecryptException
+import com.tgdrive.core.zip.SurgicalZipEntry
 import com.tgdrive.core.zip.SurgicalZipExtractor
 import com.tgdrive.core.zip.ZipEntryInfo
 import com.tgdrive.core.zip.ZipUploader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.OutputStream
+import java.util.LinkedHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+enum class SurgicalExtractResult {
+    /** Keep UNSUPPORTED first so relaxed MockK test doubles default safely to fallback. */
+    UNSUPPORTED,
+    SUCCESS,
+    PASSWORD_REQUIRED,
+    WRONG_PASSWORD,
+    FAILED,
+}
 
 /**
  * Indexes internal entries of `.zip` archives into Room ([ZipEntryDao]) and triggers
@@ -24,6 +38,7 @@ import javax.inject.Singleton
  * 1. Immediate indexing on upload (`indexPartEntries`).
  * 2. Local archive listing when already downloaded (`indexLocalEntries`).
  * 3. Remote Central Directory tail-peek (<64 KB typically) via TDLib byte-range reads (`peekRemoteZip`).
+ * 4. Surgical byte-range single-entry extraction (plain and encrypted) (`extractSingleEntrySurgicalResult`).
  */
 @Singleton
 class ZipIndexService @Inject constructor(
@@ -33,6 +48,17 @@ class ZipIndexService @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val dispatchers: DispatchersProvider,
 ) {
+    private val cdCacheLock = Any()
+    private val detailedCdCache =
+        object : LinkedHashMap<String, List<SurgicalZipEntry>>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, List<SurgicalZipEntry>>?,
+            ): Boolean = size > MAX_CACHED_CD_ARCHIVES
+        }
+
+    private val sliceCacheLock = Any()
+    private var cachedRetrySliceKey: String? = null
+    private var cachedRetrySliceFile: File? = null
     suspend fun indexPartEntries(
         chatId: Long,
         zipMessageId: Long,
@@ -175,94 +201,383 @@ class ZipIndexService @Inject constructor(
     }
 
     /**
-     * Surgically extracts a single unencrypted entry (`STORED` or `DEFLATED`) from a remote ZIP
-     * via TDLib byte-range reads over its Central Directory + Local File Header slice without
-     * downloading the entire archive.
+     * Surgically extracts a single entry (`STORED` or `DEFLATED`, unencrypted or encrypted via
+     * WinZip AES / ZipCrypto) from a remote ZIP via TDLib byte-range reads over its Central Directory
+     * + Local File Header slice without downloading the entire archive.
      */
     suspend fun extractSingleEntrySurgical(
         zipFile: FileCacheEntity,
         entryPath: String,
         outputFile: File,
-    ): Boolean = withContext(dispatchers.io) {
-        if (zipFile.remoteId.isBlank()) return@withContext false
+        password: String? = null,
+    ): Boolean =
+        extractSingleEntrySurgicalResult(zipFile, entryPath, outputFile, password) == SurgicalExtractResult.SUCCESS
+
+    suspend fun extractSingleEntrySurgicalResult(
+        zipFile: FileCacheEntity,
+        entryPath: String,
+        outputFile: File,
+        password: String? = null,
+    ): SurgicalExtractResult = withContext(dispatchers.io) {
+        if (zipFile.remoteId.isBlank()) return@withContext SurgicalExtractResult.UNSUPPORTED
+        var newlyDownloadedSliceFile: File? = null
+        var keepSliceForRetry = false
         try {
-            val totalSize = if (zipFile.fileSize > 0L) {
-                zipFile.fileSize
-            } else {
-                telegramClient.openStreamFile(zipFile.remoteId)?.size ?: 0L
-            }
-            if (totalSize < 22L) return@withContext false
+            val totalSize = resolveRemoteSize(zipFile)
+            if (totalSize < 22L) return@withContext SurgicalExtractResult.UNSUPPORTED
 
-            val tailLen = minOf(TAIL_PEEK_BYTES, totalSize)
-            val tailOffset = (totalSize - tailLen).coerceAtLeast(0L)
-            val tailBytes = telegramClient.downloadFileRangeBytes(zipFile.remoteId, tailOffset, tailLen)
-                ?: return@withContext false
-            val range = ZipUploader.findCentralDirectoryRange(tailBytes, tailOffset) ?: return@withContext false
-            if (range.size <= 0L || range.size > MAX_REMOTE_CD_BYTES) return@withContext false
-            val relStart = range.offset - tailOffset
-            val cdBytes = if (relStart >= 0L && relStart + range.size <= tailBytes.size) {
-                tailBytes.copyOfRange(relStart.toInt(), (relStart + range.size).toInt())
-            } else {
-                telegramClient.downloadFileRangeBytes(zipFile.remoteId, range.offset, range.size)
-                    ?: return@withContext false
-            }
-            val target = SurgicalZipExtractor.parseCentralDirectoryDetailed(cdBytes)
-                .firstOrNull { it.name == entryPath && !it.isDirectory }
-                ?: return@withContext false
+            val target = loadDetailedCentralDirectory(zipFile, totalSize)
+                ?.firstOrNull { it.name == entryPath && !it.isDirectory }
+                ?: return@withContext SurgicalExtractResult.UNSUPPORTED
 
-            if (target.isEncrypted) return@withContext false
-            if (target.localHeaderOffset < 0L || target.localHeaderOffset >= totalSize) return@withContext false
-            if (target.compressedSize < 0L || target.compressedSize > MAX_SURGICAL_ENTRY_BYTES) return@withContext false
-            if (target.compressionMethod != SurgicalZipExtractor.METHOD_STORED &&
-                target.compressionMethod != SurgicalZipExtractor.METHOD_DEFLATED
-            ) {
-                return@withContext false
+            if (target.localHeaderOffset < 0L || target.localHeaderOffset >= totalSize) {
+                return@withContext SurgicalExtractResult.UNSUPPORTED
+            }
+            if (target.compressedSize < 0L || target.compressedSize > MAX_SURGICAL_ENTRY_BYTES) {
+                return@withContext SurgicalExtractResult.UNSUPPORTED
+            }
+            if (target.uncompressedSize > MAX_SURGICAL_UNCOMPRESSED_BYTES) {
+                return@withContext SurgicalExtractResult.UNSUPPORTED
+            }
+            if (!target.isSurgicallySupportedMethod) {
+                return@withContext SurgicalExtractResult.UNSUPPORTED
+            }
+            if (target.isEncrypted && password.isNullOrEmpty()) {
+                return@withContext SurgicalExtractResult.PASSWORD_REQUIRED
             }
 
-            val maxHeaderPad = 30L + target.name.toByteArray(Charsets.UTF_8).size + 1024L
-            val sliceLen = minOf(totalSize - target.localHeaderOffset, maxHeaderPad + target.compressedSize)
-            if (sliceLen <= 30L) return@withContext false
-            val localSlice = telegramClient.downloadFileRangeBytes(
+            val retryKey = "${zipFile.chatId}:${zipFile.messageId}:${zipFile.remoteId}:$entryPath"
+            val existingRetryFile = getValidRetrySliceFile(retryKey)
+            if (existingRetryFile != null) {
+                val res = existingRetryFile.inputStream().buffered().use { sliceIn ->
+                    extractSliceStreamToOutput(sliceIn, target, outputFile, password)
+                }
+                if (res == SurgicalExtractResult.WRONG_PASSWORD && target.isEncrypted) {
+                    return@withContext res
+                }
+                clearCachedRetrySlice()
+                return@withContext res
+            }
+
+            clearCachedRetrySlice()
+            val headerPad = 30L + target.name.toByteArray(Charsets.UTF_8).size + 4096L
+            val initialMaxLen = minOf(totalSize - target.localHeaderOffset, headerPad + target.compressedSize)
+            if (initialMaxLen <= 30L) return@withContext SurgicalExtractResult.UNSUPPORTED
+
+            if (initialMaxLen <= IN_MEMORY_SLICE_LIMIT_BYTES) {
+                var sliceBytes = telegramClient.downloadFileRangeBytes(
+                    zipFile.remoteId,
+                    target.localHeaderOffset,
+                    initialMaxLen,
+                ) ?: return@withContext SurgicalExtractResult.FAILED
+                if (sliceBytes.size < 30) return@withContext SurgicalExtractResult.FAILED
+                val exactLen = SurgicalZipExtractor.computeExactLocalSliceLength(sliceBytes, target.compressedSize)
+                    ?: return@withContext SurgicalExtractResult.UNSUPPORTED
+                val boundedExactLen = minOf(exactLen, totalSize - target.localHeaderOffset)
+                if (boundedExactLen <= 30L || boundedExactLen > MAX_SURGICAL_SLICE_BYTES) {
+                    return@withContext SurgicalExtractResult.UNSUPPORTED
+                }
+                if (boundedExactLen > sliceBytes.size) {
+                    val assembled = java.io.ByteArrayOutputStream(boundedExactLen.toInt())
+                    assembled.write(sliceBytes)
+                    var downloaded = sliceBytes.size.toLong()
+                    while (downloaded < boundedExactLen) {
+                        val chunkLen = minOf(SURGICAL_CHUNK_BYTES, boundedExactLen - downloaded)
+                        val chunk = telegramClient.downloadFileRangeBytes(
+                            zipFile.remoteId,
+                            target.localHeaderOffset + downloaded,
+                            chunkLen,
+                        ) ?: return@withContext SurgicalExtractResult.FAILED
+                        if (chunk.isEmpty()) return@withContext SurgicalExtractResult.FAILED
+                        val toWrite = minOf(chunk.size.toLong(), boundedExactLen - downloaded).toInt()
+                        assembled.write(chunk, 0, toWrite)
+                        downloaded += toWrite
+                    }
+                    sliceBytes = assembled.toByteArray()
+                } else if (boundedExactLen < sliceBytes.size) {
+                    sliceBytes = sliceBytes.copyOf(boundedExactLen.toInt())
+                }
+
+                val res = ByteArrayInputStream(sliceBytes).use { sliceIn ->
+                    extractSliceStreamToOutput(sliceIn, target, outputFile, password)
+                }
+                if (res == SurgicalExtractResult.WRONG_PASSWORD && target.isEncrypted) {
+                    val savedSlice = allocateRetrySliceFile(outputFile, zipFile.messageId, entryPath)
+                    runCatching {
+                        savedSlice.writeBytes(sliceBytes)
+                        setCachedRetrySlice(retryKey, savedSlice)
+                    }.onFailure {
+                        runCatching { savedSlice.delete() }
+                    }
+                } else if (res == SurgicalExtractResult.SUCCESS) {
+                    Log.i("ZipIndexService: surgically extracted '${target.name}' (${sliceBytes.size}B fetched)")
+                }
+                return@withContext res
+            }
+
+            val slicesDir = resolveSlicesDir(outputFile).apply { mkdirs() }
+            val neededSpace = initialMaxLen + target.uncompressedSize.coerceAtLeast(0L) + 16L * 1024L * 1024L
+            if (!ZipUploader.hasEnoughFreeSpace(slicesDir, neededSpace)) {
+                Log.w("ZipIndexService: insufficient free cache space for surgical entry '${target.name}'")
+                return@withContext SurgicalExtractResult.FAILED
+            }
+
+            val firstChunkLen = minOf(initialMaxLen, SURGICAL_CHUNK_BYTES)
+            val firstChunk = telegramClient.downloadFileRangeBytes(
                 zipFile.remoteId,
                 target.localHeaderOffset,
-                sliceLen,
-            ) ?: return@withContext false
+                firstChunkLen,
+            ) ?: return@withContext SurgicalExtractResult.FAILED
+            if (firstChunk.size < 30) return@withContext SurgicalExtractResult.FAILED
 
-            outputFile.parentFile?.mkdirs()
-            var wroteCleanly = false
-            try {
-                outputFile.outputStream().buffered().use { out ->
-                    SurgicalZipExtractor.inflateLocalFileHeaderToStream(
-                        localSlice = localSlice,
-                        compressionMethod = target.compressionMethod,
-                        expectedCompressedSize = target.compressedSize,
-                        output = out,
-                        expectedCrc32 = target.crc32,
-                        maxOutputBytes = MAX_SURGICAL_UNCOMPRESSED_BYTES,
-                    )
-                }
-                wroteCleanly = true
-            } finally {
-                if (!wroteCleanly) {
-                    runCatching { outputFile.delete() }
-                }
+            val exactLen = SurgicalZipExtractor.computeExactLocalSliceLength(firstChunk, target.compressedSize)
+                ?: return@withContext SurgicalExtractResult.UNSUPPORTED
+            val boundedExactLen = minOf(exactLen, totalSize - target.localHeaderOffset)
+            if (boundedExactLen <= 30L || boundedExactLen > MAX_SURGICAL_SLICE_BYTES) {
+                return@withContext SurgicalExtractResult.UNSUPPORTED
             }
-            Log.i("ZipIndexService: surgically extracted '${target.name}' (${sliceLen}B fetched)")
-            true
+
+            val sliceFile = allocateRetrySliceFile(outputFile, zipFile.messageId, entryPath)
+            newlyDownloadedSliceFile = sliceFile
+            sliceFile.outputStream().buffered().use { sliceOut ->
+                val initialWrite = minOf(firstChunk.size.toLong(), boundedExactLen).toInt()
+                sliceOut.write(firstChunk, 0, initialWrite)
+                var downloaded = initialWrite.toLong()
+                while (downloaded < boundedExactLen) {
+                    val chunkLen = minOf(SURGICAL_CHUNK_BYTES, boundedExactLen - downloaded)
+                    val chunk = telegramClient.downloadFileRangeBytes(
+                        zipFile.remoteId,
+                        target.localHeaderOffset + downloaded,
+                        chunkLen,
+                    ) ?: return@withContext SurgicalExtractResult.FAILED
+                    if (chunk.isEmpty()) return@withContext SurgicalExtractResult.FAILED
+                    val toWrite = minOf(chunk.size.toLong(), boundedExactLen - downloaded).toInt()
+                    sliceOut.write(chunk, 0, toWrite)
+                    downloaded += toWrite
+                }
+                sliceOut.flush()
+            }
+
+            val res = sliceFile.inputStream().buffered().use { sliceIn ->
+                extractSliceStreamToOutput(sliceIn, target, outputFile, password)
+            }
+            if (res == SurgicalExtractResult.WRONG_PASSWORD && target.isEncrypted) {
+                setCachedRetrySlice(retryKey, sliceFile)
+                keepSliceForRetry = true
+            } else if (res == SurgicalExtractResult.SUCCESS) {
+                Log.i("ZipIndexService: surgically extracted '${target.name}' (${boundedExactLen}B fetched)")
+            }
+            res
         } catch (e: CancellationException) {
             runCatching { outputFile.delete() }
             throw e
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
             Log.w("ZipIndexService: extractSingleEntrySurgical failed for '$entryPath'", t)
+            SurgicalExtractResult.FAILED
+        } finally {
+            if (!keepSliceForRetry) {
+                newlyDownloadedSliceFile?.let { file ->
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Verifies [password] against a remote encrypted ZIP by probing the smallest encrypted
+     * entry via byte-range read without downloading the full archive.
+     */
+    suspend fun probeRemoteZipPassword(
+        zipFile: FileCacheEntity,
+        password: String,
+    ): Boolean = withContext(dispatchers.io) {
+        if (password.isBlank() || zipFile.remoteId.isBlank()) return@withContext false
+        try {
+            val totalSize = resolveRemoteSize(zipFile)
+            if (totalSize < 22L) return@withContext false
+            val entries = loadDetailedCentralDirectory(zipFile, totalSize) ?: return@withContext false
+            val target = entries
+                .filter { !it.isDirectory && it.isEncrypted && it.isSurgicallySupportedMethod && it.compressedSize >= 0L }
+                .minByOrNull { it.compressedSize }
+                ?: return@withContext false
+            if (target.localHeaderOffset < 0L || target.localHeaderOffset >= totalSize) return@withContext false
+
+            val headerPad = 30L + target.name.toByteArray(Charsets.UTF_8).size + 4096L
+            if (target.compressedSize <= SMALL_PROBE_MAX_BYTES) {
+                val sliceLen = minOf(totalSize - target.localHeaderOffset, headerPad + target.compressedSize)
+                if (sliceLen <= 30L) return@withContext false
+                val slice = telegramClient.downloadFileRangeBytes(
+                    zipFile.remoteId,
+                    target.localHeaderOffset,
+                    sliceLen,
+                ) ?: return@withContext false
+                val exactLen = SurgicalZipExtractor.computeExactLocalSliceLength(slice, target.compressedSize)
+                    ?: return@withContext false
+                val bounded = minOf(exactLen, slice.size.toLong()).toInt()
+                if (bounded <= 30) return@withContext false
+                SurgicalZipExtractor.extractLocalSliceToStream(
+                    sliceInput = ByteArrayInputStream(slice, 0, bounded),
+                    entry = target,
+                    output = DiscardOutputStream,
+                    password = password,
+                    maxOutputBytes = MAX_SURGICAL_UNCOMPRESSED_BYTES,
+                )
+                true
+            } else {
+                val headLen = minOf(totalSize - target.localHeaderOffset, headerPad + 128L)
+                if (headLen <= 30L) return@withContext false
+                val headSlice = telegramClient.downloadFileRangeBytes(
+                    zipFile.remoteId,
+                    target.localHeaderOffset,
+                    headLen,
+                ) ?: return@withContext false
+                SurgicalZipExtractor.probeLocalHeaderPassword(headSlice, target, password)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun extractSliceStreamToOutput(
+        sliceInput: java.io.InputStream,
+        target: SurgicalZipEntry,
+        outputFile: File,
+        password: String?,
+    ): SurgicalExtractResult {
+        outputFile.parentFile?.mkdirs()
+        var wroteCleanly = false
+        return try {
+            outputFile.outputStream().buffered().use { out ->
+                SurgicalZipExtractor.extractLocalSliceToStream(
+                    sliceInput = sliceInput,
+                    entry = target,
+                    output = out,
+                    password = password,
+                    maxOutputBytes = MAX_SURGICAL_UNCOMPRESSED_BYTES,
+                )
+            }
+            wroteCleanly = true
+            SurgicalExtractResult.SUCCESS
+        } catch (_: SurgicalDecryptException.PasswordRequired) {
+            SurgicalExtractResult.PASSWORD_REQUIRED
+        } catch (_: SurgicalDecryptException.WrongPassword) {
+            SurgicalExtractResult.WRONG_PASSWORD
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w("ZipIndexService: extractSliceStreamToOutput failed for '${target.name}'", t)
+            SurgicalExtractResult.FAILED
+        } finally {
+            if (!wroteCleanly) {
+                runCatching { outputFile.delete() }
+            }
+        }
+    }
+
+    private suspend fun resolveRemoteSize(zipFile: FileCacheEntity): Long =
+        if (zipFile.fileSize > 0L) {
+            zipFile.fileSize
+        } else {
+            telegramClient.openStreamFile(zipFile.remoteId)?.size ?: 0L
+        }
+
+    private suspend fun loadDetailedCentralDirectory(
+        zipFile: FileCacheEntity,
+        totalSize: Long,
+    ): List<SurgicalZipEntry>? {
+        val cacheKey = "${zipFile.remoteId}:$totalSize"
+        synchronized(cdCacheLock) {
+            detailedCdCache[cacheKey]?.let { return it }
+        }
+        val tailLen = minOf(TAIL_PEEK_BYTES, totalSize)
+        val tailOffset = (totalSize - tailLen).coerceAtLeast(0L)
+        val tailBytes = telegramClient.downloadFileRangeBytes(zipFile.remoteId, tailOffset, tailLen)
+            ?: return null
+        val range = ZipUploader.findCentralDirectoryRange(tailBytes, tailOffset) ?: return null
+        if (range.size <= 0L || range.size > MAX_REMOTE_CD_BYTES) return null
+        val relStart = range.offset - tailOffset
+        val cdBytes = if (relStart >= 0L && relStart + range.size <= tailBytes.size) {
+            tailBytes.copyOfRange(relStart.toInt(), (relStart + range.size).toInt())
+        } else {
+            telegramClient.downloadFileRangeBytes(zipFile.remoteId, range.offset, range.size)
+                ?: return null
+        }
+        val parsed = SurgicalZipExtractor.parseCentralDirectoryDetailed(cdBytes)
+        if (parsed.isNotEmpty()) {
+            synchronized(cdCacheLock) {
+                detailedCdCache[cacheKey] = parsed
+            }
+        }
+        return parsed
+    }
+
+    private fun resolveSlicesDir(outputFile: File): File {
+        val parent = outputFile.parentFile
+        return when {
+            parent == null -> File(".slices")
+            parent.name == "zip_extracts" -> File(parent, ".slices")
+            parent.name == "swipe" && parent.parentFile?.name == "zip_extracts" ->
+                File(parent.parentFile!!, ".slices")
+            parent.parentFile?.name == "zip_single_save" && parent.parentFile?.parentFile != null ->
+                File(File(parent.parentFile!!.parentFile!!, "zip_extracts"), ".slices")
+            else -> File(parent, ".slices")
+        }
+    }
+
+    private fun allocateRetrySliceFile(
+        outputFile: File,
+        messageId: Long,
+        entryPath: String,
+    ): File {
+        val slicesDir = resolveSlicesDir(outputFile).apply { mkdirs() }
+        val hashHex = entryPath.hashCode().toUInt().toString(16)
+        return File(slicesDir, "slice_${messageId}_$hashHex.bin")
+    }
+
+    private fun getValidRetrySliceFile(retryKey: String): File? =
+        synchronized(sliceCacheLock) {
+            if (cachedRetrySliceKey == retryKey) {
+                cachedRetrySliceFile?.takeIf { it.isFile && it.length() > 30L }
+            } else {
+                null
+            }
+        }
+
+    private fun setCachedRetrySlice(retryKey: String, file: File) {
+        synchronized(sliceCacheLock) {
+            if (cachedRetrySliceFile != null && cachedRetrySliceFile != file) {
+                runCatching { cachedRetrySliceFile?.delete() }
+            }
+            cachedRetrySliceKey = retryKey
+            cachedRetrySliceFile = file
+        }
+    }
+
+    private fun clearCachedRetrySlice() {
+        synchronized(sliceCacheLock) {
+            cachedRetrySliceFile?.let { f -> runCatching { f.delete() } }
+            cachedRetrySliceKey = null
+            cachedRetrySliceFile = null
+        }
+    }
+
+    private object DiscardOutputStream : OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
     }
 
     companion object {
         private const val TAIL_PEEK_BYTES = 65_536L
         private const val MAX_REMOTE_CD_BYTES = 4L * 1024L * 1024L
-        private const val MAX_SURGICAL_ENTRY_BYTES = 64L * 1024L * 1024L
-        private const val MAX_SURGICAL_UNCOMPRESSED_BYTES = 128L * 1024L * 1024L
+        private const val MAX_SURGICAL_ENTRY_BYTES = 512L * 1024L * 1024L
+        private const val MAX_SURGICAL_SLICE_BYTES = 512L * 1024L * 1024L + 1024L * 1024L
+        private const val MAX_SURGICAL_UNCOMPRESSED_BYTES = 512L * 1024L * 1024L
+        private const val IN_MEMORY_SLICE_LIMIT_BYTES = 2L * 1024L * 1024L
+        private const val SURGICAL_CHUNK_BYTES = 4L * 1024L * 1024L
+        private const val SMALL_PROBE_MAX_BYTES = 65_536L
+        private const val MAX_CACHED_CD_ARCHIVES = 16
     }
 }

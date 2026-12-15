@@ -513,7 +513,11 @@ class HomeViewModel
             onOpenText: (Long, Long) -> Unit,
             onOpenFolder: (Long, String) -> Unit,
         ) {
-            val isEncrypted = file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName)
+            val bucket = classifyFile(file.mimeType, file.fileName)
+            val isZipArchive = !BackupCrypto.isEncryptedFileName(file.fileName) &&
+                bucket == FileBucket.ARCHIVES &&
+                file.fileName.endsWith(".zip", ignoreCase = true)
+            val isEncrypted = !isZipArchive && (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName))
             val folderTitle = state.value.folders.find { it.channelId == file.chatId }?.title ?: "Saved Messages"
             viewModelScope.launch {
                 val needsDownload = kotlinx.coroutines.withContext(dispatchers.io) {
@@ -532,7 +536,6 @@ class HomeViewModel
                     startDecryptFlow(file)
                     return@launch
                 }
-                val bucket = classifyFile(file.mimeType, file.fileName)
                 fun enqueueIfNeeded() {
                     if (needsDownload && file.remoteId.isNotEmpty()) {
                         downloadManager.enqueue(

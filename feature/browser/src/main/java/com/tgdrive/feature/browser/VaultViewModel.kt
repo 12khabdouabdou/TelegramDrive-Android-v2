@@ -658,11 +658,14 @@ class VaultViewModel @Inject constructor(
         onOpenPdf: (Long, Long) -> Unit,
         onOpenText: (Long, Long) -> Unit,
     ) {
-        if (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName)) {
+        val bucket = classifyFile(item.mimeType, item.fileName)
+        val isZipArchive = !BackupCrypto.isEncryptedFileName(item.fileName) &&
+            bucket == FileBucket.ARCHIVES &&
+            item.fileName.endsWith(".zip", ignoreCase = true)
+        if (!isZipArchive && (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName))) {
             startDecryptFlow(item)
             return
         }
-        val bucket = classifyFile(item.mimeType, item.fileName)
         val local = getLocalPath(item.chatId, item.messageId)
         fun enqueueIfMissing() {
             if (local == null && item.remoteId.isNotEmpty()) {

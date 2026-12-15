@@ -1,12 +1,22 @@
 package com.tgdrive.core.zip
 
+import net.lingala.zip4j.exception.ZipException as Zip4jException
+import net.lingala.zip4j.io.inputstream.ZipInputStream as Zip4jInputStream
+import net.lingala.zip4j.model.FileHeader
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
+import java.util.zip.DataFormatException
 import java.util.zip.Inflater
+import java.util.zip.ZipException
 
 /**
- * Metadata needed for surgical byte-range extraction of a single unencrypted entry inside a remote ZIP.
+ * Metadata needed for surgical byte-range extraction of a single entry inside a remote ZIP,
+ * covering both unencrypted entries and encrypted entries (WinZip AES `0x9901` / ZipCrypto).
  */
 data class SurgicalZipEntry(
     val name: String,
@@ -17,20 +27,47 @@ data class SurgicalZipEntry(
     val localHeaderOffset: Long,
     val isEncrypted: Boolean,
     val isDirectory: Boolean,
-)
+    val generalPurposeFlags: Int = 0,
+    val aesUnderlyingMethod: Int? = null,
+    val aesStrength: Int? = null,
+    val aesVendorVersion: Int? = null,
+) {
+    val effectiveCompressionMethod: Int
+        get() = if (compressionMethod == SurgicalZipExtractor.METHOD_WINZIP_AES) {
+            aesUnderlyingMethod ?: compressionMethod
+        } else {
+            compressionMethod
+        }
+
+    val isSurgicallySupportedMethod: Boolean
+        get() = effectiveCompressionMethod == SurgicalZipExtractor.METHOD_STORED ||
+            effectiveCompressionMethod == SurgicalZipExtractor.METHOD_DEFLATED
+}
+
+sealed class SurgicalDecryptException(
+    message: String,
+    cause: Throwable? = null,
+) : IOException(message, cause) {
+    class PasswordRequired : SurgicalDecryptException("Password required for encrypted ZIP entry")
+    class WrongPassword(cause: Throwable? = null) : SurgicalDecryptException("Incorrect password", cause)
+}
 
 /**
  * Pure-Kotlin ZIP Central Directory & Local File Header range extractor supporting ZIP64 (`0x0001`),
- * `STORED` (`0`), and raw `DEFLATED` (`8`) entries with incremental CRC32 verification and
- * streaming output capped to guard against zip bombs.
+ * WinZip AES (`0x9901` / method `99`), PKWARE ZipCrypto, `STORED` (`0`), and raw `DEFLATED` (`8`) entries
+ * with integrity verification and streaming output capped to guard against zip bombs.
  */
 object SurgicalZipExtractor {
     const val METHOD_STORED = 0
     const val METHOD_DEFLATED = 8
+    const val METHOD_WINZIP_AES = 99
     const val DEFAULT_MAX_OUTPUT_BYTES = 128L * 1024L * 1024L
+    const val DEFAULT_MAX_COMPRESSION_RATIO = 100L
+    private const val RATIO_CHECK_MIN_BYTES = 10L * 1024L * 1024L
     private const val CD_SIGNATURE = 0x02014B50
     private const val LFH_SIGNATURE = 0x04034B50
     private const val ZIP64_EXTRA_HEADER_ID = 0x0001
+    private const val WINZIP_AES_EXTRA_HEADER_ID = 0x9901
     private const val MASK_32 = 0xFFFFFFFFL
     private const val MIN_CD_RECORD = 46
     private const val MIN_LFH_RECORD = 30
@@ -58,13 +95,22 @@ object SurgicalZipExtractor {
             val isDir = name.endsWith("/")
             val isEncrypted = (flags and 0x0001) != 0
 
-            if ((uncompSize == MASK_32 || compSize == MASK_32 || localOffset == MASK_32) && extraLen >= 4) {
+            var aesVendorVersion: Int? = null
+            var aesStrength: Int? = null
+            var aesUnderlyingMethod: Int? = null
+            var parsedZip64 = false
+
+            if (extraLen >= 4) {
                 var ePos = pos + MIN_CD_RECORD + nameLen
                 val eEnd = ePos + extraLen
                 while (ePos + 4 <= eEnd) {
                     val headerId = u16LE(cdBytes, ePos)
                     val dataSize = u16LE(cdBytes, ePos + 2)
-                    if (headerId == ZIP64_EXTRA_HEADER_ID && ePos + 4 + dataSize <= eEnd) {
+                    if (ePos + 4 + dataSize > eEnd) break
+                    if (!parsedZip64 &&
+                        headerId == ZIP64_EXTRA_HEADER_ID &&
+                        (uncompSize == MASK_32 || compSize == MASK_32 || localOffset == MASK_32)
+                    ) {
                         var fPos = ePos + 4
                         val fEnd = fPos + dataSize
                         if (uncompSize == MASK_32 && fPos + 8 <= fEnd) {
@@ -78,7 +124,11 @@ object SurgicalZipExtractor {
                         if (localOffset == MASK_32 && fPos + 8 <= fEnd) {
                             localOffset = u64LE(cdBytes, fPos)
                         }
-                        break
+                        parsedZip64 = true
+                    } else if (headerId == WINZIP_AES_EXTRA_HEADER_ID && dataSize >= 7) {
+                        aesVendorVersion = u16LE(cdBytes, ePos + 4)
+                        aesStrength = cdBytes[ePos + 8].toInt() and 0xFF
+                        aesUnderlyingMethod = u16LE(cdBytes, ePos + 9)
                     }
                     ePos += 4 + dataSize
                 }
@@ -93,10 +143,164 @@ object SurgicalZipExtractor {
                 localHeaderOffset = localOffset,
                 isEncrypted = isEncrypted,
                 isDirectory = isDir,
+                generalPurposeFlags = flags,
+                aesUnderlyingMethod = aesUnderlyingMethod,
+                aesStrength = aesStrength,
+                aesVendorVersion = aesVendorVersion,
             )
             pos += totalRecLen
         }
         return out
+    }
+
+    /**
+     * Computes exact byte length of `[Local File Header + compressed/encrypted payload]`
+     * using the first 30+ bytes of the Local File Header. Returns `null` when [lfhPrefix]
+     * is truncated or lacks the local file header signature (`0x04034B50`).
+     */
+    fun computeExactLocalSliceLength(
+        lfhPrefix: ByteArray,
+        compressedSize: Long,
+    ): Long? {
+        if (lfhPrefix.size < MIN_LFH_RECORD) return null
+        if (u32LE(lfhPrefix, 0) != LFH_SIGNATURE.toLong()) return null
+        if (compressedSize < 0L) return null
+        val nameLen = u16LE(lfhPrefix, 26)
+        val extraLen = u16LE(lfhPrefix, 28)
+        return MIN_LFH_RECORD.toLong() + nameLen.toLong() + extraLen.toLong() + compressedSize
+    }
+
+    /**
+     * Streams, decrypts (if encrypted via WinZip AES or ZipCrypto), inflates, verifies
+     * integrity (HMAC-SHA1 / CRC32), and writes a single ZIP entry slice to [output].
+     *
+     * Supplying [entry] metadata from the Central Directory avoids reading trailing data
+     * descriptors when bit 3 (`0x0008`) is set.
+     */
+    fun extractLocalSliceToStream(
+        sliceInput: InputStream,
+        entry: SurgicalZipEntry,
+        output: OutputStream,
+        password: String? = null,
+        maxOutputBytes: Long = DEFAULT_MAX_OUTPUT_BYTES,
+        maxCompressionRatio: Long = DEFAULT_MAX_COMPRESSION_RATIO,
+    ): Long {
+        require(maxOutputBytes > 0L) { "maxOutputBytes must be positive" }
+        require(entry.isSurgicallySupportedMethod) {
+            "Unsupported ZIP compression method: ${entry.compressionMethod}"
+        }
+        if (entry.isEncrypted && password.isNullOrEmpty()) {
+            throw SurgicalDecryptException.PasswordRequired()
+        }
+
+        val fileHeader = buildFileHeaderHint(entry)
+        val effectivePassword = if (entry.isEncrypted) password else null
+        val zis = if (!effectivePassword.isNullOrEmpty()) {
+            Zip4jInputStream(sliceInput, effectivePassword.toCharArray())
+        } else {
+            Zip4jInputStream(sliceInput)
+        }
+
+        var written = 0L
+        try {
+            val lfh = zis.getNextEntry(fileHeader, false)
+                ?: throw EOFException("Missing ZIP local file header for '${entry.name}'")
+            if (lfh.isDirectory) return 0L
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val read = zis.read(buf)
+                if (read <= 0) break
+                written += read
+                require(written <= maxOutputBytes) {
+                    "Decompressed entry exceeds safety limit ($maxOutputBytes bytes)"
+                }
+                if (written > RATIO_CHECK_MIN_BYTES &&
+                    entry.compressedSize > 0L &&
+                    (written / entry.compressedSize) > maxCompressionRatio
+                ) {
+                    val ratio = written / entry.compressedSize
+                    throw SecurityException("Suspicious compression ratio ($ratio:1) in '${entry.name}'")
+                }
+                output.write(buf, 0, read)
+            }
+            output.flush()
+            return written
+        } catch (e: SurgicalDecryptException) {
+            throw e
+        } catch (e: SecurityException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Zip4jException) {
+            if (entry.isEncrypted && isWrongPasswordZip4j(e)) {
+                throw SurgicalDecryptException.WrongPassword(e)
+            }
+            throw e
+        } catch (e: IOException) {
+            if (entry.isEncrypted && isWrongPasswordIo(e)) {
+                throw SurgicalDecryptException.WrongPassword(e)
+            }
+            throw e
+        } finally {
+            runCatching { zis.close() }
+        }
+    }
+
+    /**
+     * Probes [password] against a small Local File Header + encryption verifier head slice
+     * (`headSlice`) without downloading large entry payloads.
+     */
+    fun probeLocalHeaderPassword(
+        headSlice: ByteArray,
+        entry: SurgicalZipEntry,
+        password: String,
+    ): Boolean {
+        if (password.isEmpty() || headSlice.size < MIN_LFH_RECORD) return false
+        if (u32LE(headSlice, 0) != LFH_SIGNATURE.toLong()) return false
+        val fileHeader = buildFileHeaderHint(entry)
+        val zis = Zip4jInputStream(ByteArrayInputStream(headSlice), password.toCharArray())
+        return try {
+            zis.getNextEntry(fileHeader, false) != null
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { zis.close() }
+        }
+    }
+
+    private fun buildFileHeaderHint(entry: SurgicalZipEntry): FileHeader =
+        FileHeader().apply {
+            fileName = entry.name
+            isDirectory = entry.isDirectory
+            crc = entry.crc32
+            compressedSize = entry.compressedSize
+            uncompressedSize = entry.uncompressedSize
+            isEncrypted = entry.isEncrypted
+        }
+
+    private fun isWrongPasswordZip4j(e: Zip4jException): Boolean {
+        if (e.type == Zip4jException.Type.WRONG_PASSWORD ||
+            e.type == Zip4jException.Type.CHECKSUM_MISMATCH
+        ) {
+            return true
+        }
+        val msg = e.message.orEmpty()
+        return msg.contains("wrong password", ignoreCase = true) ||
+            msg.contains("password", ignoreCase = true) ||
+            msg.contains("aes", ignoreCase = true) ||
+            msg.contains("mac", ignoreCase = true) ||
+            msg.contains("crc", ignoreCase = true) ||
+            msg.contains("checksum", ignoreCase = true)
+    }
+
+    private fun isWrongPasswordIo(e: IOException): Boolean {
+        if (e is ZipException || e.cause is DataFormatException) return true
+        val msg = e.message.orEmpty()
+        return msg.contains("wrong password", ignoreCase = true) ||
+            msg.contains("aes", ignoreCase = true) ||
+            msg.contains("mac", ignoreCase = true) ||
+            msg.contains("crc", ignoreCase = true) ||
+            msg.contains("checksum", ignoreCase = true)
     }
 
     fun inflateLocalFileHeaderToStream(
