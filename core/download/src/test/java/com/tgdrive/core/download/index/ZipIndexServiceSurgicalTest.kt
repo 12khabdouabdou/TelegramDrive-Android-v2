@@ -13,8 +13,10 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
@@ -165,6 +167,7 @@ class ZipIndexServiceSurgicalTest {
         val fetchedRanges = mutableListOf<Pair<Long, Long>>()
         val telegramClient = mockk<TelegramClient>(relaxed = true)
         coEvery { telegramClient.downloadFileRangeBytes("rem_thumb_zip", any(), any()) } coAnswers {
+            yield()
             val offset = secondArg<Long>().coerceAtLeast(0L)
             val length = thirdArg<Long>().coerceAtLeast(0L)
             fetchedRanges += offset to length
@@ -194,7 +197,7 @@ class ZipIndexServiceSurgicalTest {
 
         val outA = File(tmp, "thumbs/a.jpg")
         val outB = File(tmp, "thumbs/b.jpg")
-        val jobA = kotlinx.coroutines.async {
+        val jobA = async {
             service.extractEntryForThumbnail(
                 zipFile = entity,
                 entryPath = "photos/a.jpg",
@@ -204,7 +207,7 @@ class ZipIndexServiceSurgicalTest {
                 maxUncompressedBytes = 64L * 1024L,
             )
         }
-        val jobB = kotlinx.coroutines.async {
+        val jobB = async {
             service.extractEntryForThumbnail(
                 zipFile = entity,
                 entryPath = "photos/b.jpg",

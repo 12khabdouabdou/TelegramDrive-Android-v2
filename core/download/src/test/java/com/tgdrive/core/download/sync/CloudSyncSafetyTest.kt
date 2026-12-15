@@ -229,7 +229,8 @@ class CloudSyncSafetyTest {
             every { filesDir } returns File(tmp, "files").apply { mkdirs() }
             every { cacheDir } returns cacheRoot
         }
-        val snapshot = CloudSyncCodec.CloudSnapshot(
+        val snapshot = CloudSyncCodec.CloudMetaSnapshot(
+            updatedAtMs = 1_700_000_000L,
             syncedFiles = listOf(
                 CloudSyncCodec.CloudSyncedFileRecord(
                     localPath = "/storage/DCIM/other_channel.jpg",
@@ -250,7 +251,7 @@ class CloudSyncSafetyTest {
             ),
         )
         val snapFile = File(tmp, CloudSyncCodec.META_SNAPSHOT_FILE)
-        snapFile.writeBytes(CloudSyncCodec.encodeGzip(snapshot))
+        snapFile.writeBytes(CloudSyncCodec.encodeMetaGzip(snapshot))
 
         val snapMsg = TelegramMessage(
             id = 56L,
