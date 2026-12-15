@@ -179,7 +179,7 @@ class SurgicalZipExtractorTest {
                 aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
             }
             zos.putNextEntry(p1)
-            zos.write(storedSecret)
+            zos.write(storedSecret.copyOf())
             zos.closeEntry()
 
             val p2 = ZipParameters().apply {
@@ -190,7 +190,7 @@ class SurgicalZipExtractorTest {
                 aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
             }
             zos.putNextEntry(p2)
-            zos.write(deflatedSecret)
+            zos.write(deflatedSecret.copyOf())
             zos.closeEntry()
         }
 
