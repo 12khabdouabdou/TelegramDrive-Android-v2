@@ -78,8 +78,6 @@ import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isHtmlFile
-import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.AppPreferences
@@ -394,17 +392,9 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             runCatching { fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis()) }
         }
-        val bucket = classifyFile(file.mimeType, file.fileName)
-        val isZipArchive = !BackupCrypto.isEncryptedFileName(file.fileName) &&
-            bucket == FileBucket.ARCHIVES &&
-            file.fileName.endsWith(".zip", ignoreCase = true)
-        if (!isZipArchive && (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName))) {
-            val logicalPlain = BackupCrypto.stripEncryptedExtension(file.fileName)
-            if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
-                onOpenHtml(file.chatId, file.messageId)
-            } else {
-                startDecryptFlow(file)
-            }
+        val decision = decideCloudFileOpen(file, backupCrypto.hasVaultPassphrase())
+        if (decision == CloudFileOpenDecision.DecryptVault) {
+            startDecryptFlow(file)
             return
         }
         val needsDownload = quickFileActions.resolveLocalPath(file) == null
@@ -421,32 +411,29 @@ class CategoryFilesViewModel @Inject constructor(
                 )
             }
         }
-        when {
-            bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                onOpenZip(file.chatId, file.messageId)
-            }
-            bucket == FileBucket.VIDEOS -> onOpenVideo(file.chatId, file.messageId)
-            bucket == FileBucket.IMAGES -> {
+        when (decision) {
+            CloudFileOpenDecision.OpenZip -> onOpenZip(file.chatId, file.messageId)
+            CloudFileOpenDecision.OpenVideo -> onOpenVideo(file.chatId, file.messageId)
+            CloudFileOpenDecision.OpenImage -> {
                 enqueueIfNeeded()
                 onOpenImage(file.chatId, file.messageId)
             }
-            bucket == FileBucket.AUDIO -> {
+            CloudFileOpenDecision.OpenAudio -> {
                 viewModelScope.launch {
                     quickFileActions.playAudio(file)?.let { _snackbar.value = it }
                 }
             }
-            bucket == FileBucket.PDF -> {
+            CloudFileOpenDecision.OpenPdf -> {
                 enqueueIfNeeded()
                 onOpenPdf(file.chatId, file.messageId)
             }
-            isHtmlFile(file.mimeType, file.fileName) -> {
-                onOpenHtml(file.chatId, file.messageId)
-            }
-            isTextPreviewable(file.mimeType, file.fileName) -> {
+            CloudFileOpenDecision.OpenHtml -> onOpenHtml(file.chatId, file.messageId)
+            CloudFileOpenDecision.OpenText -> {
                 enqueueIfNeeded()
                 onOpenText(file.chatId, file.messageId)
             }
-            else -> onOpenFolder(file.chatId, folderTitle)
+            CloudFileOpenDecision.DecryptVault -> startDecryptFlow(file)
+            CloudFileOpenDecision.Fallback -> onOpenFolder(file.chatId, folderTitle)
         }
     }
 

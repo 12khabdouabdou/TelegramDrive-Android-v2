@@ -1,6 +1,5 @@
 package com.tgdrive.app.nav
 
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -146,19 +146,7 @@ private fun navigateToTab(nav: NavHostController, route: String) {
 @Composable
 fun MainBottomNav(
     rootVm: RootViewModel,
-    onOpenVideo: (Long, Long) -> Unit,
-    onOpenLocalVideo: (String) -> Unit = {},
-    onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
-    onOpenLocalText: (String, String) -> Unit = { _, _ -> },
-    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
-    onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
-    onOpenImage: (Long, Long) -> Unit = { _, _ -> },
-    onOpenTimelineImage: (Long, Long, String?) -> Unit = { chatId, msgId, _ -> onOpenImage(chatId, msgId) },
-    onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
-    onOpenZip: (Long, Long) -> Unit = { _, _ -> },
-    onOpenZipEntry: (Long, Long, String) -> Unit = { chatId, msgId, _ -> onOpenZip(chatId, msgId) },
-    onOpenText: (Long, Long) -> Unit = { _, _ -> },
-    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
+    mediaNav: MediaNavigationCallbacks = MediaNavigationCallbacks(),
     onOpenHistory: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -189,7 +177,7 @@ fun MainBottomNav(
                 val savedTarget = rootState.shareFolders.firstOrNull { it.chatId != 0L }
                 if (savedTarget != null) {
                     rootVm.consumeShortcutRoute()
-                    nav.navigate("folder/${savedTarget.chatId}/${Uri.encode(savedTarget.title)}")
+                    nav.navigate(AppRoutes.folder(savedTarget.chatId, savedTarget.title))
                 } else {
                     delay(2_500L)
                     rootVm.consumeShortcutRoute()
@@ -199,10 +187,10 @@ fun MainBottomNav(
             else -> {
                 rootVm.consumeShortcutRoute()
                 when {
-                    route == "search" -> nav.navigate("search")
+                    route == "search" -> nav.navigate(AppRoutes.search())
                     route.startsWith("search:") -> {
                         val q = route.removePrefix("search:").trim()
-                        if (q.isNotEmpty()) nav.navigate("search?q=${Uri.encode(q)}") else nav.navigate("search")
+                        nav.navigate(AppRoutes.search(q))
                     }
                     route == "transfers" -> navigateToTab(nav, Tab.TRANSFERS.route)
                     route == "folders" -> navigateToTab(nav, Tab.FOLDERS.route)
@@ -212,7 +200,7 @@ fun MainBottomNav(
                         val cid = rest.substringBefore(':').toLongOrNull()
                         val title = rest.substringAfter(':', "Folder")
                         if (cid != null) {
-                            nav.navigate("folder/$cid/${Uri.encode(title)}")
+                            nav.navigate(AppRoutes.folder(cid, title))
                         } else {
                             navigateToTab(nav, Tab.FOLDERS.route)
                         }
@@ -223,19 +211,7 @@ fun MainBottomNav(
     }
 
     val haptic = LocalHapticFeedback.current
-    val onOpenVideoState by rememberUpdatedState(onOpenVideo)
-    val onOpenLocalVideoState by rememberUpdatedState(onOpenLocalVideo)
-    val onOpenLocalPdfState by rememberUpdatedState(onOpenLocalPdf)
-    val onOpenLocalTextState by rememberUpdatedState(onOpenLocalText)
-    val onOpenLocalHtmlState by rememberUpdatedState(onOpenLocalHtml)
-    val onPlayLocalAudioState by rememberUpdatedState(onPlayLocalAudio)
-    val onOpenImageState by rememberUpdatedState(onOpenImage)
-    val onOpenTimelineImageState by rememberUpdatedState(onOpenTimelineImage)
-    val onOpenPdfState by rememberUpdatedState(onOpenPdf)
-    val onOpenZipState by rememberUpdatedState(onOpenZip)
-    val onOpenZipEntryState by rememberUpdatedState(onOpenZipEntry)
-    val onOpenTextState by rememberUpdatedState(onOpenText)
-    val onOpenHtmlState by rememberUpdatedState(onOpenHtml)
+    val mediaNavState by rememberUpdatedState(mediaNav)
     val onOpenHistoryState by rememberUpdatedState(onOpenHistory)
     val onOpenSettingsState by rememberUpdatedState(onOpenSettings)
     val onOpenTrashState by rememberUpdatedState(onOpenTrash)
@@ -247,7 +223,7 @@ fun MainBottomNav(
         if (filter == FileFilter.IMAGES) {
             navigateToTab(nav, Tab.PHOTOS.route)
         } else {
-            nav.navigate("category/${filter.name}")
+            nav.navigate(AppRoutes.category(filter))
         }
     }
 
@@ -285,41 +261,39 @@ fun MainBottomNav(
         ) {
             composable(Tab.HOME.route) {
                 HomeScreen(
-                    onOpenFolder = { chatId, title ->
-                        nav.navigate("folder/$chatId/${Uri.encode(title)}")
-                    },
-                    onOpenVideo = { c, m -> onOpenVideoState(c, m) },
-                    onOpenImage = { c, m -> onOpenImageState(c, m) },
-                    onOpenPdf = { c, m -> onOpenPdfState(c, m) },
-                    onOpenZip = { c, m -> onOpenZipState(c, m) },
-                    onOpenText = { c, m -> onOpenTextState(c, m) },
-                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
-                    onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
-                    onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
-                    onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
-                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
-                    onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
-                    onOpenAnalytics = { nav.navigate("analytics") },
-                    onOpenSearch = { nav.navigate("search") },
+                    onOpenFolder = { chatId, title -> nav.navigate(AppRoutes.folder(chatId, title)) },
+                    onOpenVideo = { c, m -> mediaNavState.onOpenVideo(c, m) },
+                    onOpenImage = { c, m -> mediaNavState.onOpenImage(c, m) },
+                    onOpenPdf = { c, m -> mediaNavState.onOpenPdf(c, m) },
+                    onOpenZip = { c, m -> mediaNavState.onOpenZip(c, m) },
+                    onOpenText = { c, m -> mediaNavState.onOpenText(c, m) },
+                    onOpenHtml = { c, m -> mediaNavState.onOpenHtml(c, m) },
+                    onOpenLocalVideo = { p -> mediaNavState.onOpenLocalVideo(p) },
+                    onOpenLocalPdf = { p, t -> mediaNavState.onOpenLocalPdf(p, t) },
+                    onOpenLocalText = { p, t -> mediaNavState.onOpenLocalText(p, t) },
+                    onOpenLocalHtml = { p, t -> mediaNavState.onOpenLocalHtml(p, t) },
+                    onPlayLocalAudio = { p, n -> mediaNavState.onPlayLocalAudio(p, n) },
+                    onOpenAnalytics = { nav.navigate(AppRoutes.ANALYTICS) },
+                    onOpenSearch = { nav.navigate(AppRoutes.search()) },
                     onOpenCategory = openCategory,
                     onOpenCategoryFolder = { chatId, title, filter ->
-                        nav.navigate("folder/$chatId/${Uri.encode(title)}?filter=${filter.name}")
+                        nav.navigate(AppRoutes.folder(chatId, title, filter = filter))
                     },
                     onOpenSettings = { onOpenSettingsState() },
                     onOpenTrash = { onOpenTrashState() },
                     onOpenFreeUpSpace = { onOpenFreeUpSpaceState() },
                     onOpenVault = { onOpenVaultState() },
                     onOpenSmartRules = { onOpenSmartRulesState() },
-                    onOpenSearchQuery = { q -> nav.navigate("search?q=${Uri.encode(q)}") },
+                    onOpenSearchQuery = { q -> nav.navigate(AppRoutes.search(q)) },
                 )
             }
             composable(Tab.PHOTOS.route) {
                 PhotosTimelineScreen(
-                    onOpenImage = { c, m -> onOpenImageState(c, m) },
-                    onOpenVideo = { c, m -> onOpenVideoState(c, m) },
-                    onOpenSearch = { nav.navigate("search") },
+                    onOpenImage = { c, m -> mediaNavState.onOpenImage(c, m) },
+                    onOpenVideo = { c, m -> mediaNavState.onOpenVideo(c, m) },
+                    onOpenSearch = { nav.navigate(AppRoutes.search()) },
                     onOpenSettings = { onOpenSettingsState() },
-                    onOpenTimelineImage = { c, m, a -> onOpenTimelineImageState(c, m, a) },
+                    onOpenTimelineImage = { c, m, a -> mediaNavState.onOpenTimelineImage(c, m, a) },
                     onOpenFreeUpSpace = { onOpenFreeUpSpaceState() },
                     onOpenAutoBackup = { navigateToTab(nav, Tab.BACKUP.route) },
                     onOpenSmartRules = { onOpenSmartRulesState() },
@@ -329,18 +303,16 @@ fun MainBottomNav(
                 DownloadListScreen(
                     showBack = false,
                     onBack = { nav.popBackStack() },
-                    onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
-                    onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
-                    onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
-                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
-                    onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
+                    onOpenLocalVideo = { p -> mediaNavState.onOpenLocalVideo(p) },
+                    onOpenLocalPdf = { p, t -> mediaNavState.onOpenLocalPdf(p, t) },
+                    onOpenLocalText = { p, t -> mediaNavState.onOpenLocalText(p, t) },
+                    onOpenLocalHtml = { p, t -> mediaNavState.onOpenLocalHtml(p, t) },
+                    onPlayLocalAudio = { p, n -> mediaNavState.onPlayLocalAudio(p, n) },
                 )
             }
             composable(Tab.FOLDERS.route) {
                 FoldersManagementScreen(
-                    onOpenFolder = { chatId, title ->
-                        nav.navigate("folder/$chatId/${Uri.encode(title)}")
-                    },
+                    onOpenFolder = { chatId, title -> nav.navigate(AppRoutes.folder(chatId, title)) },
                     onOpenTrash = { onOpenTrashState() },
                 )
             }
@@ -352,52 +324,43 @@ fun MainBottomNav(
                 )
             }
 
-            composable("analytics") {
+            composable(AppRoutes.ANALYTICS) {
                 StorageAnalyticsScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenFolder = { chatId, title ->
-                        nav.navigate("folder/$chatId/${Uri.encode(title)}")
-                    },
+                    onOpenFolder = { chatId, title -> nav.navigate(AppRoutes.folder(chatId, title)) },
                     onOpenCategory = openCategory,
                 )
             }
 
             composable(
-                "search?q={q}",
+                AppRoutes.SEARCH_PATTERN,
                 arguments = listOf(navArgument("q") { defaultValue = "" }),
             ) { entry ->
                 val initQ = entry.arguments?.getString("q").orEmpty()
                 GlobalSearchScreen(
                     initialQuery = initQ,
                     onBack = { nav.popBackStack() },
-                    onOpenFolder = { chatId, folderTitle ->
-                        nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")
-                    },
+                    onOpenFolder = { chatId, folderTitle -> nav.navigate(AppRoutes.folder(chatId, folderTitle)) },
                     onOpenFolderSubpath = { chatId, folderTitle, virtualPath ->
-                        val vpQuery = if (virtualPath.isNotBlank()) {
-                            "?virtualPath=${Uri.encode(virtualPath)}"
-                        } else {
-                            ""
-                        }
-                        nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}$vpQuery")
+                        nav.navigate(AppRoutes.folder(chatId, folderTitle, virtualPath = virtualPath))
                     },
-                    onOpenVideo = { c, m -> onOpenVideoState(c, m) },
-                    onOpenImage = { c, m -> onOpenImageState(c, m) },
-                    onOpenPdf = { c, m -> onOpenPdfState(c, m) },
-                    onOpenZip = { c, m -> onOpenZipState(c, m) },
-                    onOpenText = { c, m -> onOpenTextState(c, m) },
-                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
-                    onOpenZipEntry = { c, m, e -> onOpenZipEntryState(c, m, e) },
-                    onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
-                    onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
-                    onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
-                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
-                    onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
+                    onOpenVideo = { c, m -> mediaNavState.onOpenVideo(c, m) },
+                    onOpenImage = { c, m -> mediaNavState.onOpenImage(c, m) },
+                    onOpenPdf = { c, m -> mediaNavState.onOpenPdf(c, m) },
+                    onOpenZip = { c, m -> mediaNavState.onOpenZip(c, m) },
+                    onOpenText = { c, m -> mediaNavState.onOpenText(c, m) },
+                    onOpenHtml = { c, m -> mediaNavState.onOpenHtml(c, m) },
+                    onOpenZipEntry = { c, m, e -> mediaNavState.onOpenZipEntry(c, m, e) },
+                    onOpenLocalVideo = { p -> mediaNavState.onOpenLocalVideo(p) },
+                    onOpenLocalPdf = { p, t -> mediaNavState.onOpenLocalPdf(p, t) },
+                    onOpenLocalText = { p, t -> mediaNavState.onOpenLocalText(p, t) },
+                    onOpenLocalHtml = { p, t -> mediaNavState.onOpenLocalHtml(p, t) },
+                    onPlayLocalAudio = { p, n -> mediaNavState.onPlayLocalAudio(p, n) },
                 )
             }
 
             composable(
-                "category/{filter}",
+                AppRoutes.CATEGORY_PATTERN,
                 arguments = listOf(navArgument("filter") { type = NavType.StringType }),
             ) { entry ->
                 val raw = entry.arguments?.getString("filter").orEmpty()
@@ -405,25 +368,23 @@ fun MainBottomNav(
                 CategoryFilesScreen(
                     filter = filter,
                     onBack = { nav.popBackStack() },
-                    onOpenVideo = { c, m -> onOpenVideoState(c, m) },
-                    onOpenImage = { c, m -> onOpenImageState(c, m) },
-                    onOpenPdf = { c, m -> onOpenPdfState(c, m) },
-                    onOpenZip = { c, m -> onOpenZipState(c, m) },
-                    onOpenText = { c, m -> onOpenTextState(c, m) },
-                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
-                    onOpenFolder = { chatId, folderTitle ->
-                        nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")
-                    },
-                    onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
-                    onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
-                    onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
-                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
-                    onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
+                    onOpenVideo = { c, m -> mediaNavState.onOpenVideo(c, m) },
+                    onOpenImage = { c, m -> mediaNavState.onOpenImage(c, m) },
+                    onOpenPdf = { c, m -> mediaNavState.onOpenPdf(c, m) },
+                    onOpenZip = { c, m -> mediaNavState.onOpenZip(c, m) },
+                    onOpenText = { c, m -> mediaNavState.onOpenText(c, m) },
+                    onOpenHtml = { c, m -> mediaNavState.onOpenHtml(c, m) },
+                    onOpenFolder = { chatId, folderTitle -> nav.navigate(AppRoutes.folder(chatId, folderTitle)) },
+                    onOpenLocalVideo = { p -> mediaNavState.onOpenLocalVideo(p) },
+                    onOpenLocalPdf = { p, t -> mediaNavState.onOpenLocalPdf(p, t) },
+                    onOpenLocalText = { p, t -> mediaNavState.onOpenLocalText(p, t) },
+                    onOpenLocalHtml = { p, t -> mediaNavState.onOpenLocalHtml(p, t) },
+                    onPlayLocalAudio = { p, n -> mediaNavState.onPlayLocalAudio(p, n) },
                 )
             }
 
             composable(
-                "folder/{chatId}/{title}?filter={filter}&virtualPath={virtualPath}",
+                AppRoutes.FOLDER_PATTERN,
                 arguments = listOf(
                     navArgument("chatId") { type = NavType.LongType },
                     navArgument("title") { type = NavType.StringType },
@@ -447,17 +408,17 @@ fun MainBottomNav(
                     title = title,
                     initialFilter = initialFilter,
                     initialVirtualPath = initialVirtualPath,
-                    onOpenVideo = { c, m -> onOpenVideoState(c, m) },
-                    onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
-                    onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
-                    onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
-                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
-                    onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
-                    onOpenImage = { c, m -> onOpenImageState(c, m) },
-                    onOpenPdf = { c, m -> onOpenPdfState(c, m) },
-                    onOpenZip = { c, m -> onOpenZipState(c, m) },
-                    onOpenText = { c, m -> onOpenTextState(c, m) },
-                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
+                    onOpenVideo = { c, m -> mediaNavState.onOpenVideo(c, m) },
+                    onOpenLocalVideo = { p -> mediaNavState.onOpenLocalVideo(p) },
+                    onOpenLocalPdf = { p, t -> mediaNavState.onOpenLocalPdf(p, t) },
+                    onOpenLocalText = { p, t -> mediaNavState.onOpenLocalText(p, t) },
+                    onOpenLocalHtml = { p, t -> mediaNavState.onOpenLocalHtml(p, t) },
+                    onPlayLocalAudio = { p, n -> mediaNavState.onPlayLocalAudio(p, n) },
+                    onOpenImage = { c, m -> mediaNavState.onOpenImage(c, m) },
+                    onOpenPdf = { c, m -> mediaNavState.onOpenPdf(c, m) },
+                    onOpenZip = { c, m -> mediaNavState.onOpenZip(c, m) },
+                    onOpenText = { c, m -> mediaNavState.onOpenText(c, m) },
+                    onOpenHtml = { c, m -> mediaNavState.onOpenHtml(c, m) },
                     onOpenTransfers = { navigateToTab(nav, Tab.TRANSFERS.route) },
                     onBack = { nav.popBackStack() },
                 )
@@ -743,11 +704,7 @@ internal fun ShareUploadSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (count == 1) {
-                    stringResource(R.string.share_upload_title_one)
-                } else {
-                    stringResource(R.string.share_upload_title_many, count)
-                },
+                pluralStringResource(R.plurals.share_upload_title, count, count),
                 style = TgTypography.Display.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -759,11 +716,7 @@ internal fun ShareUploadSheet(
             )
             if (folders.isEmpty()) {
                 Text(
-                    if (count == 1) {
-                        stringResource(R.string.share_upload_body_one)
-                    } else {
-                        stringResource(R.string.share_upload_body_many, count)
-                    },
+                    pluralStringResource(R.plurals.share_upload_body, count, count),
                     style = TgTypography.Display.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

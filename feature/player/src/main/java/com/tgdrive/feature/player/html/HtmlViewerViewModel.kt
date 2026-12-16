@@ -1,7 +1,6 @@
 package com.tgdrive.feature.player.html
 
 import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
@@ -16,6 +15,7 @@ import com.tgdrive.core.download.index.ZipSessionPasswordStore
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
+import com.tgdrive.core.telegram.TelegramConnectionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.lingala.zip4j.ZipFile
 import java.io.File
+import java.net.URI
 import javax.inject.Inject
 
 sealed interface HtmlSourceViewTarget {
@@ -56,8 +57,10 @@ data class HtmlViewerUiState(
     val isSecureContent: Boolean = false,
     val allowExternalNetwork: Boolean = false,
     val javaScriptEnabled: Boolean = true,
+    val desktopMode: Boolean = false,
     val blockedExternalCount: Int = 0,
     val missingAssetCount: Int = 0,
+    val missingAssets: List<String> = emptyList(),
     val zipPasswordError: String? = null,
     val reloadGeneration: Int = 0,
 )
@@ -96,6 +99,8 @@ class HtmlViewerViewModel @Inject constructor(
     )
     val state: StateFlow<HtmlViewerUiState> = _state.asStateFlow()
 
+    val connectionState: StateFlow<TelegramConnectionState> = telegramClient.connectionState
+
     @Volatile private var activeSource: HtmlSource? = null
     private var pendingZipArgs: QuadrupleZipArgs? = null
     private var boundKey: String? = null
@@ -121,6 +126,7 @@ class HtmlViewerViewModel @Inject constructor(
                     zipPasswordError = null,
                     blockedExternalCount = 0,
                     missingAssetCount = 0,
+                    missingAssets = emptyList(),
                 )
             }
             val site = try {
@@ -196,6 +202,9 @@ class HtmlViewerViewModel @Inject constructor(
                 isSecureContent = source.isSecureContent,
                 error = null,
                 needsZipPassword = false,
+                blockedExternalCount = 0,
+                missingAssetCount = 0,
+                missingAssets = emptyList(),
             )
         }
     }
@@ -244,6 +253,8 @@ class HtmlViewerViewModel @Inject constructor(
                     loading = true,
                     error = null,
                     zipPasswordError = null,
+                    missingAssetCount = 0,
+                    missingAssets = emptyList(),
                     hasSavedPassphrase = backupCrypto.hasVaultPassphrase(),
                 )
             }
@@ -294,6 +305,7 @@ class HtmlViewerViewModel @Inject constructor(
                     zipPasswordError = null,
                     blockedExternalCount = 0,
                     missingAssetCount = 0,
+                    missingAssets = emptyList(),
                 )
             }
         }
@@ -333,6 +345,8 @@ class HtmlViewerViewModel @Inject constructor(
             it.copy(
                 allowExternalNetwork = !it.allowExternalNetwork,
                 blockedExternalCount = 0,
+                missingAssetCount = 0,
+                missingAssets = emptyList(),
                 reloadGeneration = it.reloadGeneration + 1,
             )
         }
@@ -347,18 +361,35 @@ class HtmlViewerViewModel @Inject constructor(
         }
     }
 
-    fun triggerReload() {
+    fun toggleDesktopMode() {
         _state.update {
             it.copy(
-                blockedExternalCount = 0,
-                missingAssetCount = 0,
+                desktopMode = !it.desktopMode,
                 reloadGeneration = it.reloadGeneration + 1,
             )
         }
     }
 
+    fun triggerReload() {
+        _state.update {
+            it.copy(
+                blockedExternalCount = 0,
+                missingAssetCount = 0,
+                missingAssets = emptyList(),
+                reloadGeneration = it.reloadGeneration + 1,
+            )
+        }
+    }
+
+    suspend fun prepareShareableHtmlFile(): File? {
+        val source = activeSource ?: return null
+        return withContext(dispatchers.io) {
+            resolver.prepareShareableFile(source)
+        }
+    }
+
     fun interceptRequestBlocking(url: String, rangeHeader: String?): ResolvedHtmlResource? {
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val parsed = runCatching { URI(url) }.getOrNull() ?: return null
         val scheme = parsed.scheme.orEmpty().lowercase()
         if (scheme == "data" || scheme == "blob" || scheme == "about") {
             return null
@@ -378,9 +409,24 @@ class HtmlViewerViewModel @Inject constructor(
         } ?: HtmlResourceResolver.errorResponse(504, "Timeout loading Telegram asset")
 
         if (resolved.statusCode == 404 && !url.endsWith("/favicon.ico", ignoreCase = true)) {
-            _state.update { it.copy(missingAssetCount = it.missingAssetCount + 1) }
+            val relPath = parsed.path?.trimStart('/')?.ifBlank { url } ?: url
+            _state.update { cur ->
+                val nextList = if (relPath in cur.missingAssets || cur.missingAssets.size >= MAX_MISSING_ASSETS) {
+                    cur.missingAssets
+                } else {
+                    cur.missingAssets + relPath
+                }
+                cur.copy(
+                    missingAssetCount = cur.missingAssetCount + 1,
+                    missingAssets = nextList,
+                )
+            }
         }
         return resolved
+    }
+
+    private companion object {
+        const val MAX_MISSING_ASSETS = 100
     }
 
     suspend fun resolveSourceTarget(): HtmlSourceViewTarget? =

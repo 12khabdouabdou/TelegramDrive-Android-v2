@@ -5,7 +5,7 @@ package com.tgdrive.core.common
  * "what kind of file is this?" across the app.
  *
  * Used by:
- *   - [com.tgdrive.feature.browser.FilePreviewRouter] — which player to open
+ *   - [com.tgdrive.feature.browser.CloudFileOpenRouter] — unified cloud tap routing
  *   - [com.tgdrive.feature.browser.FolderViewModel.applyFilter] — filter chips
  *   - [com.tgdrive.feature.browser.StorageUsageChart] — stacked-bar segments
  *   - [com.tgdrive.feature.browser.analytics.StorageAnalytics] — per-type breakdown

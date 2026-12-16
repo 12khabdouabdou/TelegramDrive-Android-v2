@@ -234,6 +234,7 @@
     <string name="photos_yesterday">Yesterday</string>
     <string name="photos_selected_count">%1$d selected</string>
     <string name="photos_density">Grid density</string>
+    <string name="photos_manage_selected">Manage selected</string>
     <string name="home_free_up_space">Free up space</string>
     <string name="home_trash">Trash</string>
     <string name="home_sync_settings">Sync &amp; Settings</string>

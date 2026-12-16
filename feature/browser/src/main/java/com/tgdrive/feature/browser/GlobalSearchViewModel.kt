@@ -8,11 +8,7 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
-import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isHtmlFile
-import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.FaceClusterDao
 import com.tgdrive.core.db.dao.FileCacheDao
@@ -586,13 +582,9 @@ class GlobalSearchViewModel
                 runCatching { fileCacheDao.updateLastAccessed(file.chatId, file.messageId, System.currentTimeMillis()) }
             }
 
-            if (BackupCrypto.isEncryptedFileName(file.fileName)) {
-                val logicalPlain = BackupCrypto.stripEncryptedExtension(file.fileName)
-                if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
-                    onOpenHtml(file.chatId, file.messageId)
-                } else {
-                    startDecryptFlow(file)
-                }
+            val decision = decideCloudFileOpen(file, backupCrypto.hasVaultPassphrase())
+            if (decision == CloudFileOpenDecision.DecryptVault) {
+                startDecryptFlow(file)
                 return
             }
 
@@ -611,29 +603,25 @@ class GlobalSearchViewModel
                 }
             }
 
-            val bucket = classifyFile(file.mimeType, file.fileName)
-            when {
-                bucket == FileBucket.ARCHIVES && file.fileName.lowercase().endsWith(".zip") -> {
-                    onOpenZip(file.chatId, file.messageId)
-                }
-                bucket == FileBucket.VIDEOS -> onOpenVideo(file.chatId, file.messageId)
-                bucket == FileBucket.IMAGES -> {
+            when (decision) {
+                CloudFileOpenDecision.OpenZip -> onOpenZip(file.chatId, file.messageId)
+                CloudFileOpenDecision.OpenVideo -> onOpenVideo(file.chatId, file.messageId)
+                CloudFileOpenDecision.OpenImage -> {
                     enqueueIfNeeded()
                     onOpenImage(file.chatId, file.messageId)
                 }
-                bucket == FileBucket.AUDIO -> downloadAndPlayAudio(file, localPath)
-                bucket == FileBucket.PDF -> {
+                CloudFileOpenDecision.OpenAudio -> downloadAndPlayAudio(file, localPath)
+                CloudFileOpenDecision.OpenPdf -> {
                     enqueueIfNeeded()
                     onOpenPdf(file.chatId, file.messageId)
                 }
-                isHtmlFile(file.mimeType, file.fileName) -> {
-                    onOpenHtml(file.chatId, file.messageId)
-                }
-                isTextPreviewable(file.mimeType, file.fileName) -> {
+                CloudFileOpenDecision.OpenHtml -> onOpenHtml(file.chatId, file.messageId)
+                CloudFileOpenDecision.OpenText -> {
                     enqueueIfNeeded()
                     onOpenText(file.chatId, file.messageId)
                 }
-                else -> onOpenFolder(file.chatId, folderTitle)
+                CloudFileOpenDecision.DecryptVault -> startDecryptFlow(file)
+                CloudFileOpenDecision.Fallback -> onOpenFolder(file.chatId, folderTitle)
             }
         }
 

@@ -17,6 +17,7 @@
     <cache-path name="decrypted" path="decrypted/" />
     <cache-path name="scan_tmp" path="scan_tmp/" />
     <cache-path name="crop_tmp" path="crop_tmp/" />
+    <cache-path name="html_share" path="html_share/" />
 
     <!--
         TDLib's own download destination. TdLibTelegramClient.downloadFile()

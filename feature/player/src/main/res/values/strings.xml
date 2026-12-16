@@ -192,4 +192,16 @@
     <string name="player_html_cancel">Cancel</string>
     <string name="player_html_use_passvault">Use PassVault</string>
     <string name="player_html_unlock">Unlock</string>
+    <string name="player_html_offline_banner">Offline — uncached assets cannot load</string>
+    <string name="player_html_reconnecting_banner">Reconnecting to Telegram…</string>
+    <string name="player_html_retry">Retry</string>
+    <string name="player_html_find_in_page">Find in page</string>
+    <string name="player_html_find_hint">Search text in page</string>
+    <string name="player_html_find_close">Close search</string>
+    <string name="player_html_missing_assets_title">Missing Assets</string>
+    <string name="player_html_missing_assets_desc">These linked resources returned 404 from the current folder or archive:</string>
+    <string name="player_html_missing_assets_close">Close</string>
+    <string name="player_html_desktop_mode">Desktop site</string>
+    <string name="player_html_share">Share page</string>
+    <string name="player_html_share_failed">Could not prepare HTML page for sharing</string>
 </resources>

@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.ForwardToInbox
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
@@ -399,7 +399,7 @@ fun HomeScreen(
                         item(key = "qa_import") {
                             QuickActionPill(
                                 label = stringResource(R.string.home_import_from_chat),
-                                icon = Icons.Filled.ForwardToInbox,
+                                icon = Icons.AutoMirrored.Filled.ForwardToInbox,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 onClick = {
                                     val readyForImport = state.folders.any { !it.isVault } ||

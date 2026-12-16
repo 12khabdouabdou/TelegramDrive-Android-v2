@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
@@ -106,24 +107,8 @@ class TdLibVideoDataSource(
             return bytesRemaining
         }
         val info = try {
-            runBlocking {
-                activeJob = coroutineContext[Job]
-                try {
-                    telegramClient.openStreamFile(remoteId) ?: run {
-                        if (chatId != 0L && messageId != 0L) {
-                            val refreshed = telegramClient.refreshMessageRemoteId(chatId, messageId)
-                            if (!refreshed.isNullOrBlank() && refreshed != remoteId) {
-                                telegramClient.openStreamFile(refreshed)
-                            } else {
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                    }
-                } finally {
-                    activeJob = null
-                }
+            runCancellableBlocking {
+                openStreamWithRefresh(remoteId, messageId)
             }
         } catch (e: CancellationException) {
             throw IOException("Stream cancelled", e)
@@ -239,13 +224,8 @@ class TdLibVideoDataSource(
         val remainingInFile = if (totalSize > 0L) (totalSize - targetOffset).coerceAtLeast(1L) else PREFETCH_CHUNK_BYTES
         val chunkLen = minOf(maxOf(requestedBytes, PREFETCH_CHUNK_BYTES), remainingInFile)
         val refreshed = try {
-            runBlocking {
-                activeJob = coroutineContext[Job]
-                try {
-                    telegramClient.ensureFileRangeDownloaded(fileId, targetOffset, chunkLen)
-                } finally {
-                    activeJob = null
-                }
+            runCancellableBlocking {
+                telegramClient.ensureFileRangeDownloaded(fileId, targetOffset, chunkLen)
             }
         } catch (e: CancellationException) {
             throw IOException("Stream cancelled", e)
@@ -283,24 +263,8 @@ class TdLibVideoDataSource(
     private fun resolvePartInfo(part: ChunkPart): StreamFileInfo? {
         chunkInfos[part.index]?.let { return it }
         val info = try {
-            runBlocking {
-                activeJob = coroutineContext[Job]
-                try {
-                    telegramClient.openStreamFile(part.remoteId) ?: run {
-                        if (chatId != 0L && part.messageId != 0L) {
-                            val refreshed = telegramClient.refreshMessageRemoteId(chatId, part.messageId)
-                            if (!refreshed.isNullOrBlank() && refreshed != part.remoteId) {
-                                telegramClient.openStreamFile(refreshed)
-                            } else {
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                    }
-                } finally {
-                    activeJob = null
-                }
+            runCancellableBlocking {
+                openStreamWithRefresh(part.remoteId, part.messageId)
             }
         } catch (e: CancellationException) {
             throw IOException("Stream cancelled", e)
@@ -393,13 +357,8 @@ class TdLibVideoDataSource(
         val remainingInPart = (part.size - localOffset).coerceAtLeast(1L)
         val chunkLen = minOf(maxOf(requestedBytes, PREFETCH_CHUNK_BYTES), remainingInPart)
         val refreshed = try {
-            runBlocking {
-                activeJob = coroutineContext[Job]
-                try {
-                    telegramClient.ensureFileRangeDownloaded(info.fileId, localOffset, chunkLen)
-                } finally {
-                    activeJob = null
-                }
+            runCancellableBlocking {
+                telegramClient.ensureFileRangeDownloaded(info.fileId, localOffset, chunkLen)
             }
         } catch (e: CancellationException) {
             throw IOException("Stream cancelled", e)
@@ -460,7 +419,38 @@ class TdLibVideoDataSource(
         }
     }
 
+    private suspend fun openStreamWithRefresh(
+        targetRemoteId: String,
+        targetMessageId: Long,
+    ): StreamFileInfo? = telegramClient.openStreamFile(targetRemoteId) ?: run {
+        if (chatId != 0L && targetMessageId != 0L) {
+            val refreshed = telegramClient.refreshMessageRemoteId(chatId, targetMessageId)
+            if (!refreshed.isNullOrBlank() && refreshed != targetRemoteId) {
+                telegramClient.openStreamFile(refreshed)
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+    }
+
+    private fun <T> runCancellableBlocking(
+        timeoutMs: Long = TELEGRAM_OP_TIMEOUT_MS,
+        block: suspend () -> T?,
+    ): T? = runBlocking {
+        activeJob = coroutineContext[Job]
+        try {
+            withTimeoutOrNull(timeoutMs) {
+                block()
+            }
+        } finally {
+            activeJob = null
+        }
+    }
+
     companion object {
         private const val PREFETCH_CHUNK_BYTES = 512L * 1024L
+        private const val TELEGRAM_OP_TIMEOUT_MS = 30_000L
     }
 }

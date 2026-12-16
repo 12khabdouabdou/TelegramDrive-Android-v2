@@ -92,7 +92,9 @@ class HtmlResourceResolver(
     private val ioContext: CoroutineContext,
 ) {
     private val sessionCacheDir = File(cacheRootDir, "html_preview_${System.nanoTime()}").apply { mkdirs() }
+    private val shareCacheDir = File(cacheRootDir, "html_share")
     private val assetMutexes = ConcurrentHashMap<String, Mutex>()
+    private val secureShareFiles: MutableSet<File> = ConcurrentHashMap.newKeySet()
 
     suspend fun prepareChannelSite(
         chatId: Long,
@@ -346,8 +348,85 @@ class HtmlResourceResolver(
         }.getOrNull()
     }
 
+    suspend fun prepareShareableFile(source: HtmlSource): File? {
+        cleanStaleShareFiles()
+        var isSecure = false
+        val resolvedPair = when (source) {
+            is HtmlSource.LocalSingleFile -> {
+                isSecure = source.isSecureContent
+                val file = source.file.takeIf { it.isFile } ?: return null
+                file to source.displayName
+            }
+            is HtmlSource.ZipSite -> {
+                isSecure = source.isEncrypted
+                val file = ensureZipEntryExtracted(source, source.entryPath) ?: return null
+                file to source.entryTitle
+            }
+            is HtmlSource.ChannelSite -> {
+                val entry = source.filesByExactPath[source.entryPath] ?: return null
+                val encrypted = BackupCrypto.isEncryptedFileName(entry.fileName) || entry.isEncryptedVault
+                isSecure = encrypted || source.isEncryptedOrLocked
+                val file = if (encrypted) {
+                    getOrDecryptChannelEntity(entry)
+                } else {
+                    LocalFileResolver.resolve(
+                        offlinePinStore = offlinePinStore,
+                        downloadManager = downloadManager,
+                        chatId = entry.chatId,
+                        messageId = entry.messageId,
+                    )?.let(::File)?.takeIf { it.isFile && it.length() > 0L } ?: run {
+                        val info = openStreamInfoWithRefresh(
+                            telegramClient = telegramClient,
+                            chatId = entry.chatId,
+                            messageId = entry.messageId,
+                            remoteId = entry.remoteId,
+                        ) ?: return null
+                        val totalSize = if (info.size > 0L) info.size else entry.fileSize
+                        if (totalSize <= 0L || totalSize > MAX_CACHEABLE_ASSET_BYTES) return null
+                        val dest = File(sessionCacheDir, "share_src_${entry.chatId}_${entry.messageId}")
+                        materializeTelegramAssetToCache(entry, info, totalSize, dest)
+                    }
+                } ?: return null
+                file to source.entryTitle
+            }
+        }
+        val (resolvedFile, baseTitle) = resolvedPair
+        val safeBase = safeLeafName(baseTitle)
+        val shareName = if (
+            safeBase.endsWith(".html", ignoreCase = true) ||
+            safeBase.endsWith(".htm", ignoreCase = true)
+        ) {
+            safeBase
+        } else {
+            "$safeBase.html"
+        }
+        return runCatching {
+            shareCacheDir.mkdirs()
+            val out = File(shareCacheDir, "${System.currentTimeMillis()}_$shareName")
+            resolvedFile.copyTo(out, overwrite = true)
+            if (isSecure) {
+                secureShareFiles.add(out)
+            }
+            out
+        }.getOrNull()
+    }
+
+    private fun cleanStaleShareFiles() {
+        val cutoff = System.currentTimeMillis() - SHARE_CACHE_TTL_MS
+        runCatching {
+            shareCacheDir.listFiles()?.forEach { child ->
+                if (child.isFile && child.lastModified() < cutoff) {
+                    child.delete()
+                    secureShareFiles.remove(child)
+                }
+            }
+        }
+    }
+
     fun clearSessionCache() {
         runCatching { sessionCacheDir.deleteRecursively() }
+        secureShareFiles.forEach { file -> runCatching { file.delete() } }
+        secureShareFiles.clear()
     }
 
     private suspend fun resolveChannelRequest(
@@ -876,6 +955,8 @@ class HtmlResourceResolver(
             path.substringAfterLast('/')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .ifBlank { "asset.bin" }
+
+        private const val SHARE_CACHE_TTL_MS = 15L * 60L * 1000L
 
         private fun shaHex(value: String): String =
             MessageDigest.getInstance("SHA-256")

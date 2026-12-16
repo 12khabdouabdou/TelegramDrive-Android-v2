@@ -56,7 +56,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,7 +70,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -105,17 +103,11 @@ class FolderViewModel
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
         val defaultDispatcher: kotlinx.coroutines.CoroutineDispatcher get() = dispatchers.default
-        private data class PendingThumbRequest(
-            val entity: FileCacheEntity,
-            val force: Boolean,
+        private val thumbnailQueue = FolderThumbnailQueue(
+            mediaThumbnailCache = mediaThumbnailCache,
+            backupCrypto = backupCrypto,
+            ioDispatcher = dispatchers.io,
         )
-
-        private val thumbQueueLock = Any()
-        private val thumbDeque = ArrayDeque<PendingThumbRequest>()
-        private val queuedThumbKeys = HashSet<Pair<Long, Long>>()
-        private val inFlightThumbKeys = HashSet<Pair<Long, Long>>()
-        private val completedThumbKeys = HashSet<Pair<Long, Long>>()
-        private val thumbWakeSignal = Channel<Unit>(Channel.CONFLATED)
         private val scannedLocalThumbIds = Collections.synchronizedSet(HashSet<Long>())
         private val _selected = MutableStateFlow<Set<Long>>(emptySet())
         private val _loading = MutableStateFlow(false)
@@ -215,65 +207,7 @@ class FolderViewModel
                     }
                 }
             }
-            repeat(6) {
-                viewModelScope.launch(dispatchers.io) {
-                    while (isActive) {
-                        var hasMore = false
-                        val next = synchronized(thumbQueueLock) {
-                            thumbDeque.removeFirstOrNull()?.also { req ->
-                                val k = req.entity.chatId to req.entity.messageId
-                                queuedThumbKeys.remove(k)
-                                inFlightThumbKeys.add(k)
-                                hasMore = thumbDeque.isNotEmpty()
-                            }
-                        }
-                        if (next == null) {
-                            thumbWakeSignal.receive()
-                            continue
-                        }
-                        if (hasMore) {
-                            thumbWakeSignal.trySend(Unit)
-                        }
-                        val key = next.entity.chatId to next.entity.messageId
-                        var resolved: String? = null
-                        try {
-                            resolved =
-                                if (isEncryptedEntity(next.entity)) {
-                                    if (backupCrypto.hasVaultPassphrase()) {
-                                        if (next.force) {
-                                            mediaThumbnailCache.clearThumbnailFailure(
-                                                next.entity.chatId,
-                                                next.entity.messageId,
-                                            )
-                                        }
-                                        mediaThumbnailCache.restoreEncryptedThumbFromCloud(
-                                            next.entity.chatId,
-                                            next.entity.messageId,
-                                        )?.takeIf { it.isNotBlank() }
-                                            ?: mediaThumbnailCache.ensureEncryptedThumbnail(
-                                                next.entity,
-                                                force = next.force,
-                                            )?.takeIf { it.isNotBlank() }
-                                    } else {
-                                        null
-                                    }
-                                } else {
-                                    mediaThumbnailCache.ensureThumbnail(next.entity, force = next.force)
-                                }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                        } finally {
-                            synchronized(thumbQueueLock) {
-                                inFlightThumbKeys.remove(key)
-                                if (isActive && !resolved.isNullOrBlank()) {
-                                    completedThumbKeys.add(key)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            thumbnailQueue.start(viewModelScope)
             viewModelScope.launch(dispatchers.io) {
                 mediaThumbnailCache.thumbnailReady.collect { (cid, msgId) ->
                     if (cid == currentChatId) {
@@ -286,9 +220,9 @@ class FolderViewModel
             viewModelScope.launch(dispatchers.io) {
                 cloudSyncManager.cloudMetaVersion.drop(1).collect {
                     val chatId = currentChatId ?: return@collect
-                    clearPendingThumbQueue(clearCompleted = false)
+                    thumbnailQueue.clearPending(clearCompleted = false)
                     _thumbRefreshNonce.value += 1
-                    warmThumbnailsForEntities(
+                    thumbnailQueue.warmForEntities(
                         _items.value.filter { it.chatId == chatId },
                         activeSubfolder = normalizeVirtualPath(_virtualPath.value),
                     )
@@ -327,105 +261,8 @@ class FolderViewModel
             }
         }
 
-        private fun enqueueThumbRequest(
-            entity: FileCacheEntity,
-            force: Boolean,
-            highPriority: Boolean,
-        ) {
-            val key = entity.chatId to entity.messageId
-            val shouldWake = synchronized(thumbQueueLock) {
-                if (force) {
-                    completedThumbKeys.remove(key)
-                }
-                if (key in inFlightThumbKeys || (!force && key in completedThumbKeys)) {
-                    return@synchronized false
-                }
-                if (key in queuedThumbKeys) {
-                    if (highPriority || force) {
-                        val existing = thumbDeque.firstOrNull {
-                            it.entity.chatId == entity.chatId && it.entity.messageId == entity.messageId
-                        }
-                        if (existing != null) {
-                            thumbDeque.remove(existing)
-                        }
-                        val mergedForce = force || existing?.force == true
-                        thumbDeque.addFirst(PendingThumbRequest(entity, mergedForce))
-                    }
-                    return@synchronized true
-                }
-                if (highPriority) {
-                    thumbDeque.addFirst(PendingThumbRequest(entity, force))
-                    queuedThumbKeys.add(key)
-                    while (thumbDeque.size > MAX_PENDING_THUMBS) {
-                        val dropped = thumbDeque.removeLast()
-                        queuedThumbKeys.remove(dropped.entity.chatId to dropped.entity.messageId)
-                    }
-                    true
-                } else {
-                    if (thumbDeque.size >= MAX_PENDING_THUMBS) {
-                        return@synchronized false
-                    }
-                    thumbDeque.addLast(PendingThumbRequest(entity, force))
-                    queuedThumbKeys.add(key)
-                    true
-                }
-            }
-            if (shouldWake) {
-                thumbWakeSignal.trySend(Unit)
-            }
-        }
-
-        private fun clearPendingThumbQueue(clearCompleted: Boolean) {
-            synchronized(thumbQueueLock) {
-                thumbDeque.clear()
-                queuedThumbKeys.clear()
-                if (clearCompleted) {
-                    completedThumbKeys.clear()
-                }
-            }
-        }
-
-        private fun clearCompletedForSubfolder(
-            entities: List<FileCacheEntity>,
-            activeSubfolder: String,
-        ) {
-            val normSub = normalizeVirtualPath(activeSubfolder)
-            synchronized(thumbQueueLock) {
-                thumbDeque.clear()
-                queuedThumbKeys.clear()
-                for (entity in entities) {
-                    val itemPath = normalizeVirtualPath(entity.virtualPath)
-                    if (normSub.isNotEmpty() && !matchesSubfolderPrefix(itemPath, normSub)) continue
-                    val p = entity.thumbnailPath
-                    val needsThumb = if (isEncryptedEntity(entity)) {
-                        p.isNullOrBlank() || !p.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true)
-                    } else {
-                        p.isNullOrBlank() || p.contains("/minithumbs/")
-                    }
-                    if (needsThumb) {
-                        completedThumbKeys.remove(entity.chatId to entity.messageId)
-                    }
-                }
-            }
-        }
-
         fun requestThumbnail(entity: FileCacheEntity, force: Boolean = false) {
-            val isEncrypted = isEncryptedEntity(entity)
-            if (isEncrypted) {
-                if (!backupCrypto.hasVaultPassphrase()) return
-                if (!force) {
-                    val path = entity.thumbnailPath
-                    if (!path.isNullOrBlank() &&
-                        path.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true) &&
-                        mediaThumbnailCache.isValidThumbnailPath(path)
-                    ) {
-                        return
-                    }
-                }
-            } else {
-                if (!force && !mediaThumbnailCache.needsThumbnailUpgrade(entity.thumbnailPath)) return
-            }
-            enqueueThumbRequest(entity, force = force, highPriority = true)
+            thumbnailQueue.requestThumbnail(entity, force = force)
         }
 
         private data class FolderBrowserPrefs(
@@ -1020,7 +857,7 @@ class FolderViewModel
             backfillJob?.cancel()
             warmThumbsJob?.cancel()
             localThumbScanJob?.cancel()
-            clearPendingThumbQueue(clearCompleted = true)
+            thumbnailQueue.clearPending(clearCompleted = true)
             scannedLocalThumbIds.clear()
             _items.value = emptyList()
             _selected.value = emptySet()
@@ -1076,7 +913,7 @@ class FolderViewModel
                             _items.value = entities
                             warmThumbsJob?.cancel()
                             warmThumbsJob = launch {
-                                warmThumbnailsForEntities(
+                                thumbnailQueue.warmForEntities(
                                     entities,
                                     activeSubfolder = normalizeVirtualPath(_virtualPath.value),
                                 )
@@ -1173,70 +1010,11 @@ class FolderViewModel
             return if (trashedIds.isEmpty()) msgs else msgs.filter { it.id !in trashedIds }
         }
 
-        private fun warmThumbnailsForEntities(
-            entities: List<FileCacheEntity>,
-            activeSubfolder: String,
-        ) {
-            val hasPassphrase = backupCrypto.hasVaultPassphrase()
-            fun needsWarmFast(entity: FileCacheEntity): Boolean {
-                if (entity.isLocked) return false
-                val p = entity.thumbnailPath
-                if (isEncryptedEntity(entity)) {
-                    if (!hasPassphrase) return false
-                    return p.isNullOrBlank() ||
-                        !p.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true)
-                }
-                return p.isNullOrBlank() || p.contains("/minithumbs/")
-            }
-
-            var queued = 0
-            val normActive = normalizeVirtualPath(activeSubfolder)
-            if (normActive.isNotEmpty()) {
-                for (entity in entities) {
-                    if (queued >= 24) break
-                    val itemPath = normalizeVirtualPath(entity.virtualPath)
-                    if (!matchesSubfolderPrefix(itemPath, normActive)) continue
-                    if (!needsWarmFast(entity)) continue
-                    enqueueThumbRequest(entity, force = false, highPriority = false)
-                    queued++
-                }
-            }
-
-            val perSubfolderCount = HashMap<String, Int>()
-            var subfolderQueued = 0
-            for (entity in entities) {
-                if (!needsWarmFast(entity)) continue
-                val normVpath = normalizeVirtualPath(entity.virtualPath)
-                val subKey = when {
-                    normActive.isEmpty() && normVpath.isNotEmpty() -> normVpath.substringBefore('/')
-                    normActive.isNotEmpty() && normVpath.startsWith("$normActive/") ->
-                        normVpath.removePrefix("$normActive/").substringBefore('/')
-                    else -> ""
-                }
-                val isRootMatch = normActive.isEmpty() && normVpath.isEmpty()
-                val shouldWarmTop = queued < 24 && isRootMatch
-                val shouldWarmSubfolderCover = subKey.isNotEmpty() &&
-                    subfolderQueued < 16 &&
-                    (perSubfolderCount[subKey] ?: 0) < 2 &&
-                    (isEncryptedEntity(entity) || hasThumbnailableKind(entity))
-                if (shouldWarmTop || shouldWarmSubfolderCover) {
-                    enqueueThumbRequest(entity, force = false, highPriority = false)
-                    if (shouldWarmTop) {
-                        queued++
-                    } else {
-                        subfolderQueued++
-                        perSubfolderCount[subKey] = (perSubfolderCount[subKey] ?: 0) + 1
-                    }
-                }
-                if (queued >= 24 && subfolderQueued >= 16) break
-            }
-        }
-
         fun refresh() {
             val chatId = currentChatId ?: return
             refreshJob?.cancel()
             backfillJob?.cancel()
-            clearPendingThumbQueue(clearCompleted = true)
+            thumbnailQueue.clearPending(clearCompleted = true)
             scannedLocalThumbIds.clear()
             _thumbRefreshNonce.value += 1
             _syncingHistory.value = false
@@ -2297,10 +2075,10 @@ class FolderViewModel
             _virtualPath.value = target
             _selected.value = emptySet()
             val snapshot = _items.value
-            clearCompletedForSubfolder(snapshot, target)
+            thumbnailQueue.clearCompletedForSubfolder(snapshot, target)
             warmThumbsJob?.cancel()
             warmThumbsJob = viewModelScope.launch(dispatchers.io) {
-                warmThumbnailsForEntities(snapshot, activeSubfolder = target)
+                thumbnailQueue.warmForEntities(snapshot, activeSubfolder = target)
             }
         }
 
@@ -2311,10 +2089,10 @@ class FolderViewModel
             _virtualPath.value = target
             _selected.value = emptySet()
             val snapshot = _items.value
-            clearCompletedForSubfolder(snapshot, target)
+            thumbnailQueue.clearCompletedForSubfolder(snapshot, target)
             warmThumbsJob?.cancel()
             warmThumbsJob = viewModelScope.launch(dispatchers.io) {
-                warmThumbnailsForEntities(snapshot, activeSubfolder = target)
+                thumbnailQueue.warmForEntities(snapshot, activeSubfolder = target)
             }
             return true
         }

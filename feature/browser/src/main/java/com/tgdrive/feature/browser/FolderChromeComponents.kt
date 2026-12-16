@@ -23,11 +23,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.LockOpen
@@ -568,7 +568,7 @@ internal fun FolderMultiSelectBottomBar(
                 )
                 if (onMove != null) {
                     MultiSelectBarAction(
-                        icon = Icons.Filled.DriveFileMove,
+                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
                         label = stringResource(R.string.browser_action_move),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),

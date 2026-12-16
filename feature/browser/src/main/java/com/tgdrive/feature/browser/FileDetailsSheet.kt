@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Link
@@ -328,7 +328,7 @@ fun FileDetailsSheet(
             }
             if (onMove != null) {
                 ActionRow(
-                    icon = Icons.Filled.DriveFileMove,
+                    icon = Icons.AutoMirrored.Filled.DriveFileMove,
                     label = stringResource(R.string.details_move),
                     tint = MaterialTheme.colorScheme.primary,
                 ) {

@@ -1,6 +1,5 @@
 package com.tgdrive.app.nav
 
-import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,16 +69,16 @@ fun RootNavHost(
 
     val nav = rememberNavController()
     val targetRoute = when {
-        !state.onboardingCompleted -> "onboarding"
-        !state.isAuthorized -> "auth"
-        else -> "main"
+        !state.onboardingCompleted -> AppRoutes.ONBOARDING
+        !state.isAuthorized -> AppRoutes.AUTH
+        else -> AppRoutes.MAIN
     }
     val initialRoute = remember { targetRoute }
 
     LaunchedEffect(targetRoute) {
         val current = nav.currentDestination?.route
-        val inAuthorizedArea = current != null && current != "onboarding" && current != "auth"
-        if (targetRoute == "main" && inAuthorizedArea) {
+        val inAuthorizedArea = current != null && current != AppRoutes.ONBOARDING && current != AppRoutes.AUTH
+        if (targetRoute == AppRoutes.MAIN && inAuthorizedArea) {
             return@LaunchedEffect
         }
         if (current != targetRoute) {
@@ -94,46 +93,42 @@ fun RootNavHost(
         if (!state.isAuthorized) return@LaunchedEffect
         val route = state.pendingShortcutRoute ?: return@LaunchedEffect
         when (route) {
-            "vault" -> {
+            AppRoutes.VAULT -> {
                 rootVm.consumeShortcutRoute()
-                nav.navigate("vault") { launchSingleTop = true }
+                nav.navigate(AppRoutes.VAULT) { launchSingleTop = true }
             }
-            "downloads" -> {
+            AppRoutes.DOWNLOADS -> {
                 rootVm.consumeShortcutRoute()
-                nav.navigate("downloads") { launchSingleTop = true }
+                nav.navigate(AppRoutes.DOWNLOADS) { launchSingleTop = true }
             }
             else -> {
-                if (nav.currentDestination?.route != "main") {
-                    nav.popBackStack("main", inclusive = false)
+                if (nav.currentDestination?.route != AppRoutes.MAIN) {
+                    nav.popBackStack(AppRoutes.MAIN, inclusive = false)
                 }
             }
         }
     }
 
     val navContent: @Composable () -> Unit = {
-        val openLocalVideo: (String) -> Unit = { path ->
-            nav.navigate("local_video?path=${Uri.encode(path)}")
-        }
-        val openLocalPdf: (String, String) -> Unit = { path, title ->
-            nav.navigate("local_pdf?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
-        }
-        val openLocalText: (String, String) -> Unit = { path, title ->
-            nav.navigate("local_text?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
-        }
-        val openHtml: (Long, Long) -> Unit = { chatId, msgId ->
-            nav.navigate("html/$msgId?chatId=$chatId")
-        }
-        val openLocalHtml: (String, String) -> Unit = { path, title ->
-            nav.navigate("local_html?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
-        }
-        val openZipHtml: (Long, Long, String, String?) -> Unit = { chatId, msgId, entry, localZipPath ->
-            val encEntry = Uri.encode(entry)
-            val encLocal = Uri.encode(localZipPath.orEmpty())
-            nav.navigate("zip_html/$msgId?chatId=$chatId&entry=$encEntry&localZip=$encLocal")
-        }
-        val playLocalAudio: (String, String) -> Unit = { path, name ->
-            rootVm.playLocalAudio(path, name)
-        }
+        val mediaNav = MediaNavigationCallbacks(
+            onOpenVideo = { chatId, msgId -> nav.navigate(AppRoutes.video(chatId, msgId)) },
+            onOpenLocalVideo = { path -> nav.navigate(AppRoutes.localVideo(path)) },
+            onOpenImage = { chatId, msgId -> nav.navigate(AppRoutes.image(chatId, msgId)) },
+            onOpenTimelineImage = { chatId, msgId, albumId ->
+                nav.navigate(AppRoutes.timelineImage(chatId, msgId, albumId))
+            },
+            onOpenPdf = { chatId, msgId -> nav.navigate(AppRoutes.pdf(chatId, msgId)) },
+            onOpenLocalPdf = { path, title -> nav.navigate(AppRoutes.localPdf(path, title)) },
+            onOpenZip = { chatId, msgId -> nav.navigate(AppRoutes.zip(chatId, msgId)) },
+            onOpenZipEntry = { chatId, zipMsgId, entryPath ->
+                nav.navigate(AppRoutes.zipEntry(chatId, zipMsgId, entryPath))
+            },
+            onOpenText = { chatId, msgId -> nav.navigate(AppRoutes.text(chatId, msgId)) },
+            onOpenLocalText = { path, title -> nav.navigate(AppRoutes.localText(path, title)) },
+            onOpenHtml = { chatId, msgId -> nav.navigate(AppRoutes.html(chatId, msgId)) },
+            onOpenLocalHtml = { path, title -> nav.navigate(AppRoutes.localHtml(path, title)) },
+            onPlayLocalAudio = { path, name -> rootVm.playLocalAudio(path, name) },
+        )
         NavHost(
             navController = nav,
             startDestination = initialRoute,
@@ -142,10 +137,10 @@ fun RootNavHost(
             popEnterTransition = { fadeIn(animationSpec = tween(200)) },
             popExitTransition = { fadeOut(animationSpec = tween(180)) },
         ) {
-            composable("onboarding") {
+            composable(AppRoutes.ONBOARDING) {
                 OnboardingScreen(
                     onDone = {
-                        val dest = if (state.isAuthorized) "main" else "auth"
+                        val dest = if (state.isAuthorized) AppRoutes.MAIN else AppRoutes.AUTH
                         nav.navigate(dest) {
                             popUpTo(0) { inclusive = true }
                             launchSingleTop = true
@@ -153,48 +148,31 @@ fun RootNavHost(
                     },
                 )
             }
-            composable("auth") { AuthFlow() }
+            composable(AppRoutes.AUTH) { AuthFlow() }
 
-            composable("main") {
+            composable(AppRoutes.MAIN) {
                 MainBottomNav(
                     rootVm = rootVm,
-                    onOpenVideo = { chatId, msgId -> nav.navigate("video/$msgId?chatId=$chatId") },
-                    onOpenLocalVideo = openLocalVideo,
-                    onOpenLocalPdf = openLocalPdf,
-                    onOpenLocalText = openLocalText,
-                    onPlayLocalAudio = playLocalAudio,
-                    onOpenImage = { chatId, msgId -> nav.navigate("image/$msgId?chatId=$chatId") },
-                    onOpenTimelineImage = { chatId, msgId, albumId ->
-                        val encodedAlbum = albumId?.let { Uri.encode(it) }.orEmpty()
-                        nav.navigate("image/$msgId?chatId=$chatId&timeline=true&albumId=$encodedAlbum")
-                    },
-                    onOpenPdf = { chatId, msgId -> nav.navigate("pdf/$msgId?chatId=$chatId") },
-                    onOpenZip = { chatId, msgId -> nav.navigate("zip/$msgId?chatId=$chatId") },
-                    onOpenZipEntry = { chatId, zipMsgId, entryPath ->
-                        nav.navigate("zip/$zipMsgId?chatId=$chatId&entry=${Uri.encode(entryPath)}")
-                    },
-                    onOpenText = { chatId, msgId -> nav.navigate("text/$msgId?chatId=$chatId") },
-                    onOpenHtml = openHtml,
-                    onOpenLocalHtml = openLocalHtml,
-                    onOpenHistory = { nav.navigate("history") },
-                    onOpenDownloads = { nav.navigate("downloads") },
-                    onOpenSettings = { nav.navigate("settings") },
-                    onOpenTrash = { nav.navigate("trash") },
-                    onOpenFreeUpSpace = { nav.navigate("free_up_space") },
-                    onOpenVault = { nav.navigate("vault") },
-                    onOpenSmartRules = { nav.navigate("smart_rules") },
+                    mediaNav = mediaNav,
+                    onOpenHistory = { nav.navigate(AppRoutes.HISTORY) },
+                    onOpenDownloads = { nav.navigate(AppRoutes.DOWNLOADS) },
+                    onOpenSettings = { nav.navigate(AppRoutes.SETTINGS) },
+                    onOpenTrash = { nav.navigate(AppRoutes.TRASH) },
+                    onOpenFreeUpSpace = { nav.navigate(AppRoutes.FREE_UP_SPACE) },
+                    onOpenVault = { nav.navigate(AppRoutes.VAULT) },
+                    onOpenSmartRules = { nav.navigate(AppRoutes.SMART_RULES) },
                 )
             }
 
-            composable("history") {
+            composable(AppRoutes.HISTORY) {
                 BackupHistoryScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenDetails = { jobId -> nav.navigate("synclog/${Uri.encode(jobId)}") },
+                    onOpenDetails = { jobId -> nav.navigate(AppRoutes.syncLog(jobId)) },
                 )
             }
 
             composable(
-                "synclog/{jobId}",
+                AppRoutes.SYNC_LOG_PATTERN,
                 arguments = listOf(navArgument("jobId") { type = NavType.StringType }),
             ) { entry ->
                 val jobId = entry.arguments?.getString("jobId") ?: return@composable
@@ -202,7 +180,7 @@ fun RootNavHost(
             }
 
             composable(
-                "video/{msgId}?chatId={chatId}",
+                AppRoutes.VIDEO_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -217,7 +195,7 @@ fun RootNavHost(
             }
 
             composable(
-                "local_video?path={path}",
+                AppRoutes.LOCAL_VIDEO_PATTERN,
                 arguments = listOf(
                     navArgument("path") {
                         type = NavType.StringType
@@ -245,7 +223,7 @@ fun RootNavHost(
             }
 
             composable(
-                "local_pdf?path={path}&title={title}",
+                AppRoutes.LOCAL_PDF_PATTERN,
                 arguments = listOf(
                     navArgument("path") {
                         type = NavType.StringType
@@ -278,7 +256,7 @@ fun RootNavHost(
             }
 
             composable(
-                "local_text?path={path}&title={title}",
+                AppRoutes.LOCAL_TEXT_PATTERN,
                 arguments = listOf(
                     navArgument("path") {
                         type = NavType.StringType
@@ -311,25 +289,25 @@ fun RootNavHost(
                 }
             }
 
-            composable("vault") {
+            composable(AppRoutes.VAULT) {
                 VaultScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenZip = { chatId, msgId -> nav.navigate("zip/$msgId?chatId=$chatId") },
-                    onOpenVideo = { chatId, msgId -> nav.navigate("video/$msgId?chatId=$chatId") },
-                    onOpenImage = { chatId, msgId -> nav.navigate("image/$msgId?chatId=$chatId") },
-                    onOpenPdf = { chatId, msgId -> nav.navigate("pdf/$msgId?chatId=$chatId") },
-                    onOpenText = { chatId, msgId -> nav.navigate("text/$msgId?chatId=$chatId") },
-                    onOpenHtml = openHtml,
-                    onOpenLocalVideo = openLocalVideo,
-                    onOpenLocalPdf = openLocalPdf,
-                    onOpenLocalText = openLocalText,
-                    onOpenLocalHtml = openLocalHtml,
-                    onPlayLocalAudio = playLocalAudio,
+                    onOpenZip = mediaNav.onOpenZip,
+                    onOpenVideo = mediaNav.onOpenVideo,
+                    onOpenImage = mediaNav.onOpenImage,
+                    onOpenPdf = mediaNav.onOpenPdf,
+                    onOpenText = mediaNav.onOpenText,
+                    onOpenHtml = mediaNav.onOpenHtml,
+                    onOpenLocalVideo = mediaNav.onOpenLocalVideo,
+                    onOpenLocalPdf = mediaNav.onOpenLocalPdf,
+                    onOpenLocalText = mediaNav.onOpenLocalText,
+                    onOpenLocalHtml = mediaNav.onOpenLocalHtml,
+                    onPlayLocalAudio = mediaNav.onPlayLocalAudio,
                 )
             }
 
             composable(
-                "pdf/{msgId}?chatId={chatId}",
+                AppRoutes.PDF_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -344,7 +322,7 @@ fun RootNavHost(
             }
 
             composable(
-                "image/{msgId}?chatId={chatId}&timeline={timeline}&albumId={albumId}",
+                AppRoutes.IMAGE_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -370,13 +348,13 @@ fun RootNavHost(
                     chatId = chatId,
                     timeline = timeline,
                     albumId = albumId,
-                    onOpenVideo = { vChatId, vMsgId -> nav.navigate("video/$vMsgId?chatId=$vChatId") },
+                    onOpenVideo = mediaNav.onOpenVideo,
                     onBack = { nav.popBackStack() },
                 )
             }
 
             composable(
-                "text/{msgId}?chatId={chatId}",
+                AppRoutes.TEXT_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -391,7 +369,7 @@ fun RootNavHost(
             }
 
             composable(
-                "html/{msgId}?chatId={chatId}",
+                AppRoutes.HTML_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -405,14 +383,14 @@ fun RootNavHost(
                 HtmlViewerScreen(
                     chatId = chatId,
                     messageId = msgId,
-                    onOpenChannelSource = { c, m -> nav.navigate("text/$m?chatId=$c") },
-                    onOpenLocalSource = openLocalText,
+                    onOpenChannelSource = mediaNav.onOpenText,
+                    onOpenLocalSource = mediaNav.onOpenLocalText,
                     onBack = { nav.popBackStack() },
                 )
             }
 
             composable(
-                "zip_html/{msgId}?chatId={chatId}&entry={entry}&localZip={localZip}",
+                AppRoutes.ZIP_HTML_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -441,14 +419,14 @@ fun RootNavHost(
                         zipMessageId = msgId,
                         zipEntryPath = entryPath,
                         localZipPath = localZip,
-                        onOpenLocalSource = openLocalText,
+                        onOpenLocalSource = mediaNav.onOpenLocalText,
                         onBack = { nav.popBackStack() },
                     )
                 }
             }
 
             composable(
-                "local_html?path={path}&title={title}",
+                AppRoutes.LOCAL_HTML_PATTERN,
                 arguments = listOf(
                     navArgument("path") {
                         type = NavType.StringType
@@ -471,7 +449,7 @@ fun RootNavHost(
                     HtmlViewerScreen(
                         initialLocalPath = path,
                         initialTitle = title,
-                        onOpenLocalSource = openLocalText,
+                        onOpenLocalSource = mediaNav.onOpenLocalText,
                         onBack = {
                             rootVm.onTempViewerClosed(path)
                             nav.popBackStack()
@@ -481,7 +459,7 @@ fun RootNavHost(
             }
 
             composable(
-                "zip/{msgId}?chatId={chatId}&entry={entry}",
+                AppRoutes.ZIP_PATTERN,
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
                     navArgument("chatId") {
@@ -501,54 +479,54 @@ fun RootNavHost(
                     messageId = msgId,
                     chatId = chatId,
                     initialEntryPath = entryPath,
-                    onOpenLocalVideo = openLocalVideo,
-                    onOpenLocalPdf = openLocalPdf,
-                    onOpenLocalText = openLocalText,
-                    onOpenLocalHtml = openLocalHtml,
-                    onOpenZipHtml = openZipHtml,
-                    onPlayLocalAudio = playLocalAudio,
+                    onOpenLocalVideo = mediaNav.onOpenLocalVideo,
+                    onOpenLocalPdf = mediaNav.onOpenLocalPdf,
+                    onOpenLocalText = mediaNav.onOpenLocalText,
+                    onOpenLocalHtml = mediaNav.onOpenLocalHtml,
+                    onOpenZipHtml = { c, m, e, lz -> nav.navigate(AppRoutes.zipHtml(c, m, e, lz)) },
+                    onPlayLocalAudio = mediaNav.onPlayLocalAudio,
                     onBack = { nav.popBackStack() },
                 )
             }
 
-            composable("downloads") {
+            composable(AppRoutes.DOWNLOADS) {
                 DownloadListScreen(
                     showBack = true,
                     onBack = { nav.popBackStack() },
-                    onOpenLocalVideo = openLocalVideo,
-                    onOpenLocalPdf = openLocalPdf,
-                    onOpenLocalText = openLocalText,
-                    onOpenLocalHtml = openLocalHtml,
-                    onPlayLocalAudio = playLocalAudio,
+                    onOpenLocalVideo = mediaNav.onOpenLocalVideo,
+                    onOpenLocalPdf = mediaNav.onOpenLocalPdf,
+                    onOpenLocalText = mediaNav.onOpenLocalText,
+                    onOpenLocalHtml = mediaNav.onOpenLocalHtml,
+                    onPlayLocalAudio = mediaNav.onPlayLocalAudio,
                 )
             }
 
-            composable("settings") {
+            composable(AppRoutes.SETTINGS) {
                 SettingsScreen(
                     showBack = true,
                     onBack = { nav.popBackStack() },
-                    onOpenCache = { nav.navigate("cache_settings") },
-                    onOpenAbout = { nav.navigate("about") },
+                    onOpenCache = { nav.navigate(AppRoutes.CACHE_SETTINGS) },
+                    onOpenAbout = { nav.navigate(AppRoutes.ABOUT) },
                 )
             }
 
-            composable("trash") {
+            composable(AppRoutes.TRASH) {
                 TrashScreen(onBack = { nav.popBackStack() })
             }
 
-            composable("free_up_space") {
+            composable(AppRoutes.FREE_UP_SPACE) {
                 FreeUpSpaceScreen(onBack = { nav.popBackStack() })
             }
 
-            composable("cache_settings") {
+            composable(AppRoutes.CACHE_SETTINGS) {
                 CacheSettingsScreen(onBack = { nav.popBackStack() })
             }
 
-            composable("about") {
+            composable(AppRoutes.ABOUT) {
                 AboutScreen(onBack = { nav.popBackStack() })
             }
 
-            composable("smart_rules") {
+            composable(AppRoutes.SMART_RULES) {
                 com.tgdrive.feature.browser.SmartRulesScreen(onBack = { nav.popBackStack() })
             }
         }
@@ -556,20 +534,9 @@ fun RootNavHost(
 
     val navBackStackEntry by nav.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val isFullscreenMedia = currentRoute != null && (
-        currentRoute.startsWith("video/") ||
-            currentRoute.startsWith("local_video") ||
-            currentRoute.startsWith("image/") ||
-            currentRoute.startsWith("pdf/") ||
-            currentRoute.startsWith("local_pdf") ||
-            currentRoute.startsWith("text/") ||
-            currentRoute.startsWith("local_text") ||
-            currentRoute.startsWith("html/") ||
-            currentRoute.startsWith("zip_html/") ||
-            currentRoute.startsWith("local_html")
-        )
+    val isFullscreenMedia = AppRoutes.isFullscreenMediaRoute(currentRoute)
     AudioPlayerScaffold(
-        showMiniPlayer = state.isAuthorized && currentRoute != "main" && !isFullscreenMedia,
+        showMiniPlayer = state.isAuthorized && currentRoute != AppRoutes.MAIN && !isFullscreenMedia,
         content = navContent,
     )
 

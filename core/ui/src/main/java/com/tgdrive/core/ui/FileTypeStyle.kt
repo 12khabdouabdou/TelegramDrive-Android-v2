@@ -1,11 +1,11 @@
 package com.tgdrive.core.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +28,7 @@ fun fileTypeIcon(bucket: FileBucket): ImageVector = when (bucket) {
     FileBucket.PDF -> Icons.Filled.PictureAsPdf
     FileBucket.DOCUMENTS -> Icons.Filled.Description
     FileBucket.ARCHIVES -> Icons.Filled.FolderZip
-    FileBucket.OTHER -> Icons.Filled.InsertDriveFile
+    FileBucket.OTHER -> Icons.AutoMirrored.Filled.InsertDriveFile
 }
 
 @Composable
@@ -39,5 +39,6 @@ fun fileTypeVisual(bucket: FileBucket): FileTypeVisual = when (bucket) {
     FileBucket.PDF -> FileTypeVisual(Icons.Filled.PictureAsPdf, MaterialTheme.colorScheme.primary)
     FileBucket.ARCHIVES -> FileTypeVisual(Icons.Filled.FolderZip, MaterialTheme.colorScheme.primary)
     FileBucket.DOCUMENTS -> FileTypeVisual(Icons.Filled.Description, MaterialTheme.colorScheme.onSurfaceVariant)
-    FileBucket.OTHER -> FileTypeVisual(Icons.Filled.InsertDriveFile, MaterialTheme.colorScheme.onSurfaceVariant)
+    FileBucket.OTHER ->
+        FileTypeVisual(Icons.AutoMirrored.Filled.InsertDriveFile, MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -7,7 +7,6 @@
     <string name="tab_folders">Folders</string>
     <string name="tab_transfers">Transfers</string>
     <string name="tab_backup">Backup</string>
-    <string name="tab_settings">Settings</string>
 
     <!-- Notification channels -->
     <string name="channel_backup_progress">Backup in progress</string>
@@ -17,18 +16,6 @@
     <string name="channel_download_progress">Downloads</string>
     <string name="channel_upload_progress">Uploads</string>
 
-    <!-- Backup notification actions -->
-    <string name="action_pause">Pause</string>
-    <string name="action_resume">Resume</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="action_retry">Retry</string>
-
-    <!-- Backup notification text -->
-    <string name="notif_backup_running">Backing up %1$d of %2$d files</string>
-    <string name="notif_backup_success">Backup complete: %1$d uploaded, %2$d skipped</string>
-    <string name="notif_backup_partial">Backup partially failed: %1$d uploaded, %2$d failed</string>
-    <string name="notif_backup_failed">Backup failed. Tap to retry.</string>
-
     <!-- Biometric gate -->
     <string name="biometric_prompt_title">Unlock Telegram Drive</string>
     <string name="biometric_prompt_subtitle">Use your fingerprint or face to unlock</string>
@@ -36,23 +23,19 @@
     <string name="biometric_locked_subtitle">Authenticate to continue</string>
 
     <!-- Share-to-app dialog -->
-    <string name="share_upload_title_one">Upload 1 file?</string>
-    <string name="share_upload_title_many">Upload %1$d files?</string>
-    <string name="share_upload_body_one">Upload 1 file to Saved Messages?</string>
-    <string name="share_upload_body_many">Upload %1$d files to Saved Messages?</string>
+    <plurals name="share_upload_title">
+        <item quantity="one">Upload 1 file?</item>
+        <item quantity="other">Upload %1$d files?</item>
+    </plurals>
+    <plurals name="share_upload_body">
+        <item quantity="one">Upload 1 file to Saved Messages?</item>
+        <item quantity="other">Upload %1$d files to Saved Messages?</item>
+    </plurals>
     <string name="share_pick_destination">Destination folder</string>
     <string name="share_pack_zip">Pack files into a ZIP archive</string>
     <string name="share_zip_name_label">ZIP archive name (optional)</string>
-    <string name="share_zip_password_label">Encryption password</string>
     <string name="share_encrypt_files">Encrypt with AES-256</string>
-    <string name="share_encrypt_vault_key">PassVault passphrase</string>
-    <string name="share_encrypt_custom_password">Custom password</string>
-    <string name="share_save_as_passvault">Save as my PassVault passphrase</string>
-    <string name="share_wifi_only">Upload over Wi-Fi only</string>
     <string name="share_upload_action">Upload</string>
-    <string name="share_comp_smart">Smart</string>
-    <string name="share_comp_store">Store</string>
-    <string name="share_comp_deflate">Deflate</string>
 
     <!-- Onboarding -->
     <string name="onboarding_skip">Skip</string>
@@ -69,16 +52,8 @@
     <string name="onboarding_slide4_body">Enable biometric lock in Settings to require fingerprint or face authentication when returning to the app. Your session stays encrypted on-device via Android Keystore.</string>
 
     <!-- Common -->
-    <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
-    <string name="confirm">Confirm</string>
-    <string name="delete">Delete</string>
-    <string name="rename">Rename</string>
-    <string name="move">Move</string>
-    <string name="download">Download</string>
-    <string name="share">Share</string>
     <string name="retry">Retry</string>
-    <string name="error_generic">Something went wrong</string>
 
     <!-- App Shortcuts -->
     <string name="shortcut_search_short">Search</string>
@@ -104,8 +79,5 @@
     <string name="biometric_password_show">Show password</string>
     <string name="biometric_password_hide">Hide password</string>
     <string name="biometric_unavailable_recovery">Biometric hardware temporarily unavailable. Tap Retry once your sensor is ready.</string>
-    <string name="share_zip_password_helper">Use 8+ characters to save as PassVault passphrase</string>
-    <string name="share_zip_password_show">Show password</string>
-    <string name="share_zip_password_hide">Hide password</string>
     <string name="share_zip_compression_mode">ZIP compression</string>
 </resources>

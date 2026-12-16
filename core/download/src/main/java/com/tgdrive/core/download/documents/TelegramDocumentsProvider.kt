@@ -42,8 +42,11 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.RandomAccessFile
@@ -251,7 +254,25 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             DocumentsContract.Document.COLUMN_FLAGS,
         )
+
+        private const val SAF_QUERY_TIMEOUT_MS = 15_000L
+        private const val SAF_STREAM_TIMEOUT_MS = 30_000L
+        private const val SAF_CANCEL_TIMEOUT_MS = 5_000L
     }
+
+    private fun <T> runSafBlocking(
+        timeoutMs: Long,
+        block: suspend CoroutineScope.() -> T,
+    ): T? = runBlocking(Dispatchers.IO) {
+        withTimeoutOrNull(timeoutMs, block)
+    }
+
+    private fun <T> runSafMutationBlocking(
+        operation: String,
+        timeoutMs: Long = SAF_QUERY_TIMEOUT_MS,
+        block: suspend CoroutineScope.() -> T,
+    ): T = runSafBlocking(timeoutMs, block)
+        ?: throw FileNotFoundException("Timed out during SAF $operation")
 
     override fun onCreate(): Boolean = true
 
@@ -276,10 +297,10 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             return cursor
         }
         val ep = entryPoint() ?: return cursor
-        runBlocking {
+        runSafBlocking(SAF_QUERY_TIMEOUT_MS) {
             try {
                 val prefs = ep.appPreferences().data.first()
-                if (isSafLocked(ep, prefs)) return@runBlocking
+                if (isSafLocked(ep, prefs)) return@runSafBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 val chatIdOnly = SafDocId.parseChatId(documentId)
                 val vdir = SafDocId.parseVirtualDir(documentId)
@@ -288,7 +309,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 when {
                     chatIdOnly != null -> {
                         val folder = ep.folderDao().getByChannelId(chatIdOnly)
-                        if (folder?.isVault == true || chatIdOnly in lockedChatIds) return@runBlocking
+                        if (folder?.isVault == true || chatIdOnly in lockedChatIds) return@runSafBlocking
                         val title = if (chatIdOnly == 0L) "Saved Messages" else folder?.title ?: "Folder $chatIdOnly"
                         val canWrite = SafAccessPolicy.canWriteToFolder(chatIdOnly, folder, lockedChatIds)
                         addFolderRow(cursor, documentId, title, 0L, supportsCreate = canWrite)
@@ -296,7 +317,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                     vdir != null -> {
                         val (cid, vp) = vdir
                         val folder = ep.folderDao().getByChannelId(cid)
-                        if (folder?.isVault == true || cid in lockedChatIds) return@runBlocking
+                        if (folder?.isVault == true || cid in lockedChatIds) return@runSafBlocking
                         val leaf = vp.substringAfterLast('/', vp).ifEmpty { "Folder" }
                         val canWrite = SafAccessPolicy.canWriteToFolder(cid, folder, lockedChatIds)
                         addFolderRow(cursor, documentId, leaf, 0L, supportsCreate = canWrite)
@@ -339,10 +360,10 @@ class TelegramDocumentsProvider : DocumentsProvider() {
     ): Cursor {
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         val ep = entryPoint() ?: return cursor
-        runBlocking {
+        runSafBlocking(SAF_QUERY_TIMEOUT_MS) {
             try {
                 val prefs = ep.appPreferences().data.first()
-                if (isSafLocked(ep, prefs)) return@runBlocking
+                if (isSafLocked(ep, prefs)) return@runSafBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 val chatId = SafDocId.parseChatId(parentDocumentId)
                 val vdir = SafDocId.parseVirtualDir(parentDocumentId)
@@ -368,7 +389,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val targetFolder = folders.firstOrNull { it.channelId == targetChatId }
                         val vaultChatIds = folders.filter { it.isVault }.mapTo(HashSet()) { it.channelId }
                         if (SafVisibilityFilter.isHiddenFolder(targetChatId, vaultChatIds, lockedChatIds)) {
-                            return@runBlocking
+                            return@runSafBlocking
                         }
                         val canWrite = SafAccessPolicy.canWriteToFolder(targetChatId, targetFolder, lockedChatIds)
                         val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
@@ -426,10 +447,10 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val q = query.trim().lowercase(Locale.US)
         if (q.isEmpty()) return cursor
         val ep = entryPoint() ?: return cursor
-        runBlocking {
+        runSafBlocking(SAF_QUERY_TIMEOUT_MS) {
             try {
                 val prefs = ep.appPreferences().data.first()
-                if (isSafLocked(ep, prefs)) return@runBlocking
+                if (isSafLocked(ep, prefs)) return@runSafBlocking
                 val lockedChatIds = prefs.lockedFolderIdsAsLong()
                 val trashedIds = ep.trashEntryDao().getAll().mapTo(HashSet()) { it.chatId to it.messageId }
                 val folders = ep.folderDao().getAll()
@@ -478,7 +499,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             }
             else -> throw FileNotFoundException("Cannot create document inside $parentDocumentId")
         }
-        return runBlocking {
+        return runSafMutationBlocking("createDocument") {
             val prefs = ep.appPreferences().data.first()
             assertFolderWritable(ep, prefs, parentChatId)
             if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -496,7 +517,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val cleanName = PublicDownloadsExporter.sanitizeFileName(displayName, fallback = "renamed")
         val fileKey = SafDocId.parseFileKey(documentId)
             ?: throw FileNotFoundException("Rename unsupported for $documentId")
-        runBlocking {
+        runSafMutationBlocking("renameDocument") {
             val prefs = ep.appPreferences().data.first()
             val (cid, mid) = fileKey
             assertFolderWritable(ep, prefs, cid)
@@ -516,7 +537,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
 
     override fun deleteDocument(documentId: String) {
         val ep = entryPoint() ?: throw FileNotFoundException("Application graph unavailable")
-        runBlocking {
+        runSafMutationBlocking("deleteDocument") {
             val prefs = ep.appPreferences().data.first()
             if (isSafLocked(ep, prefs)) throw FileNotFoundException("TelegramDrive is locked")
             val lockedChatIds = prefs.lockedFolderIdsAsLong()
@@ -525,7 +546,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             if (vdir != null) {
                 assertFolderWritable(ep, prefs, vdir.first)
                 ep.cloudSyncManager().noteCustomVirtualFolderChanged(vdir.first, vdir.second, deleted = true)
-                return@runBlocking
+                return@runSafMutationBlocking
             }
             val fileKey = SafDocId.parseFileKey(documentId)
                 ?: throw FileNotFoundException("Cannot delete $documentId")
@@ -572,7 +593,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 throw FileNotFoundException("Draft document requires write mode: $documentId")
             }
             val (cid, vpath, rawDraftName) = draft
-            runBlocking {
+            runSafMutationBlocking("openDraft") {
                 val prefs = ep.appPreferences().data.first()
                 assertFolderWritable(ep, prefs, cid)
             }
@@ -612,14 +633,14 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         val (chatId, messageId) = SafDocId.parseFileKey(documentId)
             ?: throw FileNotFoundException("Invalid document ID: $documentId")
 
-        val file = runBlocking {
+        val file = runSafBlocking(SAF_QUERY_TIMEOUT_MS) {
             val prefs = ep.appPreferences().data.first()
             if (isSafLocked(ep, prefs)) {
                 throw FileNotFoundException("TelegramDrive is locked")
             }
             val lockedChatIds = prefs.lockedFolderIdsAsLong()
             val candidate = ep.fileCacheDao().getById(chatId, messageId)
-                ?: return@runBlocking null
+                ?: return@runSafBlocking null
             val trashedIds = ep.trashEntryDao().getAll()
                 .mapTo(HashSet()) { it.chatId to it.messageId }
             val vaultChatIds = ep.folderDao().getAll()
@@ -693,11 +714,11 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         val partRemaining = (part.size - localOffset).coerceAtLeast(0L)
                         val step = minOf((maxLen - totalRead).toLong(), partRemaining).toInt()
                         if (step <= 0) break
-                        val info = partStreams[part.index] ?: runBlocking {
+                        val info = partStreams[part.index] ?: runSafBlocking(SAF_STREAM_TIMEOUT_MS) {
                             ep.telegramClient().openStreamFile(part.remoteId)
                         }?.also { opened -> partStreams.putIfAbsent(part.index, opened) }
                             ?: throw ErrnoException("onRead", OsConstants.EIO)
-                        val state = runBlocking {
+                        val state = runSafBlocking(SAF_STREAM_TIMEOUT_MS) {
                             ep.telegramClient().ensureFileRangeDownloaded(info.fileId, localOffset, step.toLong())
                         } ?: throw ErrnoException("onRead", OsConstants.EIO)
                         val f = File(state.localPath)
@@ -720,7 +741,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
 
                 override fun onRelease() {
                     partStreams.values.forEach { info ->
-                        runBlocking { ep.telegramClient().cancelFileStream(info.fileId) }
+                        runSafBlocking(SAF_CANCEL_TIMEOUT_MS) { ep.telegramClient().cancelFileStream(info.fileId) }
                     }
                     partStreams.clear()
                 }
@@ -734,7 +755,9 @@ class TelegramDocumentsProvider : DocumentsProvider() {
 
         // Stream directly over Telegram chunks when file isn't cached locally
         if (file.remoteId.isNotBlank() && storageMgr != null) {
-            val streamInfo = runBlocking { ep.telegramClient().openStreamFile(file.remoteId) }
+            val streamInfo = runSafBlocking(SAF_STREAM_TIMEOUT_MS) {
+                ep.telegramClient().openStreamFile(file.remoteId)
+            }
             if (streamInfo != null) {
                 val callback = object : ProxyFileDescriptorCallback() {
                     override fun onGetSize(): Long = streamInfo.size.coerceAtLeast(file.fileSize)
@@ -747,7 +770,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         if (offset >= total) return 0
                         val reqLen = minOf(size.toLong(), total - offset).toInt().coerceAtLeast(0)
                         if (reqLen == 0) return 0
-                        val state = runBlocking {
+                        val state = runSafBlocking(SAF_STREAM_TIMEOUT_MS) {
                             ep.telegramClient().ensureFileRangeDownloaded(streamInfo.fileId, offset, reqLen.toLong())
                         } ?: throw ErrnoException("onRead", OsConstants.EIO)
                         val f = File(state.localPath)
@@ -765,7 +788,9 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                     }
 
                     override fun onRelease() {
-                        runBlocking { ep.telegramClient().cancelFileStream(streamInfo.fileId) }
+                        runSafBlocking(SAF_CANCEL_TIMEOUT_MS) {
+                            ep.telegramClient().cancelFileStream(streamInfo.fileId)
+                        }
                     }
                 }
                 return storageMgr.openProxyFileDescriptor(

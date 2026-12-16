@@ -4,14 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +25,31 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +62,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,8 +86,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tgdrive.core.telegram.TelegramConnectionState
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -99,6 +115,7 @@ fun HtmlViewerScreen(
     vm: HtmlViewerViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val connectionState by vm.connectionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -118,9 +135,22 @@ fun HtmlViewerScreen(
     var pageTitle by remember { mutableStateOf<String?>(null) }
     var pageProgress by remember { mutableIntStateOf(0) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showFindBar by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var activeFindMatch by remember { mutableIntStateOf(0) }
+    var totalFindMatches by remember { mutableIntStateOf(0) }
+    var showMissingAssetsDialog by remember { mutableStateOf(false) }
     var zipPasswordInput by remember { mutableStateOf("") }
 
-    BackHandler(enabled = canGoBackInPage) {
+    BackHandler(enabled = showFindBar) {
+        showFindBar = false
+        findQuery = ""
+        activeFindMatch = 0
+        totalFindMatches = 0
+        webViewRef?.clearMatches()
+    }
+
+    BackHandler(enabled = !showFindBar && canGoBackInPage) {
         webViewRef?.goBack()
     }
 
@@ -132,9 +162,15 @@ fun HtmlViewerScreen(
                 wv.stopLoading()
                 if (isSecureState) {
                     runCatching { wv.clearCache(true) }
-                    runCatching { WebStorage.getInstance().deleteAllData() }
                 }
                 wv.destroy()
+            }
+            runCatching { WebStorage.getInstance().deleteAllData() }
+            runCatching {
+                CookieManager.getInstance().apply {
+                    removeAllCookies(null)
+                    flush()
+                }
             }
             webViewRef = null
         }
@@ -208,9 +244,20 @@ fun HtmlViewerScreen(
                         Text(
                             text = subtitleText,
                             style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (state.missingAssetCount > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.then(
+                                if (state.missingAssets.isNotEmpty()) {
+                                    Modifier.clickable { showMissingAssetsDialog = true }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         )
                     }
                     if (state.entryUrl != null) {
@@ -255,10 +302,22 @@ fun HtmlViewerScreen(
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
+                            val shareTitle = stringResource(R.string.player_html_share)
+                            val shareFailedMsg = stringResource(R.string.player_html_share_failed)
                             DropdownMenu(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false },
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_html_find_in_page)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Search, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showFindBar = true
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.player_html_allow_external)) },
                                     leadingIcon = {
@@ -275,6 +334,21 @@ fun HtmlViewerScreen(
                                     },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.player_html_desktop_mode)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.DesktopWindows, contentDescription = null)
+                                    },
+                                    trailingIcon = if (state.desktopMode) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        vm.toggleDesktopMode()
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text(stringResource(R.string.player_html_enable_js)) },
                                     trailingIcon = if (state.javaScriptEnabled) {
                                         { Icon(Icons.Filled.Check, contentDescription = null) }
@@ -284,6 +358,35 @@ fun HtmlViewerScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         vm.toggleJavaScript()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(shareTitle) },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Share, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        scope.launch {
+                                            val file = vm.prepareShareableHtmlFile()
+                                            if (file == null) {
+                                                Toast.makeText(context, shareFailedMsg, Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+                                            runCatching {
+                                                val authority = "${context.packageName}.fileprovider"
+                                                val uri = FileProvider.getUriForFile(context, authority, file)
+                                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/html"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    putExtra(Intent.EXTRA_SUBJECT, displayTitle)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(sendIntent, shareTitle))
+                                            }.onFailure {
+                                                Toast.makeText(context, shareFailedMsg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     },
                                 )
                                 DropdownMenuItem(
@@ -305,6 +408,118 @@ fun HtmlViewerScreen(
                                     },
                                 )
                             }
+                        }
+                    }
+                }
+                val isOffline = connectionState == TelegramConnectionState.WAITING_FOR_NETWORK
+                val isConnecting = connectionState == TelegramConnectionState.CONNECTING
+                if (state.entryUrl != null && (isOffline || isConnecting)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.WifiOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isOffline) {
+                                        R.string.player_html_offline_banner
+                                    } else {
+                                        R.string.player_html_reconnecting_banner
+                                    },
+                                ),
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            TextButton(onClick = { vm.triggerReload() }) {
+                                Text(stringResource(R.string.player_html_retry))
+                            }
+                        }
+                    }
+                }
+                if (showFindBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = findQuery,
+                            onValueChange = { q ->
+                                findQuery = q
+                                if (q.isEmpty()) {
+                                    activeFindMatch = 0
+                                    totalFindMatches = 0
+                                    webViewRef?.clearMatches()
+                                } else {
+                                    webViewRef?.findAllAsync(q)
+                                }
+                            },
+                            placeholder = { Text(stringResource(R.string.player_html_find_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { webViewRef?.findNext(true) }),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (totalFindMatches > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.player_text_match_position,
+                                    activeFindMatch + 1,
+                                    totalFindMatches,
+                                ),
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { webViewRef?.findNext(false) },
+                            enabled = totalFindMatches > 0,
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.player_pdf_prev_match),
+                            )
+                        }
+                        IconButton(
+                            onClick = { webViewRef?.findNext(true) },
+                            enabled = totalFindMatches > 0,
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.player_pdf_next_match),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                showFindBar = false
+                                findQuery = ""
+                                activeFindMatch = 0
+                                totalFindMatches = 0
+                                webViewRef?.clearMatches()
+                            },
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.player_html_find_close),
+                            )
                         }
                     }
                 }
@@ -363,12 +578,17 @@ fun HtmlViewerScreen(
                     TelegramHtmlWebView(
                         entryUrl = url,
                         javaScriptEnabled = state.javaScriptEnabled,
+                        desktopMode = state.desktopMode,
                         reloadGeneration = state.reloadGeneration,
                         onInterceptRequest = vm::interceptRequestBlocking,
                         onWebViewCreated = { webViewRef = it },
                         onNavigationChanged = { canGoBack -> canGoBackInPage = canGoBack },
                         onTitleReceived = { t -> pageTitle = t },
                         onProgressChanged = { p -> pageProgress = p },
+                        onFindMatchesChanged = { active, total ->
+                            activeFindMatch = active
+                            totalFindMatches = total
+                        },
                         onOpenExternalUrl = { externalUri ->
                             runCatching {
                                 context.startActivity(
@@ -457,28 +677,73 @@ fun HtmlViewerScreen(
             },
         )
     }
+
+    if (showMissingAssetsDialog) {
+        AlertDialog(
+            onDismissRequest = { showMissingAssetsDialog = false },
+            title = { Text(stringResource(R.string.player_html_missing_assets_title)) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.player_html_missing_assets_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        state.missingAssets.forEach { asset ->
+                            Text(
+                                text = "• $asset",
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMissingAssetsDialog = false }) {
+                    Text(stringResource(R.string.player_html_missing_assets_close))
+                }
+            },
+        )
+    }
 }
+
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun TelegramHtmlWebView(
     entryUrl: String,
     javaScriptEnabled: Boolean,
+    desktopMode: Boolean,
     reloadGeneration: Int,
     onInterceptRequest: (String, String?) -> ResolvedHtmlResource?,
     onWebViewCreated: (WebView) -> Unit,
     onNavigationChanged: (Boolean) -> Unit,
     onTitleReceived: (String?) -> Unit,
     onProgressChanged: (Int) -> Unit,
+    onFindMatchesChanged: (Int, Int) -> Unit,
     onOpenExternalUrl: (Uri) -> Unit,
 ) {
     val interceptState by rememberUpdatedState(onInterceptRequest)
     val navState by rememberUpdatedState(onNavigationChanged)
     val titleState by rememberUpdatedState(onTitleReceived)
     val progressState by rememberUpdatedState(onProgressChanged)
+    val findMatchesState by rememberUpdatedState(onFindMatchesChanged)
     val externalState by rememberUpdatedState(onOpenExternalUrl)
     var loadedUrl by remember { mutableStateOf<String?>(null) }
     var appliedGeneration by remember { mutableIntStateOf(-1) }
+    var defaultUserAgent by remember { mutableStateOf<String?>(null) }
+    var appliedDesktopMode by remember { mutableStateOf(desktopMode) }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -488,6 +753,11 @@ private fun TelegramHtmlWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
+                defaultUserAgent = settings.userAgentString
+                if (desktopMode) {
+                    settings.userAgentString = DESKTOP_USER_AGENT
+                }
+                appliedDesktopMode = desktopMode
                 settings.javaScriptEnabled = javaScriptEnabled
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
@@ -502,6 +772,10 @@ private fun TelegramHtmlWebView(
                 settings.loadWithOverviewMode = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.safeBrowsingEnabled = true
+
+                setFindListener { activeOrdinal, numberOfMatches, _ ->
+                    findMatchesState(activeOrdinal, numberOfMatches)
+                }
 
                 webChromeClient = object : WebChromeClient() {
                     override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -561,6 +835,10 @@ private fun TelegramHtmlWebView(
         update = { webView ->
             if (webView.settings.javaScriptEnabled != javaScriptEnabled) {
                 webView.settings.javaScriptEnabled = javaScriptEnabled
+            }
+            if (appliedDesktopMode != desktopMode) {
+                appliedDesktopMode = desktopMode
+                webView.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else defaultUserAgent
             }
             if (loadedUrl != entryUrl) {
                 loadedUrl = entryUrl

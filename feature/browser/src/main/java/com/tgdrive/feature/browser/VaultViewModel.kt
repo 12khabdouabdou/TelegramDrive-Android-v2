@@ -11,12 +11,8 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
-import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isHtmlFile
-import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
@@ -660,17 +656,9 @@ class VaultViewModel @Inject constructor(
         onOpenText: (Long, Long) -> Unit,
         onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     ) {
-        val bucket = classifyFile(item.mimeType, item.fileName)
-        val isZipArchive = !BackupCrypto.isEncryptedFileName(item.fileName) &&
-            bucket == FileBucket.ARCHIVES &&
-            item.fileName.endsWith(".zip", ignoreCase = true)
-        if (!isZipArchive && (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName))) {
-            val logicalPlain = BackupCrypto.stripEncryptedExtension(item.fileName)
-            if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
-                onOpenHtml(item.chatId, item.messageId)
-            } else {
-                startDecryptFlow(item)
-            }
+        val decision = decideCloudFileOpen(item, backupCrypto.hasVaultPassphrase())
+        if (decision == CloudFileOpenDecision.DecryptVault) {
+            startDecryptFlow(item)
             return
         }
         val local = getLocalPath(item.chatId, item.messageId)
@@ -679,27 +667,23 @@ class VaultViewModel @Inject constructor(
                 enqueueDownload(item)
             }
         }
-        when {
-            bucket == FileBucket.ARCHIVES && item.fileName.endsWith(".zip", ignoreCase = true) -> {
-                onOpenZip(item.chatId, item.messageId)
-            }
-            bucket == FileBucket.VIDEOS -> onOpenVideo(item.chatId, item.messageId)
-            bucket == FileBucket.IMAGES -> {
+        when (decision) {
+            CloudFileOpenDecision.OpenZip -> onOpenZip(item.chatId, item.messageId)
+            CloudFileOpenDecision.OpenVideo -> onOpenVideo(item.chatId, item.messageId)
+            CloudFileOpenDecision.OpenImage -> {
                 enqueueIfMissing()
                 onOpenImage(item.chatId, item.messageId)
             }
-            bucket == FileBucket.PDF -> {
+            CloudFileOpenDecision.OpenPdf -> {
                 enqueueIfMissing()
                 onOpenPdf(item.chatId, item.messageId)
             }
-            isHtmlFile(item.mimeType, item.fileName) -> {
-                onOpenHtml(item.chatId, item.messageId)
-            }
-            isTextPreviewable(item.mimeType, item.fileName) -> {
+            CloudFileOpenDecision.OpenHtml -> onOpenHtml(item.chatId, item.messageId)
+            CloudFileOpenDecision.OpenText -> {
                 enqueueIfMissing()
                 onOpenText(item.chatId, item.messageId)
             }
-            bucket == FileBucket.AUDIO -> {
+            CloudFileOpenDecision.OpenAudio -> {
                 if (local != null) {
                     audioPlayerController.playAudio(local, item.fileName)
                 } else {
@@ -715,7 +699,8 @@ class VaultViewModel @Inject constructor(
                     }
                 }
             }
-            else -> {
+            CloudFileOpenDecision.DecryptVault -> startDecryptFlow(item)
+            CloudFileOpenDecision.Fallback -> {
                 val mime = item.mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
                 if (local != null) {
                     _externalOpenEvent.value = VaultExternalOpenEvent(System.nanoTime(), File(local), mime)

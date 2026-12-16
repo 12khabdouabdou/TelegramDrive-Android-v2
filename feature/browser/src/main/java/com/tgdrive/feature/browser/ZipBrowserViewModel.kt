@@ -525,7 +525,7 @@ class ZipBrowserViewModel
                                 }
                             if (terminal?.status == DownloadStatus.DONE) {
                                 localPart = terminal.localPath?.let(::File)?.takeIf { it.isFile }
-                            } else if (terminal?.status == DownloadStatus.PAUSED && localPart == null) {
+                            } else if (terminal?.status == DownloadStatus.PAUSED) {
                                 _state.update {
                                     it.copy(
                                         reassemblingSplit = false,

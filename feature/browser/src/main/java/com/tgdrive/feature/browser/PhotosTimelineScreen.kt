@@ -1,9 +1,7 @@
 package com.tgdrive.feature.browser
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -184,8 +182,9 @@ fun PhotosTimelineScreen(
     val mediaPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
-        if (granted.values.any { it }) {
+        if (granted.values.any { it } || LocalMediaScanner.hasMediaReadPermission(context)) {
             vm.setShowDeviceMedia(true)
+            vm.refreshLocalMedia()
         } else {
             vm.setShowDeviceMedia(false)
             scope.launch { snackbarHostState.showSnackbar(permDeniedMsg) }
@@ -770,16 +769,11 @@ fun PhotosTimelineScreen(
                             EditorialPillChip(
                                 selected = state.showLocalDeviceMedia,
                                 onClick = {
-                                    if (!state.showLocalDeviceMedia && !LocalMediaScanner.hasMediaReadPermission(context)) {
-                                        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            arrayOf(
-                                                Manifest.permission.READ_MEDIA_IMAGES,
-                                                Manifest.permission.READ_MEDIA_VIDEO,
-                                            )
-                                        } else {
-                                            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                                        }
-                                        mediaPermLauncher.launch(perms)
+                                    if (
+                                        !state.showLocalDeviceMedia &&
+                                        !LocalMediaScanner.hasMediaReadPermission(context)
+                                    ) {
+                                        mediaPermLauncher.launch(LocalMediaScanner.requiredMediaPermissions())
                                     } else {
                                         vm.setShowDeviceMedia(!state.showLocalDeviceMedia)
                                     }
@@ -793,6 +787,20 @@ fun PhotosTimelineScreen(
                                 },
                                 label = stringResource(R.string.photos_device_media),
                             )
+                        }
+                        if (
+                            state.showLocalDeviceMedia &&
+                            LocalMediaScanner.hasPartialMediaAccessOnly(context)
+                        ) {
+                            item(key = "manage_selected_media") {
+                                EditorialPillChip(
+                                    selected = false,
+                                    onClick = {
+                                        mediaPermLauncher.launch(LocalMediaScanner.requiredMediaPermissions())
+                                    },
+                                    label = stringResource(R.string.photos_manage_selected),
+                                )
+                            }
                         }
                         items(TimelineZoomLevel.entries, key = { "z_${it.name}" }) { zLevel ->
                             val zLabelRes = when (zLevel) {

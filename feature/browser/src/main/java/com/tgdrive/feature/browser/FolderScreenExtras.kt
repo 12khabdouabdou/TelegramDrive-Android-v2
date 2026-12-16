@@ -53,11 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
-import com.tgdrive.core.common.classifyFile
-import com.tgdrive.core.common.isHtmlFile
-import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.datastore.FileSort
 import com.tgdrive.core.datastore.FileViewMode
@@ -66,7 +62,6 @@ import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadStatus
-import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
@@ -416,41 +411,25 @@ internal fun handleFileTap(
     val item = items.find { it.messageId == messageId } ?: return
     val localPath = vm.getLocalPath(messageId)
     vm.markAccessed(messageId)
-    val bucket = classifyFile(item.mimeType, item.fileName)
-    when {
-        BackupCrypto.isEncryptedFileName(item.fileName) -> {
-            val logicalPlain = BackupCrypto.stripEncryptedExtension(item.fileName)
-            if (isHtmlFile(null, logicalPlain) && vm.hasVaultPassphrase()) {
-                onOpenHtml(item.chatId, messageId)
-            } else {
-                vm.startDecryptFlow(item)
-            }
-        }
-        bucket == FileBucket.ARCHIVES && item.fileName.lowercase().endsWith(".zip") -> {
-            onOpenZip(item.chatId, messageId)
-        }
-        bucket == FileBucket.VIDEOS -> {
-            onOpenVideo(item.chatId, messageId)
-        }
-        bucket == FileBucket.IMAGES -> {
+    when (decideCloudFileOpen(item, vm.hasVaultPassphrase())) {
+        CloudFileOpenDecision.DecryptVault -> vm.startDecryptFlow(item)
+        CloudFileOpenDecision.OpenZip -> onOpenZip(item.chatId, messageId)
+        CloudFileOpenDecision.OpenVideo -> onOpenVideo(item.chatId, messageId)
+        CloudFileOpenDecision.OpenImage -> {
             if (localPath == null) vm.downloadFile(item)
             onOpenImage(item.chatId, messageId)
         }
-        bucket == FileBucket.PDF -> {
+        CloudFileOpenDecision.OpenPdf -> {
             if (localPath == null) vm.downloadFile(item)
             onOpenPdf(item.chatId, messageId)
         }
-        isHtmlFile(item.mimeType, item.fileName) -> {
-            onOpenHtml(item.chatId, messageId)
-        }
-        isTextPreviewable(item.mimeType, item.fileName) -> {
+        CloudFileOpenDecision.OpenHtml -> onOpenHtml(item.chatId, messageId)
+        CloudFileOpenDecision.OpenText -> {
             if (localPath == null) vm.downloadFile(item)
             onOpenText(item.chatId, messageId)
         }
-        bucket == FileBucket.AUDIO -> {
-            vm.playAudioFromFolder(item)
-        }
-        localPath != null -> {
+        CloudFileOpenDecision.OpenAudio -> vm.playAudioFromFolder(item)
+        CloudFileOpenDecision.Fallback -> if (localPath != null) {
             try {
                 val file = File(localPath)
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -463,8 +442,7 @@ internal fun handleFileTap(
                 Log.w("handleFileTap: no app to open file", t)
                 vm.showSnackbar(noAppMessage)
             }
-        }
-        else -> {
+        } else {
             vm.downloadFile(item)
             vm.showSnackbar(context.getString(R.string.browser_downloading_file, item.fileName))
         }

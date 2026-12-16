@@ -30,6 +30,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,8 +44,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -51,7 +52,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -398,7 +398,7 @@ fun FolderScreen(
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {
                                 Icon(
-                                    Icons.Filled.Sort,
+                                    Icons.AutoMirrored.Filled.Sort,
                                     contentDescription = stringResource(R.string.browser_action_sort),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -448,7 +448,7 @@ fun FolderScreen(
                                     leadingIcon = {
                                         Icon(
                                             imageVector = if (state.viewMode == FileViewMode.GRID) {
-                                                Icons.Filled.List
+                                                Icons.AutoMirrored.Filled.List
                                             } else {
                                                 Icons.Filled.GridView
                                             },
@@ -633,7 +633,12 @@ fun FolderScreen(
                                 showUploadMenu = false
                                 pickFilesLauncher.launch(arrayOf("*/*"))
                             },
-                            leadingIcon = { Icon(Icons.Filled.InsertDriveFile, contentDescription = null) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.InsertDriveFile,
+                                    contentDescription = null,
+                                )
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.browser_scan_document)) },
@@ -934,7 +939,7 @@ fun FolderScreen(
                             }
                         } else {
                             EditorialEmptyState(
-                                icon = Icons.Filled.InsertDriveFile,
+                                icon = Icons.AutoMirrored.Filled.InsertDriveFile,
                                 title = stringResource(R.string.browser_empty_folder),
                                 description = stringResource(R.string.browser_empty_folder_desc),
                             )

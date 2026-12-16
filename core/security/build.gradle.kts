@@ -24,7 +24,7 @@ android {
 dependencies {
     api(project(":core:common"))
 
-    api(libs.security.crypto)
+    implementation(libs.security.crypto)
     api(libs.biometric)
 
     implementation(libs.hilt.android)

@@ -4,6 +4,7 @@ import com.tgdrive.core.telegram.StreamFileInfo
 import com.tgdrive.core.telegram.TelegramClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
@@ -70,10 +71,14 @@ internal class TdLibRangeInputStream(
 
         val state = try {
             runBlocking(ioContext) {
-                telegramClient.ensureFileRangeDownloaded(streamInfo.fileId, position, chunkLen)
-            }
+                withTimeoutOrNull(RANGE_READ_TIMEOUT_MS) {
+                    telegramClient.ensureFileRangeDownloaded(streamInfo.fileId, position, chunkLen)
+                }
+            } ?: throw IOException("Telegram stream read timed out")
         } catch (e: CancellationException) {
             throw IOException("Telegram stream cancelled", e)
+        } catch (e: IOException) {
+            throw e
         } catch (t: Throwable) {
             throw IOException("Telegram range fetch failed: ${t.message}", t)
         } ?: throw IOException("Telegram range unavailable at offset $position")
@@ -122,5 +127,6 @@ internal class TdLibRangeInputStream(
 
     private companion object {
         const val MIN_PREFETCH_BYTES = 256L * 1024L
+        const val RANGE_READ_TIMEOUT_MS = 30_000L
     }
 }

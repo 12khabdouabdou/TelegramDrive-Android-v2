@@ -70,34 +70,16 @@ class TelegramDriveApp :
         Log.isDebug = BuildConfig.DEBUG
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                CrashLogStore.save(this, thread, throwable)
-            } finally {
-                previousHandler?.uncaughtException(thread, throwable)
-            }
+            // Persist the crash report best-effort without suppressing termination,
+            // then delegate immediately to the platform handler so processes never spin.
+            runCatching { CrashLogStore.save(this, thread, throwable) }
+            previousHandler?.uncaughtException(thread, throwable)
         }
         NotificationChannels.ensureCreated(this)
 
-        // NOTE: Do NOT install a global Thread.setDefaultUncaughtExceptionHandler.
-        // A previous version (v0.12.0) installed one that logged exceptions
-        // and continued. This caused the ENTIRE APP TO FREEZE because:
-        //
-        //   1. A background thread throws an exception.
-        //   2. The handler logs it but doesn't terminate the thread.
-        //   3. The thread continues, hits the same broken code, throws again.
-        //   4. The handler logs again. Repeat forever in a tight loop.
-        //   5. If the exception happens on the MAIN thread (e.g., a Compose
-        //      recomposition touching broken state), the main thread is
-        //      consumed by exception-logging → entire app freezes.
-        //
-        // The correct approach is per-component crash guards:
-        //   - BackupWorker.doWork() has a catch(Throwable) that converts
-        //     crashes to Result.failure.
-        //   - Each ViewModel catches exceptions in its coroutines.
-        //   - TDLib native exceptions are handled by TDLib's own callback.
-        //
-        // If the app crashes, it's better to crash cleanly (and let Android
-        // restart it) than to freeze forever.
+        // Keep per-component crash guards active (e.g., BackupWorker catches Throwable -> Result.failure,
+        // ViewModel coroutines handle their own errors) because the handler above always re-delegates to
+        // the OS rather than swallowing exceptions.
 
         // Run all init tasks in PARALLEL so a slow/hanging TDLib init doesn't
         // block stale-row recovery or FolderWatcher start.
