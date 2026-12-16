@@ -109,7 +109,7 @@ class HtmlViewerViewModelTest {
         assertThat(st.loading).isFalse()
         assertThat(st.error).isNull()
         assertThat(st.title).isEqualTo("Demo Page")
-        assertThat(st.entryUrl).isEqualTo("https://tgdrive.local/local/entry")
+        assertThat(st.entryUrl).isEqualTo("https://tgdrive.local/local/Demo%20Page")
         assertThat(st.isSecureContent).isFalse()
     }
 
