@@ -599,6 +599,7 @@ class ZipBrowserViewModelTest {
             every { downloadManager.findItem(0L, 401L) } returns null
             every { downloadManager.findItem(55L, 401L) } returns null
             coEvery { fileCacheDao.getById(0L, 401L) } returns null
+            coEvery { fileCacheDao.getById(55L, 401L) } returns cached
             coEvery { fileCacheDao.getAllZips() } returns listOf(cached)
             coEvery { zipIndexService.getCachedOrPeekRemoteEntries(cached) } returns entries
             coEvery { zipIndexService.probeRemoteZipPassword(cached, "zip-secret") } returns true
