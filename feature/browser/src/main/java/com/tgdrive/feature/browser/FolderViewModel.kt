@@ -1070,7 +1070,7 @@ class FolderViewModel
                         if (entities.isNotEmpty()) {
                             fileCacheDao.upsertAll(entities)
                         }
-                        warmThumbnailsForEntities(entities, activeSubfolder = activeSubfolder)
+                        thumbnailQueue.warmForEntities(entities, activeSubfolder = activeSubfolder)
                         _refreshing.value = false
                         if (hasMoreMessages) {
                             startBackgroundBackfill(chatId)
@@ -1187,7 +1187,7 @@ class FolderViewModel
                     if (msgs.isNotEmpty()) {
                         val entities = msgs.map { it.toCacheEntity(chatId) }
                         fileCacheDao.upsertAll(entities)
-                        warmThumbnailsForEntities(
+                        thumbnailQueue.warmForEntities(
                             entities,
                             activeSubfolder = normalizeVirtualPath(_virtualPath.value),
                         )
