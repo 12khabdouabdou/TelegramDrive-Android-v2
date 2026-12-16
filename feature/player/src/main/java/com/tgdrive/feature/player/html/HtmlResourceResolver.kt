@@ -356,14 +356,16 @@ class HtmlResourceResolver(
         rangeHeader: String?,
     ): ResolvedHtmlResource {
         val prefix = "chat/${site.chatId}/"
-        val candidateEntity = if (normalizedPath == "chat/${site.chatId}") {
-            findChannelFile(site, site.entryPath)
-        } else if (normalizedPath.startsWith(prefix)) {
-            val rel = normalizedPath.removePrefix(prefix)
-            findChannelFileWithIndex(site, rel)
-        } else {
-            val underBase = combinePath(site.baseDir, normalizedPath)
-            findChannelFileWithIndex(site, underBase) ?: findChannelFileWithIndex(site, normalizedPath)
+        val candidateEntity = when {
+            normalizedPath == "chat/${site.chatId}" -> findChannelFile(site, site.entryPath)
+            normalizedPath.startsWith(prefix) -> {
+                val rel = normalizedPath.removePrefix(prefix)
+                findChannelFileWithIndex(site, rel)
+            }
+            else -> {
+                val underBase = combinePath(site.baseDir, normalizedPath)
+                findChannelFileWithIndex(site, underBase) ?: findChannelFileWithIndex(site, normalizedPath)
+            }
         } ?: return errorResponse(404, "Not Found")
 
         val isEncrypted = BackupCrypto.isEncryptedFileName(candidateEntity.fileName) || candidateEntity.isEncryptedVault
@@ -469,14 +471,16 @@ class HtmlResourceResolver(
         rangeHeader: String?,
     ): ResolvedHtmlResource {
         val prefix = "zip/${site.chatId}/${site.zipMessageId}/"
-        val realEntry = if (normalizedPath == "zip/${site.chatId}/${site.zipMessageId}") {
-            site.entriesByExactPath[site.entryPath]
-        } else if (normalizedPath.startsWith(prefix)) {
-            val rel = normalizedPath.removePrefix(prefix)
-            findZipEntryWithIndex(site, rel)
-        } else {
-            val underBase = combinePath(site.baseDir, normalizedPath)
-            findZipEntryWithIndex(site, underBase) ?: findZipEntryWithIndex(site, normalizedPath)
+        val realEntry = when {
+            normalizedPath == "zip/${site.chatId}/${site.zipMessageId}" -> site.entriesByExactPath[site.entryPath]
+            normalizedPath.startsWith(prefix) -> {
+                val rel = normalizedPath.removePrefix(prefix)
+                findZipEntryWithIndex(site, rel)
+            }
+            else -> {
+                val underBase = combinePath(site.baseDir, normalizedPath)
+                findZipEntryWithIndex(site, underBase) ?: findZipEntryWithIndex(site, normalizedPath)
+            }
         } ?: return errorResponse(404, "Not Found")
 
         val extracted = ensureZipEntryExtracted(site, realEntry)

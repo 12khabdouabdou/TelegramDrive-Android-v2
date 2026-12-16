@@ -312,11 +312,14 @@ class HtmlResourceResolverTest {
             val plainCss = "h1 { color: red; }".toByteArray()
 
             every { backupCrypto.hasVaultPassphrase() } returns true
-            every { backupCrypto.decryptFile(encHtml, any(), null, null, null) } answers {
-                secondArg<File>().writeBytes(plainHtml)
-            }
-            every { backupCrypto.decryptFile(encCss, any(), null, null, null) } answers {
-                secondArg<File>().writeBytes(plainCss)
+            every { backupCrypto.decryptFile(any(), any(), null, null, null) } answers {
+                val inputBytes = firstArg<File>().readBytes()
+                val outFile = secondArg<File>()
+                when {
+                    inputBytes.contentEquals(byteArrayOf(1, 2, 3, 4)) -> outFile.writeBytes(plainHtml)
+                    inputBytes.contentEquals(byteArrayOf(5, 6, 7, 8)) -> outFile.writeBytes(plainCss)
+                    else -> error("Unexpected encrypted payload")
+                }
             }
 
             val rows = listOf(
