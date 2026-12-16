@@ -19,14 +19,14 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import net.lingala.zip4j.ZipFile
+import net.lingala.zip4j.io.outputstream.ZipOutputStream as Zip4jOutputStream
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.AesKeyStrength
+import net.lingala.zip4j.model.enums.CompressionMethod
 import net.lingala.zip4j.model.enums.EncryptionMethod
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
 
@@ -77,6 +77,8 @@ class HtmlResourceResolverTest {
         assertThat(HtmlResourceResolver.normalizeRelativePath("../../etc/passwd")).isNull()
         assertThat(HtmlResourceResolver.normalizeRelativePath("sub/%2e%2e/..")).isNull()
         assertThat(HtmlResourceResolver.normalizeRelativePath("/chat/10/../assets/app.js"))
+            .isEqualTo("chat/assets/app.js")
+        assertThat(HtmlResourceResolver.normalizeRelativePath("/chat/10/./assets/app.js"))
             .isEqualTo("chat/10/assets/app.js")
         assertThat(HtmlResourceResolver.normalizeRelativePath("dir\\child/./file%2B1.css"))
             .isEqualTo("dir/child/file+1.css")
@@ -399,25 +401,30 @@ class HtmlResourceResolverTest {
             val htmlBytes = "<html><script src=\"app.js\"></script></html>".toByteArray()
             val jsBytes = "window.ok = true;".toByteArray()
 
-            ZipFile(zipFile, "secret-zip".toCharArray()).use { zf ->
-                zf.addStream(
-                    ByteArrayInputStream(htmlBytes),
+            Zip4jOutputStream(zipFile.outputStream().buffered(), "secret-zip".toCharArray()).use { zos ->
+                zos.putNextEntry(
                     ZipParameters().apply {
                         fileNameInZip = "site/index.html"
+                        compressionMethod = CompressionMethod.DEFLATE
                         isEncryptFiles = true
                         encryptionMethod = EncryptionMethod.AES
                         aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
                     },
                 )
-                zf.addStream(
-                    ByteArrayInputStream(jsBytes),
+                zos.write(htmlBytes)
+                zos.closeEntry()
+
+                zos.putNextEntry(
                     ZipParameters().apply {
                         fileNameInZip = "site/app.js"
+                        compressionMethod = CompressionMethod.DEFLATE
                         isEncryptFiles = true
                         encryptionMethod = EncryptionMethod.AES
                         aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
                     },
                 )
+                zos.write(jsBytes)
+                zos.closeEntry()
             }
 
             val site = resolver.prepareZipSite(
