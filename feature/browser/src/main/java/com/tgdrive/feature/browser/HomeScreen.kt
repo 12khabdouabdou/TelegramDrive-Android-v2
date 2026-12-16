@@ -134,9 +134,11 @@ fun HomeScreen(
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     onOpenAnalytics: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
@@ -183,6 +185,7 @@ fun HomeScreen(
         onPlayLocalAudio = onPlayLocalAudio,
         onOpenLocalPdf = onOpenLocalPdf,
         onOpenLocalText = onOpenLocalText,
+        onOpenLocalHtml = onOpenLocalHtml,
         onNoAppFound = { vm.showMessage(noAppMsg) },
     )
     var zipExcludesDraft by remember { mutableStateOf("") }
@@ -546,6 +549,7 @@ fun HomeScreen(
                                                 onOpenPdf = onOpenPdf,
                                                 onOpenZip = onOpenZip,
                                                 onOpenText = onOpenText,
+                                                onOpenHtml = onOpenHtml,
                                                 onOpenFolder = onOpenFolder,
                                             )
                                         },
@@ -573,6 +577,7 @@ fun HomeScreen(
                                         onOpenPdf = onOpenPdf,
                                         onOpenZip = onOpenZip,
                                         onOpenText = onOpenText,
+                                        onOpenHtml = onOpenHtml,
                                         onOpenFolder = onOpenFolder,
                                     )
                                 },
@@ -609,6 +614,7 @@ fun HomeScreen(
                                         onOpenPdf = onOpenPdf,
                                         onOpenZip = onOpenZip,
                                         onOpenText = onOpenText,
+                                        onOpenHtml = onOpenHtml,
                                         onOpenFolder = onOpenFolder,
                                     )
                                 },
@@ -644,6 +650,7 @@ fun HomeScreen(
                                         onOpenPdf = onOpenPdf,
                                         onOpenZip = onOpenZip,
                                         onOpenText = onOpenText,
+                                        onOpenHtml = onOpenHtml,
                                         onOpenFolder = onOpenFolder,
                                     )
                                 },
@@ -678,6 +685,7 @@ fun HomeScreen(
                                         onOpenPdf = onOpenPdf,
                                         onOpenZip = onOpenZip,
                                         onOpenText = onOpenText,
+                                        onOpenHtml = onOpenHtml,
                                         onOpenFolder = onOpenFolder,
                                     )
                                 },

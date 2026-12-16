@@ -15,6 +15,7 @@ import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.index.SurgicalExtractResult
 import com.tgdrive.core.download.index.ZipIndexService
+import com.tgdrive.core.download.index.ZipSessionPasswordStore
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.zip.ZipEntryInfo
@@ -64,6 +65,7 @@ data class ZipBrowserUiState(
     val splitMergedPath: String? = null,
     val remotePreviewOnly: Boolean = false,
     val remoteArchiveKey: String? = null,
+    val resolvedChatId: Long = 0L,
 )
 
 @HiltViewModel
@@ -80,6 +82,7 @@ class ZipBrowserViewModel
         private val zipAllExtractor: ZipAllExtractor,
         private val zipIndexService: ZipIndexService,
         private val offlinePinStore: OfflinePinStore,
+        private val zipSessionPasswordStore: ZipSessionPasswordStore,
         val backupCrypto: BackupCrypto,
     ) : ViewModel() {
         private val _state = MutableStateFlow(
@@ -98,9 +101,36 @@ class ZipBrowserViewModel
 
         fun hasCachedPassword(): Boolean = cachedPassword != null
 
+        private fun updateSessionPassword(password: String?) {
+            cachedPassword = password
+            val mid = currentMessageId
+            if (mid != 0L) {
+                if (!password.isNullOrBlank()) {
+                    zipSessionPasswordStore.put(currentChatId, mid, password)
+                } else {
+                    zipSessionPasswordStore.remove(currentChatId, mid)
+                }
+            }
+        }
+
+        private fun syncResolvedChatId(resolved: Long) {
+            if (resolved != 0L) {
+                currentChatId = resolved
+                _state.update { it.copy(resolvedChatId = resolved) }
+                val pwd = cachedPassword
+                val mid = currentMessageId
+                if (!pwd.isNullOrBlank() && mid != 0L) {
+                    zipSessionPasswordStore.put(resolved, mid, pwd)
+                }
+            }
+        }
+
         fun ensureArchiveQueued(chatId: Long, messageId: Long) {
             currentChatId = chatId
             currentMessageId = messageId
+            if (chatId != 0L) {
+                _state.update { it.copy(resolvedChatId = chatId) }
+            }
             if (chatId != 0L) {
                 val pinned = offlinePinStore.getPinnedFilePathSync(chatId, messageId)
                     ?.takeIf { f -> File(f).let { it.isFile && it.length() > 0L } }
@@ -125,7 +155,7 @@ class ZipBrowserViewModel
                             runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == messageId } }.getOrNull()
                         }
                         if (cached != null) {
-                            currentChatId = cached.chatId
+                            syncResolvedChatId(cached.chatId)
                             refreshSplitPartsState(cached.chatId, cached.fileName)
                         }
                     }
@@ -145,7 +175,7 @@ class ZipBrowserViewModel
                 } else {
                     runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == messageId } }.getOrNull()
                 } ?: return@launch
-                currentChatId = cached.chatId
+                syncResolvedChatId(cached.chatId)
                 currentZipName = cached.fileName
                 currentZipEntity = cached
                 isVaultHinted = cached.isEncryptedVault
@@ -197,7 +227,7 @@ class ZipBrowserViewModel
                                     currentZipPath == null &&
                                     cachedPassword == null
                                 ) {
-                                    cachedPassword = saved
+                                    updateSessionPassword(saved)
                                     _state.update {
                                         it.copy(
                                             unlockedPassword = saved,
@@ -251,7 +281,7 @@ class ZipBrowserViewModel
                 } else {
                     runCatching { fileCacheDao.getAllZips().firstOrNull { it.messageId == msgId } }.getOrNull()
                 } ?: return@launch
-                currentChatId = cached.chatId
+                syncResolvedChatId(cached.chatId)
                 currentZipName = cached.fileName
                 if (cached.remoteId.isNotEmpty()) {
                     downloadManager.enqueue(
@@ -300,12 +330,12 @@ class ZipBrowserViewModel
             zipFileName: String = "",
         ) {
             if (currentZipPath != zipPath) {
-                cachedPassword = null
+                updateSessionPassword(null)
                 _state.update { it.copy(unlockedPassword = null) }
             }
             currentZipPath = zipPath
             currentZipName = zipFileName.ifBlank { File(zipPath).name }
-            if (chatId != 0L) currentChatId = chatId
+            if (chatId != 0L) syncResolvedChatId(chatId)
             if (messageId != 0L) currentMessageId = messageId
             viewModelScope.launch(dispatchers.io) {
                 _state.update { it.copy(loading = true, error = null) }
@@ -341,7 +371,7 @@ class ZipBrowserViewModel
                     }
                     val entries = zipLister.listEntries(zipPath)
                     if (resolvedChatId != 0L) {
-                        currentChatId = resolvedChatId
+                        syncResolvedChatId(resolvedChatId)
                         refreshSplitPartsState(resolvedChatId, currentZipName)
                     }
                     if (resolvedChatId != 0L && messageId != 0L) {
@@ -358,7 +388,7 @@ class ZipBrowserViewModel
                     if (hasEncrypted && cachedPassword == null) {
                         val saved = backupCrypto.getVaultPassphrase()
                         if (saved != null && probeZipPassword(zipPath, entries, saved)) {
-                            cachedPassword = saved
+                            updateSessionPassword(saved)
                         }
                     }
                     _state.update {
@@ -640,7 +670,7 @@ class ZipBrowserViewModel
                         if (entryName == null) {
                             val ok = zipIndexService.probeRemoteZipPassword(entity, saved)
                             if (ok) {
-                                cachedPassword = saved
+                                updateSessionPassword(saved)
                                 _state.update {
                                     it.copy(
                                         extractingEntry = null,
@@ -657,7 +687,7 @@ class ZipBrowserViewModel
                             val res = zipIndexService.extractSingleEntrySurgicalResult(entity, entryName, outFile, saved)
                             when (res) {
                                 SurgicalExtractResult.SUCCESS -> {
-                                    cachedPassword = saved
+                                    updateSessionPassword(saved)
                                     _state.update {
                                         it.copy(
                                             extractingEntry = null,
@@ -716,7 +746,7 @@ class ZipBrowserViewModel
                         zipExtractor.extractEntry(zipPath, targetName, outDir, candidate)
                     }.getOrNull()
                     if (extracted != null) {
-                        cachedPassword = candidate
+                        updateSessionPassword(candidate)
                         _state.update {
                             it.copy(
                                 extractingEntry = null,
@@ -781,7 +811,7 @@ class ZipBrowserViewModel
                         when (result) {
                             SurgicalExtractResult.SUCCESS -> {
                                 if (targetEntry?.isEncrypted == true && !effectivePassword.isNullOrBlank()) {
-                                    cachedPassword = effectivePassword
+                                    updateSessionPassword(effectivePassword)
                                 }
                                 _state.update {
                                     it.copy(
@@ -792,7 +822,7 @@ class ZipBrowserViewModel
                                 }
                             }
                             SurgicalExtractResult.WRONG_PASSWORD -> {
-                                if (password == null) cachedPassword = null
+                                if (password == null) updateSessionPassword(null)
                                 _state.update {
                                     it.copy(
                                         extractingEntry = null,
@@ -841,7 +871,7 @@ class ZipBrowserViewModel
                     val outDir = File(appContext.cacheDir, "zip_extracts").apply { mkdirs() }
                     val path = zipExtractor.extractEntry(zipPath, entryName, outDir, effectivePassword)
                     if (path != null) {
-                        if (password != null) cachedPassword = password
+                        if (password != null) updateSessionPassword(password)
                         _state.update {
                             it.copy(
                                 extractingEntry = null,
@@ -850,7 +880,7 @@ class ZipBrowserViewModel
                             )
                         }
                     } else {
-                        if (effectivePassword != null) cachedPassword = null
+                        if (effectivePassword != null) updateSessionPassword(null)
                         _state.update {
                             it.copy(
                                 extractingEntry = null,
@@ -865,7 +895,7 @@ class ZipBrowserViewModel
                 } catch (t: Throwable) {
                     Log.w("ZipBrowser: extractEntry failed", t)
                     if (effectivePassword != null && t.message?.contains("password", ignoreCase = true) == true) {
-                        cachedPassword = null
+                        updateSessionPassword(null)
                     }
                     _state.update {
                         it.copy(
@@ -925,7 +955,7 @@ class ZipBrowserViewModel
                             finalResult = res
                             if (res == SurgicalExtractResult.SUCCESS && outFile.isFile) {
                                 if (!pwd.isNullOrBlank()) {
-                                    cachedPassword = pwd
+                                    updateSessionPassword(pwd)
                                 }
                                 break
                             }
@@ -940,7 +970,7 @@ class ZipBrowserViewModel
                                         _state.update { it.copy(extractingEntry = null) }
                                         withContext(dispatchers.main) { onNeedPassword() }
                                     } else {
-                                        if (password == null) cachedPassword = null
+                                        if (password == null) updateSessionPassword(null)
                                         _state.update {
                                             it.copy(
                                                 extractingEntry = null,
@@ -1030,7 +1060,7 @@ class ZipBrowserViewModel
                         if (found != null) {
                             extractedFile = found
                             if (!pwd.isNullOrBlank()) {
-                                cachedPassword = pwd
+                                updateSessionPassword(pwd)
                             }
                             break
                         }
@@ -1139,7 +1169,7 @@ class ZipBrowserViewModel
                             val res = zipAllExtractor.extractAll(targetZipPath, stageExtractDir, pwd)
                             extractedFiles = res
                             if (!pwd.isNullOrBlank()) {
-                                cachedPassword = pwd
+                                updateSessionPassword(pwd)
                             }
                             break
                         } catch (e: CancellationException) {
@@ -1279,10 +1309,10 @@ class ZipBrowserViewModel
 
         /** Reset state for a fresh ZIP. */
         fun reset() {
+            updateSessionPassword(null)
             currentZipPath = null
             currentZipName = ""
             currentZipEntity = null
-            cachedPassword = null
             isVaultHinted = false
             _state.value = ZipBrowserUiState(hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase())
         }
@@ -1334,7 +1364,7 @@ class ZipBrowserViewModel
                     val entity = resolveCurrentZipEntity() ?: return@launch
                     val ok = zipIndexService.probeRemoteZipPassword(entity, pwd)
                     if (ok) {
-                        cachedPassword = pwd
+                        updateSessionPassword(pwd)
                         _state.update { it.copy(unlockedPassword = pwd, error = null) }
                     } else {
                         _state.update { it.copy(error = "Incorrect password for previews") }
@@ -1345,7 +1375,7 @@ class ZipBrowserViewModel
             viewModelScope.launch(dispatchers.io) {
                 val ok = probeZipPassword(zipPath, _state.value.entries, pwd)
                 if (ok) {
-                    cachedPassword = pwd
+                    updateSessionPassword(pwd)
                     _state.update { it.copy(unlockedPassword = pwd, error = null) }
                 } else {
                     _state.update { it.copy(error = "Incorrect password for previews") }
@@ -1361,7 +1391,7 @@ class ZipBrowserViewModel
                     val saved = backupCrypto.getVaultPassphrase()
                     val entity = resolveCurrentZipEntity()
                     if (saved != null && entity != null && zipIndexService.probeRemoteZipPassword(entity, saved)) {
-                        cachedPassword = saved
+                        updateSessionPassword(saved)
                         _state.update { it.copy(unlockedPassword = saved, error = null) }
                         return@launch
                     }
@@ -1372,7 +1402,7 @@ class ZipBrowserViewModel
             viewModelScope.launch(dispatchers.io) {
                 val saved = backupCrypto.getVaultPassphrase()
                 if (saved != null && probeZipPassword(zipPath, _state.value.entries, saved)) {
-                    cachedPassword = saved
+                    updateSessionPassword(saved)
                     _state.update { it.copy(unlockedPassword = saved, error = null) }
                     return@launch
                 }
@@ -1425,7 +1455,7 @@ class ZipBrowserViewModel
                             }
                             when (extractResult) {
                                 SurgicalExtractResult.SUCCESS -> {
-                                    cachedPassword = activePassword
+                                    updateSessionPassword(activePassword)
                                     val extractedList = ArrayList<Pair<Int, String>>()
                                     for (i in orderedSiblings.indices) {
                                         if (i == targetIdx) {
@@ -1453,7 +1483,7 @@ class ZipBrowserViewModel
                                 }
                                 SurgicalExtractResult.WRONG_PASSWORD -> {
                                     if (!autoTryingVault) {
-                                        cachedPassword = null
+                                        updateSessionPassword(null)
                                         _state.update {
                                             it.copy(
                                                 extractingEntry = null,
@@ -1567,7 +1597,7 @@ class ZipBrowserViewModel
                         val saved = backupCrypto.getVaultPassphrase()
                         if (saved != null && probeZipPassword(zipPath, _state.value.entries, saved)) {
                             activePassword = saved
-                            cachedPassword = saved
+                            updateSessionPassword(saved)
                         }
                         if (activePassword == null) {
                             _state.update { it.copy(extractingEntry = null) }

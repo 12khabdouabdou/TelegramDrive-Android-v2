@@ -11,6 +11,7 @@ import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.index.SurgicalExtractResult
 import com.tgdrive.core.download.index.ZipIndexService
+import com.tgdrive.core.download.index.ZipSessionPasswordStore
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.KeystoreHelper
 import com.tgdrive.core.telegram.TelegramClient
@@ -42,6 +43,7 @@ class ZipBrowserViewModelTest {
     private val zipUploader: TestZipUploader = TestZipUploader()
     private val zipIndexService: ZipIndexService = mockk(relaxed = true)
     private val offlinePinStore: OfflinePinStore = mockk(relaxed = true)
+    private val zipSessionPasswordStore: ZipSessionPasswordStore = ZipSessionPasswordStore()
     private val keystoreHelper: KeystoreHelper = mockk(relaxed = true)
     private val backupCrypto: BackupCrypto = BackupCrypto(keystoreHelper)
     private val cacheDir: File = createTempDir(prefix = "ziptest")
@@ -62,6 +64,7 @@ class ZipBrowserViewModelTest {
         // Reset shared test double state between tests (PER_CLASS instance
         // would otherwise leak setEntries / setExtractFailure across tests).
         zipUploader.reset()
+        zipSessionPasswordStore.clear()
         cacheDir.mkdirs()
         io.mockk.every { appContext.cacheDir } returns cacheDir
         val store = mutableMapOf<String, String>()
@@ -570,6 +573,49 @@ class ZipBrowserViewModelTest {
             assertThat(thumbOut.readBytes()).isEqualTo(byteArrayOf(9, 8, 7))
         }
 
+    @Test
+    fun `unlockPreviews persists password in session store and resolves chatId`() =
+        runTest {
+            val cached = FileCacheEntity(
+                messageId = 401L,
+                chatId = 55L,
+                fileName = "site.zip",
+                fileSize = 1024L,
+                mimeType = "application/zip",
+                thumbnailPath = null,
+                remoteId = "rem_401",
+                date = 1000L,
+            )
+            val entries = listOf(
+                ZipEntryInfo(
+                    name = "index.html",
+                    isDirectory = false,
+                    compressedSize = 100L,
+                    uncompressedSize = 200L,
+                    isEncrypted = true,
+                ),
+            )
+            every { offlinePinStore.getPinnedFilePathSync(55L, 401L) } returns null
+            every { downloadManager.findItem(0L, 401L) } returns null
+            every { downloadManager.findItem(55L, 401L) } returns null
+            coEvery { fileCacheDao.getById(0L, 401L) } returns null
+            coEvery { fileCacheDao.getAllZips() } returns listOf(cached)
+            coEvery { zipIndexService.getCachedOrPeekRemoteEntries(cached) } returns entries
+            coEvery { zipIndexService.probeRemoteZipPassword(cached, "zip-secret") } returns true
+
+            val vm = newViewModel()
+            vm.ensureArchiveQueued(chatId = 0L, messageId = 401L)
+            advanceUntilIdle()
+
+            assertThat(vm.state.value.resolvedChatId).isEqualTo(55L)
+
+            vm.unlockPreviews("zip-secret")
+            advanceUntilIdle()
+
+            assertThat(vm.state.value.unlockedPassword).isEqualTo("zip-secret")
+            assertThat(zipSessionPasswordStore.get(55L, 401L)).isEqualTo("zip-secret")
+        }
+
     private fun newViewModel(): ZipBrowserViewModel =
         ZipBrowserViewModel(
             telegramClient = telegramClient,
@@ -582,6 +628,7 @@ class ZipBrowserViewModelTest {
             zipExtractor = zipUploader,
             zipAllExtractor = zipUploader,
             offlinePinStore = offlinePinStore,
+            zipSessionPasswordStore = zipSessionPasswordStore,
             backupCrypto = backupCrypto,
         )
 }

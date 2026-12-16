@@ -175,4 +175,21 @@
     <string name="player_download_resume">Resume download</string>
     <string name="player_video_encrypted_error">Encrypted video must be decrypted before playback</string>
     <string name="player_pdf_ocr_cancel">Cancel scan</string>
+    <string name="player_html_default_title">Web Page</string>
+    <string name="player_html_loading">Loading from Telegram…</string>
+    <string name="player_html_mode_offline">Telegram-only</string>
+    <string name="player_html_mode_external">External allowed</string>
+    <string name="player_html_blocked_count">%d blocked</string>
+    <string name="player_html_missing_count">%d missing</string>
+    <string name="player_html_view_source">View Source</string>
+    <string name="player_html_reload">Reload</string>
+    <string name="player_html_more">More options</string>
+    <string name="player_html_allow_external">Allow external links/CDNs</string>
+    <string name="player_html_enable_js">JavaScript</string>
+    <string name="player_html_zip_password_title">Encrypted Archive</string>
+    <string name="player_html_zip_password_desc">Enter the ZIP password to load this HTML page and its linked assets.</string>
+    <string name="player_html_zip_password_hint">Password</string>
+    <string name="player_html_cancel">Cancel</string>
+    <string name="player_html_use_passvault">Use PassVault</string>
+    <string name="player_html_unlock">Unlock</string>
 </resources>

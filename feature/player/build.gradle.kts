@@ -26,9 +26,13 @@ dependencies {
     implementation(project(":core:telegram"))
     implementation(project(":core:db"))
     implementation(project(":core:download"))
+    implementation(project(":core:security"))
+    implementation(project(":core:zip"))
     implementation(project(":core:audio"))
     implementation(project(":core:ui"))
     implementation(project(":designsystem"))
+
+    implementation(libs.zip4j)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -55,6 +59,7 @@ dependencies {
 
     testImplementation(libs.junit5.jupiter.api)
     testImplementation(libs.junit5.jupiter.engine)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.truth)
     testImplementation(libs.org.json)

@@ -15,6 +15,7 @@ import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.FolderAccessRole
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.datastore.FileSort
@@ -657,13 +658,19 @@ class VaultViewModel @Inject constructor(
         onOpenImage: (Long, Long) -> Unit,
         onOpenPdf: (Long, Long) -> Unit,
         onOpenText: (Long, Long) -> Unit,
+        onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     ) {
         val bucket = classifyFile(item.mimeType, item.fileName)
         val isZipArchive = !BackupCrypto.isEncryptedFileName(item.fileName) &&
             bucket == FileBucket.ARCHIVES &&
             item.fileName.endsWith(".zip", ignoreCase = true)
         if (!isZipArchive && (item.isEncryptedVault || BackupCrypto.isEncryptedFileName(item.fileName))) {
-            startDecryptFlow(item)
+            val logicalPlain = BackupCrypto.stripEncryptedExtension(item.fileName)
+            if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
+                onOpenHtml(item.chatId, item.messageId)
+            } else {
+                startDecryptFlow(item)
+            }
             return
         }
         val local = getLocalPath(item.chatId, item.messageId)
@@ -684,6 +691,9 @@ class VaultViewModel @Inject constructor(
             bucket == FileBucket.PDF -> {
                 enqueueIfMissing()
                 onOpenPdf(item.chatId, item.messageId)
+            }
+            isHtmlFile(item.mimeType, item.fileName) -> {
+                onOpenHtml(item.chatId, item.messageId)
             }
             isTextPreviewable(item.mimeType, item.fileName) -> {
                 enqueueIfMissing()

@@ -101,6 +101,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.Log
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.zip.ZipEntryInfo
@@ -148,6 +149,8 @@ fun ZipBrowserScreen(
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
+    onOpenZipHtml: (Long, Long, String, String?) -> Unit = { _, _, _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     vm: ZipBrowserViewModel = hiltViewModel(),
 ) {
@@ -182,6 +185,7 @@ fun ZipBrowserScreen(
     var passwordForExtractAll by remember { mutableStateOf(false) }
     var passwordForSaveEntry by remember { mutableStateOf(false) }
     var passwordForPreviewsOnly by remember { mutableStateOf(false) }
+    var pendingHtmlEntry by remember { mutableStateOf<String?>(null) }
     var imageViewerPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var imageViewerInitialIndex by remember { mutableStateOf(0) }
 
@@ -238,6 +242,7 @@ fun ZipBrowserScreen(
             is ExtractedFileRoute.AudioPlay -> onPlayLocalAudio(route.localPath, route.fileName)
             is ExtractedFileRoute.PdfView -> onOpenLocalPdf(route.localPath, route.fileName)
             is ExtractedFileRoute.TextView -> onOpenLocalText(route.localPath, route.fileName)
+            is ExtractedFileRoute.HtmlView -> onOpenLocalHtml(route.localPath, route.fileName)
             is ExtractedFileRoute.External -> {
                 if (!openExternal(context, file, route.mimeType)) {
                     scope.launch { snackbarHostState.showSnackbar(noViewerMsg) }
@@ -251,6 +256,17 @@ fun ZipBrowserScreen(
         vm.clearImageViewerData()
         imageViewerPaths = data.paths
         imageViewerInitialIndex = data.initialIndex
+    }
+
+    LaunchedEffect(state.unlockedPassword, pendingHtmlEntry) {
+        val htmlEntry = pendingHtmlEntry ?: return@LaunchedEffect
+        if (state.unlockedPassword != null) {
+            pendingHtmlEntry = null
+            showPasswordDialog = null
+            passwordForPreviewsOnly = false
+            val resolvedChat = state.resolvedChatId.takeIf { it != 0L } ?: chatId
+            onOpenZipHtml(resolvedChat, messageId, htmlEntry, localPath)
+        }
     }
 
     val visibleItems =
@@ -356,6 +372,7 @@ fun ZipBrowserScreen(
                                 IconButton(
                                     onClick = {
                                         passwordForExtractAll = false
+                                        pendingHtmlEntry = null
                                         vm.extractAllToDownloads(
                                             onNeedPassword = {
                                                 passwordForExtractAll = true
@@ -455,6 +472,7 @@ fun ZipBrowserScreen(
                                 onClick = {
                                     passwordForExtractAll = false
                                     passwordForPreviewsOnly = true
+                                    pendingHtmlEntry = null
                                     showPasswordDialog = downloadItem?.fileName ?: "archive.zip"
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -667,8 +685,24 @@ fun ZipBrowserScreen(
                                 passwordForExtractAll = false
                                 passwordForSaveEntry = false
                                 passwordForPreviewsOnly = false
+                                pendingHtmlEntry = null
                                 val ext = entry.name.substringAfterLast('.', "").lowercase()
-                                if (ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")) {
+                                val imageExts = setOf(
+                                    "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif",
+                                )
+                                val canOpenZipHtml = !entry.isEncrypted ||
+                                    state.unlockedPassword != null ||
+                                    vm.hasCachedPassword()
+                                if (isHtmlFile(null, entry.name)) {
+                                    if (canOpenZipHtml) {
+                                        val resolvedChat = state.resolvedChatId.takeIf { it != 0L } ?: chatId
+                                        onOpenZipHtml(resolvedChat, messageId, entry.name, localPath)
+                                    } else {
+                                        pendingHtmlEntry = entry.name
+                                        passwordForPreviewsOnly = true
+                                        showPasswordDialog = entry.name
+                                    }
+                                } else if (ext in imageExts) {
                                     val siblingImages = visibleItems
                                         .filterIsInstance<ZipBrowserItem.FileNode>()
                                         .map { it.entry }
@@ -690,6 +724,7 @@ fun ZipBrowserScreen(
                                 passwordForExtractAll = false
                                 passwordForPreviewsOnly = false
                                 passwordForSaveEntry = false
+                                pendingHtmlEntry = null
                                 vm.extractSingleEntryToDownloads(entry.name) {
                                     passwordForSaveEntry = true
                                     showPasswordDialog = entry.name
@@ -741,7 +776,7 @@ fun ZipBrowserScreen(
                         showPasswordDialog = null
                         if (passwordForPreviewsOnly) {
                             passwordForPreviewsOnly = false
-                            if (pwd != null) vm.unlockPreviews(pwd)
+                            if (pwd != null) vm.unlockPreviews(pwd) else pendingHtmlEntry = null
                         } else if (passwordForExtractAll) {
                             passwordForExtractAll = false
                             vm.extractAllToDownloads(pwd)
@@ -757,6 +792,7 @@ fun ZipBrowserScreen(
                         passwordForExtractAll = false
                         passwordForSaveEntry = false
                         passwordForPreviewsOnly = false
+                        pendingHtmlEntry = null
                         showPasswordDialog = null
                     },
                 )

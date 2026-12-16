@@ -1,5 +1,6 @@
 package com.tgdrive.feature.browser
 
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 
 /**
@@ -9,6 +10,7 @@ import com.tgdrive.core.common.isTextPreviewable
  * - [VideoView] -> in-app Media3 ExoPlayer video player
  * - [AudioPlay] -> in-app Media3 ExoPlayer persistent audio player bar
  * - [PdfView] -> in-app PdfRenderer viewer
+ * - [HtmlView] -> in-app WebView renderer for HTML pages
  * - [TextView] -> in-app text/code/log viewer
  * - [External] -> fallback via [android.content.Intent.ACTION_VIEW] + FileProvider
  */
@@ -27,6 +29,11 @@ sealed interface ExtractedFileRoute {
     ) : ExtractedFileRoute
 
     data class PdfView(
+        val localPath: String,
+        val fileName: String,
+    ) : ExtractedFileRoute
+
+    data class HtmlView(
         val localPath: String,
         val fileName: String,
     ) : ExtractedFileRoute
@@ -61,6 +68,7 @@ fun routeForExtractedFile(
         ext in VIDEO_EXTS -> ExtractedFileRoute.VideoView(localPath)
         ext in AUDIO_EXTS -> ExtractedFileRoute.AudioPlay(localPath, fileName)
         ext == "pdf" -> ExtractedFileRoute.PdfView(localPath, fileName)
+        isHtmlFile(null, fileName) -> ExtractedFileRoute.HtmlView(localPath, fileName)
         isTextPreviewable(null, fileName) -> ExtractedFileRoute.TextView(localPath, fileName)
         else -> ExtractedFileRoute.External(localPath, guessMimeFromName(fileName))
     }
@@ -87,6 +95,10 @@ internal fun guessMimeFromName(name: String): String {
         "wav" -> "audio/wav"
         "flac" -> "audio/flac"
         "pdf" -> "application/pdf"
+        "html", "htm" -> "text/html"
+        "css" -> "text/css"
+        "js" -> "application/javascript"
+        "svg" -> "image/svg+xml"
         "txt", "md" -> "text/plain"
         "json" -> "application/json"
         "zip" -> "application/zip"

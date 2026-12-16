@@ -137,9 +137,11 @@ fun VaultScreen(
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     vm: VaultViewModel = hiltViewModel(),
 ) {
@@ -225,6 +227,7 @@ fun VaultScreen(
         onPlayLocalAudio = onPlayLocalAudio,
         onOpenLocalPdf = onOpenLocalPdf,
         onOpenLocalText = onOpenLocalText,
+        onOpenLocalHtml = onOpenLocalHtml,
         onNoAppFound = { snackbarHostState.showSnackbar(noAppMsg) },
     )
 
@@ -690,6 +693,7 @@ fun VaultScreen(
                                                 onOpenImage = onOpenImage,
                                                 onOpenPdf = onOpenPdf,
                                                 onOpenText = onOpenText,
+                                                onOpenHtml = onOpenHtml,
                                             )
                                         }
                                     },
@@ -734,6 +738,7 @@ fun VaultScreen(
                                                 onOpenImage = onOpenImage,
                                                 onOpenPdf = onOpenPdf,
                                                 onOpenText = onOpenText,
+                                                onOpenHtml = onOpenHtml,
                                             )
                                         }
                                     },

@@ -101,6 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.BatchExportErrorKind
@@ -248,6 +249,7 @@ fun DownloadListScreen(
     onOpenLocalVideo: ((String) -> Unit)? = null,
     onOpenLocalPdf: ((String, String) -> Unit)? = null,
     onOpenLocalText: ((String, String) -> Unit)? = null,
+    onOpenLocalHtml: ((String, String) -> Unit)? = null,
     onPlayLocalAudio: ((String, String) -> Unit)? = null,
     vm: DownloadListViewModel = hiltViewModel(),
 ) {
@@ -376,6 +378,7 @@ fun DownloadListScreen(
         val isAudio = resolvedMime.startsWith("audio/", ignoreCase = true) ||
             ext in setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff")
         val isPdf = resolvedMime.equals("application/pdf", ignoreCase = true) || ext == "pdf"
+        val isHtml = isHtmlFile(resolvedMime, displayName)
         val isText = isTextPreviewable(resolvedMime, displayName)
         when {
             isVideo && onOpenLocalVideo != null -> {
@@ -388,6 +391,10 @@ fun DownloadListScreen(
             }
             isPdf && onOpenLocalPdf != null -> {
                 onOpenLocalPdf(file.absolutePath, displayName)
+                return
+            }
+            isHtml && onOpenLocalHtml != null -> {
+                onOpenLocalHtml(file.absolutePath, displayName)
                 return
             }
             isText && onOpenLocalText != null -> {

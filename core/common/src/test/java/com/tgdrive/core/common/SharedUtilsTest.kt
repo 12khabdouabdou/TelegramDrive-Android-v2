@@ -49,4 +49,25 @@ class SharedUtilsTest {
             .isEqualTo("Archive/sub_dir/nested_folder")
         assertThat(PublicDownloadsExporter.sanitizeSubDirectory("./../..")).isEmpty()
     }
+
+    @Test
+    fun `isHtmlFile detects html htm xhtml extensions and html mime types`() {
+        assertThat(isHtmlFile(null, "index.html")).isTrue()
+        assertThat(isHtmlFile(null, "sub/PAGE.HTM")).isTrue()
+        assertThat(isHtmlFile(null, "doc.xhtml")).isTrue()
+        assertThat(isHtmlFile("text/html", "download")).isTrue()
+        assertThat(isHtmlFile("application/xhtml+xml", "feed")).isTrue()
+        assertThat(isHtmlFile("text/plain", "notes.txt")).isFalse()
+        assertThat(isHtmlFile("text/css", "style.css")).isFalse()
+        assertThat(isHtmlFile("application/javascript", "app.js")).isFalse()
+        assertThat(isHtmlFile(null, "index.html.tgenc")).isFalse()
+    }
+
+    @Test
+    fun `isTextPreviewable remains true for html source viewing`() {
+        assertThat(isTextPreviewable(null, "index.html")).isTrue()
+        assertThat(isTextPreviewable(null, "page.htm")).isTrue()
+        assertThat(isTextPreviewable(null, "app.js")).isTrue()
+        assertThat(isTextPreviewable(null, "photo.png")).isFalse()
+    }
 }

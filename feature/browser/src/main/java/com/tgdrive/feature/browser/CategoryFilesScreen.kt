@@ -78,6 +78,7 @@ import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
@@ -387,6 +388,7 @@ class CategoryFilesViewModel @Inject constructor(
         onOpenPdf: (Long, Long) -> Unit,
         onOpenZip: (Long, Long) -> Unit,
         onOpenText: (Long, Long) -> Unit,
+        onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
         onOpenFolder: (Long, String) -> Unit,
     ) {
         viewModelScope.launch(dispatchers.io) {
@@ -397,7 +399,12 @@ class CategoryFilesViewModel @Inject constructor(
             bucket == FileBucket.ARCHIVES &&
             file.fileName.endsWith(".zip", ignoreCase = true)
         if (!isZipArchive && (file.isEncryptedVault || BackupCrypto.isEncryptedFileName(file.fileName))) {
-            startDecryptFlow(file)
+            val logicalPlain = BackupCrypto.stripEncryptedExtension(file.fileName)
+            if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
+                onOpenHtml(file.chatId, file.messageId)
+            } else {
+                startDecryptFlow(file)
+            }
             return
         }
         val needsDownload = quickFileActions.resolveLocalPath(file) == null
@@ -431,6 +438,9 @@ class CategoryFilesViewModel @Inject constructor(
             bucket == FileBucket.PDF -> {
                 enqueueIfNeeded()
                 onOpenPdf(file.chatId, file.messageId)
+            }
+            isHtmlFile(file.mimeType, file.fileName) -> {
+                onOpenHtml(file.chatId, file.messageId)
             }
             isTextPreviewable(file.mimeType, file.fileName) -> {
                 enqueueIfNeeded()
@@ -555,10 +565,12 @@ fun CategoryFilesScreen(
     onOpenPdf: (Long, Long) -> Unit,
     onOpenZip: (Long, Long) -> Unit,
     onOpenText: (Long, Long) -> Unit,
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenFolder: (Long, String) -> Unit,
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     vm: CategoryFilesViewModel = hiltViewModel(),
 ) {
@@ -606,6 +618,7 @@ fun CategoryFilesScreen(
         onPlayLocalAudio = onPlayLocalAudio,
         onOpenLocalPdf = onOpenLocalPdf,
         onOpenLocalText = onOpenLocalText,
+        onOpenLocalHtml = onOpenLocalHtml,
         onNoAppFound = { vm.showMessage(noAppMsg) },
     )
 
@@ -836,6 +849,7 @@ fun CategoryFilesScreen(
                                     onOpenPdf = onOpenPdf,
                                     onOpenZip = onOpenZip,
                                     onOpenText = onOpenText,
+                                    onOpenHtml = onOpenHtml,
                                     onOpenFolder = onOpenFolder,
                                 )
                             }
@@ -881,6 +895,7 @@ fun CategoryFilesScreen(
                                     onOpenPdf = onOpenPdf,
                                     onOpenZip = onOpenZip,
                                     onOpenText = onOpenText,
+                                    onOpenHtml = onOpenHtml,
                                     onOpenFolder = onOpenFolder,
                                 )
                             }

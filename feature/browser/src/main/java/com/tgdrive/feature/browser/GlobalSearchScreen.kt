@@ -109,10 +109,12 @@ fun GlobalSearchScreen(
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenZipEntry: (chatId: Long, zipMessageId: Long, entryPath: String) -> Unit = { _, _, _ -> },
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     initialQuery: String = "",
     vm: GlobalSearchViewModel = hiltViewModel(),
@@ -162,6 +164,7 @@ fun GlobalSearchScreen(
         onPlayLocalAudio = onPlayLocalAudio,
         onOpenLocalPdf = onOpenLocalPdf,
         onOpenLocalText = onOpenLocalText,
+        onOpenLocalHtml = onOpenLocalHtml,
         onNoAppFound = { vm.showMessage(noAppMsg) },
     )
 
@@ -656,6 +659,7 @@ fun GlobalSearchScreen(
                                                     onOpenPdf = onOpenPdf,
                                                     onOpenZip = onOpenZip,
                                                     onOpenText = onOpenText,
+                                                    onOpenHtml = onOpenHtml,
                                                     onOpenFolder = onOpenFolder,
                                                 )
                                             },

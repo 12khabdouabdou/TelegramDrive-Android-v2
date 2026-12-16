@@ -36,6 +36,17 @@ class ExtractedFileRouterTest {
     }
 
     @Test
+    fun `html extensions route to in-app HtmlView`() {
+        listOf("index.html", "page.htm", "doc.XHTML").forEach { name ->
+            val route = routeForExtractedFile(name, "/tmp/$name")
+            assertThat(route).isInstanceOf(ExtractedFileRoute.HtmlView::class.java)
+            val html = route as ExtractedFileRoute.HtmlView
+            assertThat(html.localPath).isEqualTo("/tmp/$name")
+            assertThat(html.fileName).isEqualTo(name)
+        }
+    }
+
+    @Test
     fun `text extensions route to in-app TextView`() {
         listOf("notes.txt", "readme.md", "config.json", "Main.kt").forEach { name ->
             val route = routeForExtractedFile(name, "/tmp/$name") as ExtractedFileRoute.TextView

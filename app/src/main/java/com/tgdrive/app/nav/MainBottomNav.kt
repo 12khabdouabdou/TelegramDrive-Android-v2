@@ -150,6 +150,7 @@ fun MainBottomNav(
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenTimelineImage: (Long, Long, String?) -> Unit = { chatId, msgId, _ -> onOpenImage(chatId, msgId) },
@@ -157,6 +158,7 @@ fun MainBottomNav(
     onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenZipEntry: (Long, Long, String) -> Unit = { chatId, msgId, _ -> onOpenZip(chatId, msgId) },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenHistory: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -225,6 +227,7 @@ fun MainBottomNav(
     val onOpenLocalVideoState by rememberUpdatedState(onOpenLocalVideo)
     val onOpenLocalPdfState by rememberUpdatedState(onOpenLocalPdf)
     val onOpenLocalTextState by rememberUpdatedState(onOpenLocalText)
+    val onOpenLocalHtmlState by rememberUpdatedState(onOpenLocalHtml)
     val onPlayLocalAudioState by rememberUpdatedState(onPlayLocalAudio)
     val onOpenImageState by rememberUpdatedState(onOpenImage)
     val onOpenTimelineImageState by rememberUpdatedState(onOpenTimelineImage)
@@ -232,6 +235,7 @@ fun MainBottomNav(
     val onOpenZipState by rememberUpdatedState(onOpenZip)
     val onOpenZipEntryState by rememberUpdatedState(onOpenZipEntry)
     val onOpenTextState by rememberUpdatedState(onOpenText)
+    val onOpenHtmlState by rememberUpdatedState(onOpenHtml)
     val onOpenHistoryState by rememberUpdatedState(onOpenHistory)
     val onOpenSettingsState by rememberUpdatedState(onOpenSettings)
     val onOpenTrashState by rememberUpdatedState(onOpenTrash)
@@ -289,9 +293,11 @@ fun MainBottomNav(
                     onOpenPdf = { c, m -> onOpenPdfState(c, m) },
                     onOpenZip = { c, m -> onOpenZipState(c, m) },
                     onOpenText = { c, m -> onOpenTextState(c, m) },
+                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
                     onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
                     onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
                     onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
+                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
                     onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
                     onOpenAnalytics = { nav.navigate("analytics") },
                     onOpenSearch = { nav.navigate("search") },
@@ -326,6 +332,7 @@ fun MainBottomNav(
                     onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
                     onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
                     onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
+                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
                     onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
                 )
             }
@@ -379,10 +386,12 @@ fun MainBottomNav(
                     onOpenPdf = { c, m -> onOpenPdfState(c, m) },
                     onOpenZip = { c, m -> onOpenZipState(c, m) },
                     onOpenText = { c, m -> onOpenTextState(c, m) },
+                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
                     onOpenZipEntry = { c, m, e -> onOpenZipEntryState(c, m, e) },
                     onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
                     onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
                     onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
+                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
                     onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
                 )
             }
@@ -401,12 +410,14 @@ fun MainBottomNav(
                     onOpenPdf = { c, m -> onOpenPdfState(c, m) },
                     onOpenZip = { c, m -> onOpenZipState(c, m) },
                     onOpenText = { c, m -> onOpenTextState(c, m) },
+                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
                     onOpenFolder = { chatId, folderTitle ->
                         nav.navigate("folder/$chatId/${Uri.encode(folderTitle)}")
                     },
                     onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
                     onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
                     onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
+                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
                     onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
                 )
             }
@@ -440,11 +451,13 @@ fun MainBottomNav(
                     onOpenLocalVideo = { p -> onOpenLocalVideoState(p) },
                     onOpenLocalPdf = { p, t -> onOpenLocalPdfState(p, t) },
                     onOpenLocalText = { p, t -> onOpenLocalTextState(p, t) },
+                    onOpenLocalHtml = { p, t -> onOpenLocalHtmlState(p, t) },
                     onPlayLocalAudio = { p, n -> onPlayLocalAudioState(p, n) },
                     onOpenImage = { c, m -> onOpenImageState(c, m) },
                     onOpenPdf = { c, m -> onOpenPdfState(c, m) },
                     onOpenZip = { c, m -> onOpenZipState(c, m) },
                     onOpenText = { c, m -> onOpenTextState(c, m) },
+                    onOpenHtml = { c, m -> onOpenHtmlState(c, m) },
                     onOpenTransfers = { navigateToTab(nav, Tab.TRANSFERS.route) },
                     onBack = { nav.popBackStack() },
                 )

@@ -40,6 +40,7 @@ import com.tgdrive.feature.player.ImagePlayerScreen
 import com.tgdrive.feature.player.PdfViewerScreen
 import com.tgdrive.feature.player.TextViewerScreen
 import com.tgdrive.feature.player.VideoPlayerScreen
+import com.tgdrive.feature.player.html.HtmlViewerScreen
 import com.tgdrive.feature.settings.AboutScreen
 import com.tgdrive.feature.settings.CacheSettingsScreen
 import com.tgdrive.feature.settings.SettingsScreen
@@ -119,6 +120,17 @@ fun RootNavHost(
         val openLocalText: (String, String) -> Unit = { path, title ->
             nav.navigate("local_text?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
         }
+        val openHtml: (Long, Long) -> Unit = { chatId, msgId ->
+            nav.navigate("html/$msgId?chatId=$chatId")
+        }
+        val openLocalHtml: (String, String) -> Unit = { path, title ->
+            nav.navigate("local_html?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
+        }
+        val openZipHtml: (Long, Long, String, String?) -> Unit = { chatId, msgId, entry, localZipPath ->
+            val encEntry = Uri.encode(entry)
+            val encLocal = Uri.encode(localZipPath.orEmpty())
+            nav.navigate("zip_html/$msgId?chatId=$chatId&entry=$encEntry&localZip=$encLocal")
+        }
         val playLocalAudio: (String, String) -> Unit = { path, name ->
             rootVm.playLocalAudio(path, name)
         }
@@ -162,6 +174,8 @@ fun RootNavHost(
                         nav.navigate("zip/$zipMsgId?chatId=$chatId&entry=${Uri.encode(entryPath)}")
                     },
                     onOpenText = { chatId, msgId -> nav.navigate("text/$msgId?chatId=$chatId") },
+                    onOpenHtml = openHtml,
+                    onOpenLocalHtml = openLocalHtml,
                     onOpenHistory = { nav.navigate("history") },
                     onOpenDownloads = { nav.navigate("downloads") },
                     onOpenSettings = { nav.navigate("settings") },
@@ -305,9 +319,11 @@ fun RootNavHost(
                     onOpenImage = { chatId, msgId -> nav.navigate("image/$msgId?chatId=$chatId") },
                     onOpenPdf = { chatId, msgId -> nav.navigate("pdf/$msgId?chatId=$chatId") },
                     onOpenText = { chatId, msgId -> nav.navigate("text/$msgId?chatId=$chatId") },
+                    onOpenHtml = openHtml,
                     onOpenLocalVideo = openLocalVideo,
                     onOpenLocalPdf = openLocalPdf,
                     onOpenLocalText = openLocalText,
+                    onOpenLocalHtml = openLocalHtml,
                     onPlayLocalAudio = playLocalAudio,
                 )
             }
@@ -375,6 +391,96 @@ fun RootNavHost(
             }
 
             composable(
+                "html/{msgId}?chatId={chatId}",
+                arguments = listOf(
+                    navArgument("msgId") { type = NavType.LongType },
+                    navArgument("chatId") {
+                        type = NavType.LongType
+                        defaultValue = 0L
+                    },
+                ),
+            ) { entry ->
+                val msgId = entry.arguments?.getLong("msgId") ?: return@composable
+                val chatId = entry.arguments?.getLong("chatId") ?: 0L
+                HtmlViewerScreen(
+                    chatId = chatId,
+                    messageId = msgId,
+                    onOpenChannelSource = { c, m -> nav.navigate("text/$m?chatId=$c") },
+                    onOpenLocalSource = openLocalText,
+                    onBack = { nav.popBackStack() },
+                )
+            }
+
+            composable(
+                "zip_html/{msgId}?chatId={chatId}&entry={entry}&localZip={localZip}",
+                arguments = listOf(
+                    navArgument("msgId") { type = NavType.LongType },
+                    navArgument("chatId") {
+                        type = NavType.LongType
+                        defaultValue = 0L
+                    },
+                    navArgument("entry") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("localZip") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
+            ) { entry ->
+                val msgId = entry.arguments?.getLong("msgId") ?: return@composable
+                val chatId = entry.arguments?.getLong("chatId") ?: 0L
+                val entryPath = entry.arguments?.getString("entry").orEmpty()
+                val localZip = entry.arguments?.getString("localZip").orEmpty().takeIf { it.isNotBlank() }
+                if (entryPath.isBlank()) {
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
+                    HtmlViewerScreen(
+                        chatId = chatId,
+                        zipMessageId = msgId,
+                        zipEntryPath = entryPath,
+                        localZipPath = localZip,
+                        onOpenLocalSource = openLocalText,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+            }
+
+            composable(
+                "local_html?path={path}&title={title}",
+                arguments = listOf(
+                    navArgument("path") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("title") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
+            ) { entry ->
+                val path = entry.arguments?.getString("path").orEmpty()
+                val title = entry.arguments?.getString("title").orEmpty().takeIf { it.isNotBlank() }
+                if (path.isBlank()) {
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
+                    DisposableEffect(path) {
+                        onDispose { rootVm.onTempViewerClosed(path) }
+                    }
+                    HtmlViewerScreen(
+                        initialLocalPath = path,
+                        initialTitle = title,
+                        onOpenLocalSource = openLocalText,
+                        onBack = {
+                            rootVm.onTempViewerClosed(path)
+                            nav.popBackStack()
+                        },
+                    )
+                }
+            }
+
+            composable(
                 "zip/{msgId}?chatId={chatId}&entry={entry}",
                 arguments = listOf(
                     navArgument("msgId") { type = NavType.LongType },
@@ -398,6 +504,8 @@ fun RootNavHost(
                     onOpenLocalVideo = openLocalVideo,
                     onOpenLocalPdf = openLocalPdf,
                     onOpenLocalText = openLocalText,
+                    onOpenLocalHtml = openLocalHtml,
+                    onOpenZipHtml = openZipHtml,
                     onPlayLocalAudio = playLocalAudio,
                     onBack = { nav.popBackStack() },
                 )
@@ -410,6 +518,7 @@ fun RootNavHost(
                     onOpenLocalVideo = openLocalVideo,
                     onOpenLocalPdf = openLocalPdf,
                     onOpenLocalText = openLocalText,
+                    onOpenLocalHtml = openLocalHtml,
                     onPlayLocalAudio = playLocalAudio,
                 )
             }
@@ -454,7 +563,10 @@ fun RootNavHost(
             currentRoute.startsWith("pdf/") ||
             currentRoute.startsWith("local_pdf") ||
             currentRoute.startsWith("text/") ||
-            currentRoute.startsWith("local_text")
+            currentRoute.startsWith("local_text") ||
+            currentRoute.startsWith("html/") ||
+            currentRoute.startsWith("zip_html/") ||
+            currentRoute.startsWith("local_html")
         )
     AudioPlayerScaffold(
         showMiniPlayer = state.isAuthorized && currentRoute != "main" && !isFullscreenMedia,

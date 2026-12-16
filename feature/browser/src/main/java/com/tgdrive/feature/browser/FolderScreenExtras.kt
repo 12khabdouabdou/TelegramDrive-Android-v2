@@ -56,6 +56,7 @@ import androidx.core.content.FileProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.datastore.FileSort
@@ -408,6 +409,7 @@ internal fun handleFileTap(
     onOpenPdf: (Long, Long) -> Unit,
     onOpenZip: (Long, Long) -> Unit,
     onOpenText: (Long, Long) -> Unit,
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     context: Context,
     noAppMessage: String,
 ) {
@@ -417,7 +419,12 @@ internal fun handleFileTap(
     val bucket = classifyFile(item.mimeType, item.fileName)
     when {
         BackupCrypto.isEncryptedFileName(item.fileName) -> {
-            vm.startDecryptFlow(item)
+            val logicalPlain = BackupCrypto.stripEncryptedExtension(item.fileName)
+            if (isHtmlFile(null, logicalPlain) && vm.hasVaultPassphrase()) {
+                onOpenHtml(item.chatId, messageId)
+            } else {
+                vm.startDecryptFlow(item)
+            }
         }
         bucket == FileBucket.ARCHIVES && item.fileName.lowercase().endsWith(".zip") -> {
             onOpenZip(item.chatId, messageId)
@@ -432,6 +439,9 @@ internal fun handleFileTap(
         bucket == FileBucket.PDF -> {
             if (localPath == null) vm.downloadFile(item)
             onOpenPdf(item.chatId, messageId)
+        }
+        isHtmlFile(item.mimeType, item.fileName) -> {
+            onOpenHtml(item.chatId, messageId)
         }
         isTextPreviewable(item.mimeType, item.fileName) -> {
             if (localPath == null) vm.downloadFile(item)

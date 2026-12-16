@@ -11,6 +11,7 @@ import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
+import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.isTextPreviewable
 import com.tgdrive.core.datastore.AppPreferences
 import com.tgdrive.core.db.dao.FaceClusterDao
@@ -577,6 +578,7 @@ class GlobalSearchViewModel
             onOpenPdf: (Long, Long) -> Unit,
             onOpenZip: (Long, Long) -> Unit,
             onOpenText: (Long, Long) -> Unit,
+            onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
             onOpenFolder: (Long, String) -> Unit,
         ) {
             persistRecentIfNonBlank(_query.value)
@@ -585,7 +587,12 @@ class GlobalSearchViewModel
             }
 
             if (BackupCrypto.isEncryptedFileName(file.fileName)) {
-                startDecryptFlow(file)
+                val logicalPlain = BackupCrypto.stripEncryptedExtension(file.fileName)
+                if (isHtmlFile(null, logicalPlain) && backupCrypto.hasVaultPassphrase()) {
+                    onOpenHtml(file.chatId, file.messageId)
+                } else {
+                    startDecryptFlow(file)
+                }
                 return
             }
 
@@ -618,6 +625,9 @@ class GlobalSearchViewModel
                 bucket == FileBucket.PDF -> {
                     enqueueIfNeeded()
                     onOpenPdf(file.chatId, file.messageId)
+                }
+                isHtmlFile(file.mimeType, file.fileName) -> {
+                    onOpenHtml(file.chatId, file.messageId)
                 }
                 isTextPreviewable(file.mimeType, file.fileName) -> {
                     enqueueIfNeeded()

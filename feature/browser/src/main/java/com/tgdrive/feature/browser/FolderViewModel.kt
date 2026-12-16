@@ -2082,6 +2082,8 @@ class FolderViewModel
             }
         }
 
+        fun hasVaultPassphrase(): Boolean = backupCrypto.hasVaultPassphrase()
+
         fun confirmZipFolderUpload(options: ZipUploadOptions) {
             if (state.value.isReadOnlyMember) return
             val treeUri = _pendingZipFolder.value.first ?: return

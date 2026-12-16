@@ -126,11 +126,13 @@ fun FolderScreen(
     onOpenLocalVideo: (String) -> Unit = {},
     onOpenLocalPdf: (String, String) -> Unit = { _, _ -> },
     onOpenLocalText: (String, String) -> Unit = { _, _ -> },
+    onOpenLocalHtml: (String, String) -> Unit = { _, _ -> },
     onPlayLocalAudio: (String, String) -> Unit = { _, _ -> },
     onOpenImage: (Long, Long) -> Unit = { _, _ -> },
     onOpenPdf: (Long, Long) -> Unit = { _, _ -> },
     onOpenZip: (Long, Long) -> Unit = { _, _ -> },
     onOpenText: (Long, Long) -> Unit = { _, _ -> },
+    onOpenHtml: (Long, Long) -> Unit = { _, _ -> },
     onOpenTransfers: () -> Unit = {},
     onBack: () -> Unit,
     vm: FolderViewModel = hiltViewModel(),
@@ -229,6 +231,7 @@ fun FolderScreen(
         onPlayLocalAudio = onPlayLocalAudio,
         onOpenLocalPdf = onOpenLocalPdf,
         onOpenLocalText = onOpenLocalText,
+        onOpenLocalHtml = onOpenLocalHtml,
         onNoAppFound = { vm.showSnackbar(noAppMsg) },
     )
 
@@ -966,6 +969,7 @@ fun FolderScreen(
                                             onOpenPdf = onOpenPdf,
                                             onOpenZip = onOpenZip,
                                             onOpenText = onOpenText,
+                                            onOpenHtml = onOpenHtml,
                                             context = context,
                                             noAppMessage = noAppMsg,
                                         )
@@ -1004,6 +1008,7 @@ fun FolderScreen(
                                             onOpenPdf = onOpenPdf,
                                             onOpenZip = onOpenZip,
                                             onOpenText = onOpenText,
+                                            onOpenHtml = onOpenHtml,
                                             context = context,
                                             noAppMessage = noAppMsg,
                                         )
