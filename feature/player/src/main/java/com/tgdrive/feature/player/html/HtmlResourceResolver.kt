@@ -173,7 +173,7 @@ class HtmlResourceResolver(
         val normEntry = normalizeRelativePath(entryPath.replace('\\', '/').trimStart('/')) ?: return null
         val localFile = localZipPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
         val zipEntity = if (zipMessageId != 0L) resolveZipEntity(chatId, zipMessageId) else null
-        val resolvedChatId = zipEntity?.chatId ?: chatId
+        val resolvedChatId = zipEntity?.chatId?.takeIf { it != 0L } ?: chatId
 
         val exactMap = LinkedHashMap<String, String>()
         val lowerMap = LinkedHashMap<String, String>()

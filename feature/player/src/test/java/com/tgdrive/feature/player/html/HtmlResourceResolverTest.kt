@@ -51,6 +51,8 @@ class HtmlResourceResolverTest {
         every { downloadManager.findItem(any(), any()) } returns null
         every { cloudSyncManager.getCloudVirtualPath(any(), any()) } returns null
         every { backupCrypto.hasVaultPassphrase() } returns false
+        coEvery { fileCacheDao.getById(any(), any()) } returns null
+        coEvery { fileCacheDao.getAllZips() } returns emptyList()
         coEvery { trashEntryDao.getMessageIdsForChat(any()) } returns emptyList()
         resolver = HtmlResourceResolver(
             telegramClient = telegramClient,
@@ -434,6 +436,7 @@ class HtmlResourceResolverTest {
                 localZipPath = zipFile.absolutePath,
                 password = "secret-zip",
             )!!
+            assertThat(site.chatId).isEqualTo(90L)
             assertThat(site.isEncrypted).isTrue()
 
             val htmlRes = resolver.resolveRequest(site, HtmlResourceResolver.buildEntryUrl(site))
