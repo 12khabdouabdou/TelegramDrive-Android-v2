@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -48,7 +48,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -93,6 +92,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -106,7 +106,10 @@ import com.tgdrive.core.datastore.BackupMediaFilter
 import com.tgdrive.core.datastore.BackupQuality
 import com.tgdrive.core.datastore.BackupSchedule
 import com.tgdrive.core.datastore.BackupUploadOrder
-import com.tgdrive.designsystem.animation.ConcentricPulse
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.AuroraProgressRing
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.EditorialRadioRow
@@ -417,15 +420,10 @@ fun AutoBackupScreen(
             EditorialHeader(title = stringResource(R.string.backup_title))
         }
 
-        // ---- Status callout
+        // ---- Aurora Hero status callout
         item {
             val isRunning = prefs.backupEnabled && !prefs.backupPaused
             val isPaused = prefs.backupEnabled && prefs.backupPaused
-            val borderColor = when {
-                isRunning -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-                isPaused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                else -> MaterialTheme.colorScheme.outlineVariant
-            }
             val statusTitle = when {
                 isRunning -> stringResource(R.string.backup_enabled)
                 isPaused -> stringResource(R.string.backup_paused)
@@ -436,49 +434,55 @@ fun AutoBackupScreen(
                 isPaused -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurface
             }
+            val (ringProgress, ringLabel) = when (val phase = activeJob?.phase) {
+                is BackupPhase.Uploading -> {
+                    val p = when {
+                        phase.totalBytesAll > 0L ->
+                            (phase.totalBytesUploaded.toFloat() / phase.totalBytesAll.toFloat()).coerceIn(0f, 1f)
+                        phase.bytesTotal > 0L ->
+                            (phase.bytesSent.toFloat() / phase.bytesTotal.toFloat()).coerceIn(0f, 1f)
+                        phase.total > 0 ->
+                            (phase.current.toFloat() / phase.total.toFloat()).coerceIn(0f, 1f)
+                        else -> 0f
+                    }
+                    p to "${(p * 100).toInt()}%"
+                }
+                is BackupPhase.Scanning -> {
+                    val p = if (phase.foldersTotal > 0) {
+                        (phase.foldersDone.toFloat() / phase.foldersTotal.toFloat()).coerceIn(0.05f, 1f)
+                    } else {
+                        0.15f
+                    }
+                    p to "${(p * 100).toInt()}%"
+                }
+                is BackupPhase.Diffing -> 0.5f to "..."
+                is BackupPhase.Finalizing -> 0.95f to "95%"
+                else -> when {
+                    isRunning -> 1f to "ON"
+                    isPaused -> 0.5f to "Paused"
+                    else -> 0f to "OFF"
+                }
+            }
 
             Surface(
                 shape = TgShapes.XLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, borderColor),
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    brush = if (isRunning) TgGlass.primaryGradientBrush else TgGlass.borderBrush,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier.padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier.size(48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isRunning) {
-                            ConcentricPulse(
-                                color = MaterialTheme.colorScheme.tertiary,
-                                maxRadius = 24.dp,
-                                coreRadius = 6.dp,
-                                rings = 3,
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(TgShapes.Large)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (isPaused) Icons.Filled.Pause else Icons.Filled.Folder,
-                                    contentDescription = null,
-                                    tint = if (isPaused) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
+                    AuroraProgressRing(
+                        progress = ringProgress,
+                        centerLabel = ringLabel,
+                        size = 62.dp,
+                        strokeWidth = 6.dp,
+                    )
 
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(
@@ -521,37 +525,149 @@ fun AutoBackupScreen(
             }
         }
 
-        // ---- Sync history shortcut
+        // ---- 3-column Quick Bento Tiles
         item {
-            ShortcutCard(
-                icon = Icons.Filled.History,
-                tint = MaterialTheme.colorScheme.tertiary,
-                title = stringResource(R.string.backup_history_view),
-                subtitle = null,
-                onClick = onOpenHistory,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                QuickBentoTile(
+                    icon = Icons.Filled.History,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    label = stringResource(R.string.backup_quick_history),
+                    onClick = onOpenHistory,
+                    modifier = Modifier.weight(1f),
+                )
+                QuickBentoTile(
+                    icon = Icons.Filled.CleaningServices,
+                    tint = MaterialTheme.colorScheme.primary,
+                    label = stringResource(R.string.backup_quick_free_space),
+                    onClick = onOpenFreeUpSpace,
+                    modifier = Modifier.weight(1f),
+                )
+                QuickBentoTile(
+                    icon = Icons.Filled.AutoAwesome,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    label = stringResource(R.string.backup_quick_smart_rules),
+                    onClick = onOpenSmartRules,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
-        // ---- Free up device space shortcut
-        item {
-            ShortcutCard(
-                icon = Icons.Filled.CleaningServices,
-                tint = MaterialTheme.colorScheme.primary,
-                title = stringResource(R.string.free_up_space_card_title),
-                subtitle = stringResource(R.string.free_up_space_card_desc),
-                onClick = onOpenFreeUpSpace,
-            )
-        }
-
-        // ---- Smart Rules shortcut
-        item {
-            ShortcutCard(
-                icon = Icons.Filled.AutoAwesome,
-                tint = MaterialTheme.colorScheme.secondary,
-                title = stringResource(R.string.backup_smart_rules_title),
-                subtitle = stringResource(R.string.backup_smart_rules_desc),
-                onClick = onOpenSmartRules,
-            )
+        // ---- Inline dotted Backup history timeline
+        if (state.history.isNotEmpty()) {
+            item {
+                val recentHistory = state.history.take(3)
+                GlassPanel(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.backup_history_recent_title),
+                                style = TgTypography.Display.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            TextButton(
+                                onClick = onOpenHistory,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.backup_history_see_all))
+                            }
+                        }
+                        recentHistory.forEachIndexed { idx, entry ->
+                            val dotColor = when (entry.status) {
+                                "SUCCESS" -> MaterialTheme.colorScheme.tertiary
+                                "PARTIAL", "RUNNING" -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.error
+                            }
+                            val statusLabel = when (entry.status) {
+                                "SUCCESS" -> stringResource(R.string.backup_status_success)
+                                "PARTIAL" -> stringResource(R.string.backup_status_partial)
+                                "RUNNING" -> stringResource(R.string.backup_status_running)
+                                "CANCELLED" -> stringResource(R.string.backup_status_cancelled)
+                                else -> stringResource(R.string.backup_status_failure)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(
+                                    modifier = Modifier.width(16.dp).padding(top = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    if (idx < recentHistory.lastIndex) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .width(2.dp)
+                                                .height(22.dp)
+                                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = 10.dp, bottom = if (idx < recentHistory.lastIndex) 6.dp else 0.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = statusLabel,
+                                            style = TgTypography.Display.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = entry.startedAt.toLocalShort(),
+                                            style = TgTypography.Caption,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    val summaryLine = buildString {
+                                        append("${entry.filesUploaded} uploaded · ${entry.bytesUploaded.toHumanSize()}")
+                                        if (entry.failedCount > 0) {
+                                            append(" · ")
+                                            append(stringResource(R.string.backup_failed_suffix, entry.failedCount))
+                                        }
+                                    }
+                                    Text(
+                                        text = summaryLine,
+                                        style = TgTypography.Tabular,
+                                        color = if (entry.failedCount > 0) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (prefs.backupEnabled) {
@@ -645,12 +761,7 @@ fun AutoBackupScreen(
                         }
                     }
 
-                    Surface(
-                        shape = TgShapes.XLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    GlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -673,11 +784,11 @@ fun AutoBackupScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = if (hasRead) Icons.Filled.Folder else Icons.Filled.Warning,
-                                            contentDescription = null,
+                                        AuroraIconTile(
+                                            icon = if (hasRead) Icons.Filled.Folder else Icons.Filled.Warning,
                                             tint = if (hasRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(20.dp),
+                                            size = 38.dp,
+                                            iconSize = 18.dp,
                                         )
                                         Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                             Text(
@@ -795,30 +906,58 @@ fun AutoBackupScreen(
                                 }
                             }
 
-                            // Quick presets
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            // Quick presets (2x2 frosted glass grid)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FOLDER_PRESET_SPECS.forEach { (labelRes, docId) ->
-                                    EditorialPillChip(
-                                        selected = false,
-                                        onClick = {
-                                            val hintUri = runCatching {
-                                                DocumentsContract.buildDocumentUri(
-                                                    "com.android.externalstorage.documents",
-                                                    docId,
-                                                )
-                                            }.getOrNull()
-                                            pickFolderLauncher.launch(hintUri)
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        },
-                                        label = stringResource(labelRes),
-                                    )
+                                FOLDER_PRESET_SPECS.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        pair.forEach { (labelRes, docId) ->
+                                            Surface(
+                                                shape = TgShapes.Large,
+                                                color = TgGlass.elevatedSurfaceColor,
+                                                border = BorderStroke(1.dp, TgGlass.borderBrush),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(TgShapes.Large)
+                                                    .clickable(role = Role.Button) {
+                                                        val hintUri = runCatching {
+                                                            DocumentsContract.buildDocumentUri(
+                                                                "com.android.externalstorage.documents",
+                                                                docId,
+                                                            )
+                                                        }.getOrNull()
+                                                        pickFolderLauncher.launch(hintUri)
+                                                    },
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Add,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(labelRes),
+                                                        style = TgTypography.Display.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -1209,55 +1348,41 @@ fun AutoBackupScreen(
 }
 
 @Composable
-private fun ShortcutCard(
+private fun QuickBentoTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
-    title: String,
-    subtitle: String?,
+    label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
+    GlassPanel(
+        modifier = modifier
+            .heightIn(min = 92.dp)
             .clip(TgShapes.XLarge)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Row(
-            modifier = Modifier.padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TgShapes.Large)
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(
-                    text = title,
-                    style = TgTypography.Display.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            AuroraIconTile(
+                icon = icon,
+                tint = tint,
+                size = 40.dp,
+                iconSize = 20.dp,
+            )
+            Text(
+                text = label,
+                style = TgTypography.Display.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

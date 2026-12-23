@@ -6,12 +6,15 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,11 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,7 +61,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,11 +87,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,9 +115,11 @@ import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
+import com.tgdrive.designsystem.components.AuroraFloatingActionButton
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileGridSkeleton
 import com.tgdrive.designsystem.components.FileListSkeleton
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -619,13 +628,11 @@ fun FolderScreen(
         floatingActionButton = {
             if (!selectionMode && !state.isReadOnlyMember && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
                 Box {
-                    FloatingActionButton(
+                    AuroraFloatingActionButton(
+                        icon = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.browser_action_upload),
                         onClick = { showUploadMenu = true },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.browser_action_upload))
-                    }
+                    )
                     DropdownMenu(expanded = showUploadMenu, onDismissRequest = { showUploadMenu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.browser_upload_files)) },
@@ -776,6 +783,112 @@ fun FolderScreen(
             }
 
             if (!selectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Segmented Grid / List glass toggle pill
+                    Surface(
+                        shape = TgShapes.Pill,
+                        color = TgGlass.surfaceColor,
+                        border = BorderStroke(1.dp, TgGlass.borderBrush),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val isGrid = state.viewMode == FileViewMode.GRID
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isGrid) TgGlass.primaryGradientBrush else SolidColor(Color.Transparent),
+                                    )
+                                    .clickable(role = Role.Tab) { vm.setViewMode(FileViewMode.GRID) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.GridView,
+                                    contentDescription = stringResource(R.string.browser_view_grid),
+                                    tint = if (isGrid) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!isGrid) TgGlass.primaryGradientBrush else SolidColor(Color.Transparent),
+                                    )
+                                    .clickable(role = Role.Tab) { vm.setViewMode(FileViewMode.LIST) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.List,
+                                    contentDescription = stringResource(R.string.browser_view_list),
+                                    tint = if (!isGrid) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    // Frosted Sort Pill
+                    Surface(
+                        shape = TgShapes.Pill,
+                        color = TgGlass.surfaceColor,
+                        border = BorderStroke(1.dp, TgGlass.borderBrush),
+                        modifier = Modifier
+                            .heightIn(min = 46.dp)
+                            .clip(TgShapes.Pill)
+                            .clickable(role = Role.Button) { showSortMenu = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Sort,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = sortLabel(state.fileSort),
+                                style = TgTypography.Display.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (!searchOpen) {
+                        Surface(
+                            shape = CircleShape,
+                            color = TgGlass.surfaceColor,
+                            border = BorderStroke(1.dp, TgGlass.borderBrush),
+                        ) {
+                            IconButton(
+                                onClick = { searchOpen = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = stringResource(R.string.browser_search),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 FilterChipsRow(current = state.fileFilter, onPick = vm::setFileFilter)
             }
 

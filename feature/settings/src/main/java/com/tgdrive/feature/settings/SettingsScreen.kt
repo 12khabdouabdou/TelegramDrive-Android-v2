@@ -29,7 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -90,9 +92,13 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.ThemeMode
 import com.tgdrive.core.security.BiometricHelper
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.AuroraSegmentedTabs
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightBrandEmblem
+import com.tgdrive.designsystem.components.MidnightStatusPill
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.EditorialPillChip
-import com.tgdrive.designsystem.editorial.EditorialRadioRow
 import com.tgdrive.designsystem.editorial.EditorialSectionCard
 import com.tgdrive.designsystem.editorial.EditorialSwitchRow
 import com.tgdrive.designsystem.theme.TgShapes
@@ -799,6 +805,44 @@ fun SettingsScreen(
             EditorialHeader(title = stringResource(R.string.settings_title))
         }
 
+        GlassPanel(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                MidnightBrandEmblem(size = 48.dp, showAura = false)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "TelegramDrive",
+                        style = TgTypography.Display.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (state.lastCloudSyncMs > 0L) {
+                            stringResource(R.string.settings_cloud_sync_last, state.lastCloudSyncMs.toLocalShort())
+                        } else {
+                            "v$versionName"
+                        },
+                        style = TgTypography.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                MidnightStatusPill(
+                    text = stringResource(R.string.settings_telegram_connected),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    icon = Icons.Filled.CloudDone,
+                )
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -821,19 +865,21 @@ fun SettingsScreen(
                 text = stringResource(R.string.settings_theme),
                 style = TgTypography.Display.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
             )
-            ThemeMode.entries.forEach { mode ->
-                EditorialRadioRow(
-                    title = when (mode) {
+            val modes = ThemeMode.entries
+            AuroraSegmentedTabs(
+                labels = modes.map { mode ->
+                    when (mode) {
                         ThemeMode.SYSTEM -> stringResource(R.string.settings_theme_system)
                         ThemeMode.LIGHT -> stringResource(R.string.settings_theme_light)
                         ThemeMode.DARK -> stringResource(R.string.settings_theme_dark)
-                    },
-                    selected = state.themeMode == mode,
-                    onClick = { vm.setTheme(mode) },
-                )
-            }
+                    }
+                },
+                selectedIndex = modes.indexOf(state.themeMode).coerceAtLeast(0),
+                onSelect = { idx -> vm.setTheme(modes[idx]) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         // Telegram Cloud Sync
@@ -962,11 +1008,11 @@ fun SettingsScreen(
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Storage,
-                    contentDescription = null,
+                AuroraIconTile(
+                    icon = Icons.Filled.Storage,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
@@ -1193,6 +1239,13 @@ fun SettingsScreen(
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                AuroraIconTile(
+                    icon = Icons.Filled.Fingerprint,
+                    tint = MaterialTheme.colorScheme.primary,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                )
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         text = stringResource(R.string.settings_biometric),
@@ -1431,11 +1484,11 @@ fun SettingsScreen(
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Lock,
-                    contentDescription = null,
+                AuroraIconTile(
+                    icon = Icons.Filled.Lock,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
@@ -1516,11 +1569,11 @@ fun SettingsScreen(
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.LockOpen,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                AuroraIconTile(
+                    icon = Icons.Filled.LockOpen,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
@@ -1671,13 +1724,13 @@ fun SettingsScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = null,
+                    AuroraIconTile(
+                        icon = Icons.Filled.Info,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        size = 38.dp,
+                        iconSize = 18.dp,
                     )
                     Text(
                         stringResource(R.string.settings_about),
@@ -1728,8 +1781,8 @@ fun SettingsScreen(
         // Logout callout
         Surface(
             shape = TgShapes.XLarge,
-            color = MaterialTheme.colorScheme.errorContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.36f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
@@ -1737,26 +1790,26 @@ fun SettingsScreen(
                 .clickable { showLogoutDialog = true },
         ) {
             Row(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Logout,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(22.dp),
+                AuroraIconTile(
+                    icon = Icons.Filled.Logout,
+                    tint = MaterialTheme.colorScheme.error,
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
                 Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
                         text = stringResource(R.string.settings_logout),
                         style = TgTypography.Display.titleMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = stringResource(R.string.settings_logout_msg),
                         style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )

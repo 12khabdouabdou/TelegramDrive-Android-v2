@@ -10,11 +10,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -353,5 +359,234 @@ fun MidnightStatusPill(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * Circular gradient progress ring with centered bold tabular label for hero bento cards.
+ */
+@Composable
+fun AuroraProgressRing(
+    progress: Float,
+    centerLabel: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    strokeWidth: Dp = 6.dp,
+    trackColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val ringBrush = Brush.linearGradient(colors = listOf(primary, secondary))
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = strokeWidth.toPx()
+            val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+            val diameter = minOf(this.size.width, this.size.height) - strokePx
+            val topLeft = Offset(
+                x = (this.size.width - diameter) / 2f,
+                y = (this.size.height - diameter) / 2f,
+            )
+            val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = stroke,
+            )
+            if (clamped > 0f) {
+                drawArc(
+                    brush = ringBrush,
+                    startAngle = -90f,
+                    sweepAngle = (clamped * 360f).coerceAtLeast(4f),
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = stroke,
+                )
+            }
+        }
+        Text(
+            text = centerLabel,
+            style = TgTypography.Display.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Frosted pill segmented tab bar with a luminous cyan-to-secondary active gradient pill.
+ */
+@Composable
+fun AuroraSegmentedTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = TgShapes.Pill,
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(TgShapes.Pill)
+                        .then(
+                            if (selected) {
+                                Modifier.background(TgGlass.primaryGradientBrush)
+                            } else {
+                                Modifier.background(Color.Transparent)
+                            },
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = TgTypography.Display.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-width rounded pill progress bar using the Midnight Glass gradient (or a solid status tint).
+ */
+@Composable
+fun AuroraGradientProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 6.dp,
+    solidTint: Color? = null,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(TgShapes.Pill)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+    ) {
+        if (clamped > 0f) {
+            val fillModifier = Modifier
+                .fillMaxWidth(clamped)
+                .fillMaxHeight()
+                .clip(TgShapes.Pill)
+            Box(
+                modifier = if (solidTint != null) {
+                    fillModifier.background(solidTint)
+                } else {
+                    fillModifier.background(TgGlass.primaryGradientBrush)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Tinted rounded square icon tile used across bento grids, folder covers, and settings rows.
+ */
+@Composable
+fun AuroraIconTile(
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    iconSize: Dp = 20.dp,
+    shape: Shape = TgShapes.Large,
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = shape,
+        color = tint.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.32f)),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/**
+ * Luminous circular floating action button for Aurora Bento primary creation actions.
+ */
+@Composable
+fun AuroraFloatingActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val shape = CircleShape
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                ambientColor = primary.copy(alpha = 0.4f),
+                spotColor = secondary.copy(alpha = 0.4f),
+            )
+            .clip(shape)
+            .background(TgGlass.primaryGradientBrush)
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.18f),
+                shape = shape,
+            )
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(26.dp),
+        )
     }
 }

@@ -705,4 +705,16 @@
     <string name="zip_browser_resume_download">Resume</string>
     <string name="zip_browser_back_to_root">Back to root</string>
     <string name="zip_browser_clear_search">Clear search</string>
+    <string name="home_greeting_morning">Good morning</string>
+    <string name="home_greeting_afternoon">Good afternoon</string>
+    <string name="home_greeting_evening">Good evening</string>
+    <string name="home_qa_upload">Upload</string>
+    <string name="home_qa_new_folder">New folder</string>
+    <string name="home_qa_scan">Scan</string>
+    <string name="home_status_synced">Synced</string>
+    <string name="home_status_syncing">Syncing</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_cat_files_count">%1$d files</string>
+    <string name="trash_restore_all">Restore all</string>
+    <string name="browser_brand_name">TelegramDrive</string>
 </resources>

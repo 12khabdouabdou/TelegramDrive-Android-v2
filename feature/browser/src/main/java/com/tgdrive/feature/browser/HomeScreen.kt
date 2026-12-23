@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -102,6 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
+import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
@@ -114,15 +114,23 @@ import com.tgdrive.core.ui.FileUploadReviewDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.ZipUploadOptionsDialog
 import com.tgdrive.core.ui.fileTypeVisual
+import com.tgdrive.designsystem.components.AuroraFloatingActionButton
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.AuroraProgressRing
+import com.tgdrive.designsystem.components.AuroraSegmentedTabs
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.FileListSkeleton
 import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightBrandEmblem
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,29 +248,16 @@ fun HomeScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(TgShapes.XLarge)
-                    .background(com.tgdrive.designsystem.components.TgGlass.primaryGradientBrush)
-                    .clickable(
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onClick = {
-                            if (selectedTargetChatId == 0L) {
-                                selectedTargetChatId = state.savedMessagesChatId
-                            }
-                            showQuickCreate = true
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.home_quick_create_title),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+            AuroraFloatingActionButton(
+                icon = Icons.Filled.Add,
+                contentDescription = stringResource(R.string.home_quick_create_title),
+                onClick = {
+                    if (selectedTargetChatId == 0L) {
+                        selectedTargetChatId = state.savedMessagesChatId
+                    }
+                    showQuickCreate = true
+                },
+            )
         },
     ) { scaffoldPad ->
         Column(
@@ -270,11 +265,12 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(scaffoldPad),
         ) {
-            HomeSearchBar(
+            HomeGreetingHeader(
                 cloudSyncing = state.cloudSyncing,
-                onOpenSearch = onOpenSearch,
+                onOpenAnalytics = onOpenAnalytics,
                 onOpenSettings = onOpenSettings,
             )
+            HomeSearchPill(onOpenSearch = onOpenSearch)
 
             PullToRefreshBox(
                 isRefreshing = state.loading,
@@ -288,7 +284,7 @@ fun HomeScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         // Dismissible error banner
@@ -310,7 +306,7 @@ fun HomeScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
                                         .clip(TgShapes.Large)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .background(TgGlass.surfaceColor)
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
@@ -356,10 +352,26 @@ fun HomeScreen(
                             }
                         }
 
-            // Storage status bento (clickable -> Analytics)
+            // Storage status Aurora Ring hero (clickable -> Analytics)
             item { StorageStatusBento(state = state, onClick = onOpenAnalytics) }
 
-            // Compact horizontal Quick Actions strip (keeps above-the-fold focused)
+            // Primary 4-tile Quick Actions bento row (Upload, New folder, Scan, Vault)
+            item {
+                HomeQuickActionsGrid(
+                    encryptedVaultCount = state.encryptedVaultCount,
+                    onUpload = {
+                        if (selectedTargetChatId == 0L) {
+                            selectedTargetChatId = state.savedMessagesChatId
+                        }
+                        multiFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onNewFolder = { showCreateFolder = true },
+                    onScan = { showScannerDialog = true },
+                    onOpenVault = onOpenVault,
+                )
+            }
+
+            // Secondary horizontal utility pills + pinned smart folders
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -369,19 +381,6 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        item(key = "qa_vault") {
-                            QuickActionPill(
-                                label = if (state.encryptedVaultCount > 0) {
-                                    "${stringResource(R.string.home_vault)} (${state.encryptedVaultCount})"
-                                } else {
-                                    stringResource(R.string.home_vault)
-                                },
-                                icon = Icons.Filled.Lock,
-                                tint = MaterialTheme.colorScheme.primary,
-                                isPrimary = true,
-                                onClick = onOpenVault,
-                            )
-                        }
                         item(key = "qa_free_space") {
                             QuickActionPill(
                                 label = stringResource(R.string.home_free_up_space),
@@ -436,8 +435,8 @@ fun HomeScreen(
                             items(pinnedSmartFolders, key = { it.id }) { sf ->
                                 Surface(
                                     shape = TgShapes.Medium,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    tonalElevation = 1.dp,
+                                    color = TgGlass.surfaceColor,
+                                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -482,7 +481,7 @@ fun HomeScreen(
                 }
             }
 
-            // Categories grid (interactive)
+            // 2x2 tinted Categories bento grid (+ compact Archives bar)
             item {
                 CategoriesGrid(
                     counts = state.categoryCounts,
@@ -492,32 +491,26 @@ fun HomeScreen(
                 )
             }
 
-            // Drive Home Tab Switcher (Suggested · Activity · Offline · Starred)
+            // Drive Home Tab Switcher (Aurora segmented pill)
             item {
-                Row(
+                val tabs = listOf(
+                    HomeTab.SUGGESTED to stringResource(R.string.home_tab_suggested),
+                    HomeTab.ACTIVITY to stringResource(R.string.home_tab_activity),
+                    HomeTab.OFFLINE to stringResource(R.string.home_tab_offline),
+                    HomeTab.STARRED to stringResource(R.string.home_tab_starred),
+                )
+                val selectedIdx = tabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
+                AuroraSegmentedTabs(
+                    labels = tabs.map { it.second },
+                    selectedIndex = selectedIdx,
+                    onSelect = { idx ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = tabs[idx].first
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val tabs = listOf(
-                        HomeTab.SUGGESTED to stringResource(R.string.home_tab_suggested),
-                        HomeTab.ACTIVITY to stringResource(R.string.home_tab_activity),
-                        HomeTab.OFFLINE to stringResource(R.string.home_tab_offline),
-                        HomeTab.STARRED to stringResource(R.string.home_tab_starred),
-                    )
-                    tabs.forEach { (tab, label) ->
-                        EditorialPillChip(
-                            selected = selectedTab == tab,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedTab = tab
-                            },
-                            label = label,
-                        )
-                    }
-                }
+                )
             }
 
             when (selectedTab) {
@@ -533,8 +526,53 @@ fun HomeScreen(
                             )
                         }
                     }
+                    if (state.recentFiles.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = stringResource(R.string.browser_recent_files),
+                                actionLabel = stringResource(R.string.home_see_all),
+                                onAction = { selectedTab = HomeTab.ACTIVITY },
+                            )
+                        }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(
+                                    items = state.recentFiles.take(12),
+                                    key = { "recent_card_${it.messageId}_${it.chatId}" },
+                                    contentType = { "home_recent_card" },
+                                ) { file ->
+                                    RecentMediaCard(
+                                        file = file,
+                                        onClick = {
+                                            vm.openOrPreviewFile(
+                                                file = file,
+                                                onOpenVideo = onOpenVideo,
+                                                onOpenImage = onOpenImage,
+                                                onOpenPdf = onOpenPdf,
+                                                onOpenZip = onOpenZip,
+                                                onOpenText = onOpenText,
+                                                onOpenHtml = onOpenHtml,
+                                                onOpenFolder = onOpenFolder,
+                                            )
+                                        },
+                                        onLongClick = { detailsItem = file },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (state.starredFiles.isNotEmpty()) {
-                        item { SectionHeader(title = stringResource(R.string.browser_starred_files)) }
+                        item {
+                            SectionHeader(
+                                title = stringResource(R.string.browser_starred_files),
+                                actionLabel = stringResource(R.string.home_see_all),
+                                onAction = { selectedTab = HomeTab.STARRED },
+                            )
+                        }
                         item {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -563,32 +601,6 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    if (state.recentFiles.isNotEmpty()) {
-                        item { SectionHeader(title = stringResource(R.string.browser_recent_files)) }
-                        items(
-                            items = state.recentFiles.take(12),
-                            key = { "recent_${it.messageId}_${it.chatId}" },
-                            contentType = { "home_recent_row" },
-                        ) { file ->
-                            FileRow(
-                                file = file,
-                                onClick = {
-                                    vm.openOrPreviewFile(
-                                        file = file,
-                                        onOpenVideo = onOpenVideo,
-                                        onOpenImage = onOpenImage,
-                                        onOpenPdf = onOpenPdf,
-                                        onOpenZip = onOpenZip,
-                                        onOpenText = onOpenText,
-                                        onOpenHtml = onOpenHtml,
-                                        onOpenFolder = onOpenFolder,
-                                    )
-                                },
-                                onMore = { detailsItem = file },
-                            )
                         }
                     }
                 }
@@ -720,62 +732,6 @@ fun HomeScreen(
                     enabled = ready,
                     onClick = { onOpenFolder(state.savedMessagesChatId, savedTitle) },
                 )
-            }
-
-            // Analytics callout
-            item {
-                GlassPanel(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(TgShapes.XLarge)
-                        .clickable(onClick = onOpenAnalytics),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(TgShapes.Large)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Filled.BarChart,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 12.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.analytics_entry_title),
-                                style = TgTypography.Display.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                stringResource(R.string.analytics_entry_subtitle),
-                                style = TgTypography.Mono,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            Icons.Filled.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
             }
         }
                 }
@@ -1046,6 +1002,20 @@ private fun StorageStatusBento(
     state: HomeUiState,
     onClick: () -> Unit,
 ) {
+    val ringProgress = if (state.totalFiles > 0) {
+        (state.totalFiles.coerceAtMost(500) / 500f).coerceIn(0.24f, 0.90f)
+    } else {
+        0.16f
+    }
+    val ringLabel = if (state.totalFiles > 0) "${state.totalFiles}" else "∞"
+    val statusText = stringResource(
+        if (state.cloudSyncing) R.string.home_status_syncing else R.string.home_status_synced,
+    )
+    val statusTint = if (state.cloudSyncing) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.tertiary
+    }
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -1058,54 +1028,162 @@ private fun StorageStatusBento(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(com.tgdrive.designsystem.components.TgGlass.primaryGradientBrush),
+                    .background(TgGlass.primaryGradientBrush),
             )
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AuroraProgressRing(
+                    progress = ringProgress,
+                    centerLabel = ringLabel,
+                    size = 66.dp,
+                    strokeWidth = 6.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            stringResource(R.string.browser_storage_status),
+                            text = stringResource(R.string.browser_storage_status),
                             style = TgTypography.Caption,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
                         )
-                        Text(
-                            if (state.totalFiles > 0) {
-                                state.totalBytes.toHumanSize()
-                            } else {
-                                stringResource(R.string.browser_unlimited_storage)
-                            },
-                            style = TgTypography.Display.headlineLarge.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 4.dp),
+                        MidnightStatusPill(
+                            text = statusText,
+                            tint = statusTint,
+                            icon = if (state.cloudSyncing) null else Icons.Filled.VerifiedUser,
                         )
                     }
-                    com.tgdrive.designsystem.components.MidnightStatusPill(
-                        text = stringResource(R.string.browser_storage_unlimited_badge),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        icon = Icons.Filled.VerifiedUser,
+                    Text(
+                        text = if (state.totalFiles > 0) {
+                            state.totalBytes.toHumanSize()
+                        } else {
+                            stringResource(R.string.browser_unlimited_storage)
+                        },
+                        style = TgTypography.Display.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        text = when {
+                            state.lastCloudSyncMs > 0L ->
+                                "${stringResource(R.string.browser_storage_unlimited_badge)} · ${state.lastCloudSyncMs.toLocalShort()}"
+                            state.totalFiles > 0 ->
+                                stringResource(
+                                    R.string.browser_storage_summary,
+                                    state.totalBytes.toHumanSize(),
+                                    state.totalFiles,
+                                )
+                            else -> stringResource(R.string.browser_storage_tagline)
+                        },
+                        style = TgTypography.Mono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                Text(
-                    if (state.totalFiles > 0) {
-                        stringResource(
-                            R.string.browser_storage_summary,
-                            state.totalBytes.toHumanSize(),
-                            state.totalFiles,
-                        )
-                    } else {
-                        stringResource(R.string.browser_storage_tagline)
-                    },
-                    style = TgTypography.Mono,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickActionsGrid(
+    encryptedVaultCount: Int,
+    onUpload: () -> Unit,
+    onNewFolder: () -> Unit,
+    onScan: () -> Unit,
+    onOpenVault: () -> Unit,
+) {
+    val vaultLabel = if (encryptedVaultCount > 0) {
+        "${stringResource(R.string.home_vault)} ($encryptedVaultCount)"
+    } else {
+        stringResource(R.string.home_vault)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        QuickActionTile(
+            label = stringResource(R.string.home_qa_upload),
+            icon = Icons.Filled.UploadFile,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+            onClick = onUpload,
+        )
+        QuickActionTile(
+            label = stringResource(R.string.home_qa_new_folder),
+            icon = Icons.Filled.CreateNewFolder,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.weight(1f),
+            onClick = onNewFolder,
+        )
+        QuickActionTile(
+            label = stringResource(R.string.home_qa_scan),
+            icon = Icons.Filled.DocumentScanner,
+            tint = Color(0xFFF59E0B),
+            modifier = Modifier.weight(1f),
+            onClick = onScan,
+        )
+        QuickActionTile(
+            label = vaultLabel,
+            icon = Icons.Filled.Lock,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.weight(1f),
+            onClick = onOpenVault,
+        )
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    GlassPanel(
+        modifier = modifier
+            .heightIn(min = 78.dp)
+            .clip(TgShapes.XLarge)
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AuroraIconTile(
+                icon = icon,
+                tint = tint,
+                size = 36.dp,
+                iconSize = 18.dp,
+            )
+            Text(
+                text = label,
+                style = TgTypography.Caption,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1115,60 +1193,103 @@ private fun CategoriesGrid(
     counts: Map<FileFilter, Int>,
     onPickCategory: (FileFilter) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CategoryCard(
-            label = stringResource(R.string.browser_cat_photos),
-            count = (counts[FileFilter.IMAGES] ?: 0).toString(),
-            icon = fileFilterIcon(FileFilter.IMAGES),
-            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.IMAGES).tint,
-            modifier = Modifier.widthIn(min = 86.dp),
-            onClick = { onPickCategory(FileFilter.IMAGES) },
-        )
-        CategoryCard(
-            label = stringResource(R.string.browser_cat_videos),
-            count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
-            icon = fileFilterIcon(FileFilter.VIDEOS),
-            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.VIDEOS).tint,
-            modifier = Modifier.widthIn(min = 86.dp),
-            onClick = { onPickCategory(FileFilter.VIDEOS) },
-        )
-        CategoryCard(
-            label = stringResource(R.string.browser_cat_docs),
-            count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
-            icon = fileFilterIcon(FileFilter.DOCUMENTS),
-            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.DOCUMENTS).tint,
-            modifier = Modifier.widthIn(min = 86.dp),
-            onClick = { onPickCategory(FileFilter.DOCUMENTS) },
-        )
-        CategoryCard(
-            label = stringResource(R.string.browser_cat_audio),
-            count = (counts[FileFilter.AUDIO] ?: 0).toString(),
-            icon = fileFilterIcon(FileFilter.AUDIO),
-            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.AUDIO).tint,
-            modifier = Modifier.widthIn(min = 86.dp),
-            onClick = { onPickCategory(FileFilter.AUDIO) },
-        )
-        CategoryCard(
-            label = stringResource(R.string.browser_cat_archives),
-            count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
-            icon = fileFilterIcon(FileFilter.ARCHIVES),
-            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.ARCHIVES).tint,
-            modifier = Modifier.widthIn(min = 86.dp),
-            onClick = { onPickCategory(FileFilter.ARCHIVES) },
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CategoryCard(
+                label = stringResource(R.string.browser_cat_photos),
+                count = counts[FileFilter.IMAGES] ?: 0,
+                icon = fileFilterIcon(FileFilter.IMAGES),
+                tint = fileTypeVisual(FileBucket.IMAGES).tint,
+                modifier = Modifier.weight(1f),
+                onClick = { onPickCategory(FileFilter.IMAGES) },
+            )
+            CategoryCard(
+                label = stringResource(R.string.browser_cat_videos),
+                count = counts[FileFilter.VIDEOS] ?: 0,
+                icon = fileFilterIcon(FileFilter.VIDEOS),
+                tint = fileTypeVisual(FileBucket.VIDEOS).tint,
+                modifier = Modifier.weight(1f),
+                onClick = { onPickCategory(FileFilter.VIDEOS) },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CategoryCard(
+                label = stringResource(R.string.browser_cat_docs),
+                count = counts[FileFilter.DOCUMENTS] ?: 0,
+                icon = fileFilterIcon(FileFilter.DOCUMENTS),
+                tint = fileTypeVisual(FileBucket.DOCUMENTS).tint,
+                modifier = Modifier.weight(1f),
+                onClick = { onPickCategory(FileFilter.DOCUMENTS) },
+            )
+            CategoryCard(
+                label = stringResource(R.string.browser_cat_audio),
+                count = counts[FileFilter.AUDIO] ?: 0,
+                icon = fileFilterIcon(FileFilter.AUDIO),
+                tint = fileTypeVisual(FileBucket.AUDIO).tint,
+                modifier = Modifier.weight(1f),
+                onClick = { onPickCategory(FileFilter.AUDIO) },
+            )
+        }
+        // Compact Archives bar keeps all 5 file categories 1-tap reachable
+        val archiveCount = counts[FileFilter.ARCHIVES] ?: 0
+        val archiveTint = fileTypeVisual(FileBucket.ARCHIVES).tint
+        GlassPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(TgShapes.XLarge)
+                .clickable { onPickCategory(FileFilter.ARCHIVES) },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AuroraIconTile(
+                    icon = fileFilterIcon(FileFilter.ARCHIVES),
+                    tint = archiveTint,
+                    size = 34.dp,
+                    iconSize = 18.dp,
+                )
+                Text(
+                    text = stringResource(R.string.browser_cat_archives),
+                    style = TgTypography.Display.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.home_cat_files_count, archiveCount),
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun CategoryCard(
     label: String,
-    count: String,
+    count: Int,
     icon: ImageVector,
     tint: Color,
     modifier: Modifier = Modifier,
@@ -1179,34 +1300,36 @@ private fun CategoryCard(
             .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                modifier = Modifier.size(38.dp),
-                shape = TgShapes.Large,
-                color = tint.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-                }
+            AuroraIconTile(
+                icon = icon,
+                tint = tint,
+                size = 42.dp,
+                iconSize = 20.dp,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = TgTypography.Display.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.home_cat_files_count, count),
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                count,
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                label,
-                style = TgTypography.Caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -1314,14 +1437,118 @@ private fun StarredCard(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        title,
-        style = TgTypography.Display.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-    )
+private fun SectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = TgTypography.Display.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null && onAction != null) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(TgShapes.Pill)
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = TgTypography.Display.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentMediaCard(
+    file: FileCacheEntity,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val (icon, tint) = fileTypeVisual(classifyFile(file.mimeType, file.fileName))
+    var loadFailed by remember(file.thumbnailPath) { mutableStateOf(false) }
+    val thumbRequest = remember(file.thumbnailPath, context) {
+        file.thumbnailPath
+            ?.takeIf { it.isNotBlank() && !it.endsWith(".tgethumb", ignoreCase = true) }
+            ?.let { path ->
+                ImageRequest.Builder(context)
+                    .data(File(path))
+                    .size(Size(360, 360))
+                    .crossfade(false)
+                    .build()
+            }
+    }
+    GlassPanel(
+        modifier = Modifier
+            .width(156.dp)
+            .clip(TgShapes.XLarge)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .clip(TgShapes.Large)
+                    .background(tint.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!loadFailed && thumbRequest != null) {
+                    AsyncImage(
+                        model = thumbRequest,
+                        contentDescription = file.fileName,
+                        contentScale = ContentScale.Crop,
+                        onError = { loadFailed = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    AuroraIconTile(
+                        icon = icon,
+                        tint = tint,
+                        size = 44.dp,
+                        iconSize = 22.dp,
+                    )
+                }
+            }
+            Text(
+                text = file.fileName,
+                style = TgTypography.Display.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                text = "${file.fileSize.toHumanSize()} · ${file.date.toLocalShort()}",
+                style = TgTypography.Mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1520,81 +1747,138 @@ private fun QuickActionPill(
 }
 
 @Composable
-private fun HomeSearchBar(
+private fun HomeGreetingHeader(
     cloudSyncing: Boolean,
-    onOpenSearch: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
+) {
+    val greetingRes = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> R.string.home_greeting_morning
+            in 12..17 -> R.string.home_greeting_afternoon
+            else -> R.string.home_greeting_evening
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MidnightBrandEmblem(size = 38.dp, showAura = false)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+        ) {
+            Text(
+                text = stringResource(greetingRes),
+                style = TgTypography.Caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.browser_brand_name),
+                style = TgTypography.Display.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val analyticsDesc = stringResource(R.string.analytics_entry_title)
+        IconButton(
+            onClick = onOpenAnalytics,
+            modifier = Modifier
+                .size(48.dp)
+                .semantics { contentDescription = analyticsDesc },
+        ) {
+            Surface(
+                modifier = Modifier.size(38.dp),
+                shape = CircleShape,
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+        }
+        val syncSettingsDesc = stringResource(R.string.home_sync_settings)
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(48.dp)
+                .semantics { contentDescription = syncSettingsDesc },
+        ) {
+            Surface(
+                modifier = Modifier.size(38.dp),
+                shape = CircleShape,
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (cloudSyncing) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchPill(
+    onOpenSearch: () -> Unit,
 ) {
     Surface(
         shape = TgShapes.Pill,
-        color = com.tgdrive.designsystem.components.TgGlass.surfaceColor,
-        border = BorderStroke(1.dp, com.tgdrive.designsystem.components.TgGlass.borderBrush),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .heightIn(min = 52.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .heightIn(min = 50.dp)
+            .clip(TgShapes.Pill)
+            .clickable(onClick = onOpenSearch),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenSearch)
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.browser_search),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.home_search_placeholder),
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val syncSettingsDesc = stringResource(R.string.home_sync_settings)
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics { contentDescription = syncSettingsDesc },
-            ) {
-                Surface(
-                    modifier = Modifier.size(36.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (cloudSyncing) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = stringResource(R.string.browser_search),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.home_search_placeholder),
+                style = TgTypography.Display.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

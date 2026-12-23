@@ -50,6 +50,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.SyncLogEntity
+import com.tgdrive.designsystem.components.AuroraGradientProgressBar
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -66,12 +71,7 @@ internal fun BackupSetupChecklistCard(
     val foldersReady = hasFolders && !hasPermissionIssue
     if (foldersReady && hasDestinationReady && ignoringBatteryOpt) return
 
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassPanel(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -155,6 +155,7 @@ internal fun BackupControlsAndScheduleCard(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
             OutlinedButton(
@@ -162,7 +163,7 @@ internal fun BackupControlsAndScheduleCard(
                 shape = TgShapes.Large,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = 52.dp),
             ) {
                 Icon(
                     imageVector = if (backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
@@ -184,7 +185,7 @@ internal fun BackupControlsAndScheduleCard(
                     shape = TgShapes.Large,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 52.dp),
                 ) {
                     Icon(Icons.Filled.Cancel, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
@@ -195,22 +196,13 @@ internal fun BackupControlsAndScheduleCard(
                     )
                 }
             } else {
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.backup_run_now),
                     onClick = onRunNow,
                     enabled = hasFolders,
-                    shape = TgShapes.Large,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Icon(Icons.Filled.Bolt, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.backup_run_now),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    leadingIcon = Icons.Filled.Bolt,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
         Text(
@@ -247,8 +239,8 @@ internal fun BackupFailedFilesCard(
 
     Surface(
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.42f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -263,11 +255,11 @@ internal fun BackupFailedFilesCard(
                     .clickable(enabled = records.isNotEmpty()) { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                AuroraIconTile(
+                    icon = Icons.Filled.Warning,
+                    tint = MaterialTheme.colorScheme.error,
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
                 Column(
                     modifier = Modifier
@@ -352,12 +344,7 @@ internal fun ProgressCard(
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassPanel(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             when (phase) {
                 is BackupPhase.Idle -> Unit
@@ -479,14 +466,9 @@ internal fun ProgressCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { overallFraction },
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    AuroraGradientProgressBar(
+                        progress = overallFraction,
+                        modifier = Modifier.padding(top = 10.dp),
                     )
                     CancelRow(onCancel)
                 }

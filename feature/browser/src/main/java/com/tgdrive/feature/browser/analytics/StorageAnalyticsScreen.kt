@@ -68,6 +68,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.FileFilter
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -257,109 +259,116 @@ private fun EditorialDashboard(
             return@LazyColumn
         }
 
-        // ── 1. Hero Metric Callout ──
+        // ── 1 & 2. Unified Hero Metric + Category Donut Breakdown ──
         item {
-            Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-                Column {
+            GlassPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                ) {
                     Text(
                         text = stringResource(R.string.analytics_total_stored),
                         style = TgTypography.Display.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = report.totalBytes.toHumanSize(),
-                        style = TgTypography.Display.displayLarge.copy(
-                            fontSize = 44.sp,
-                            lineHeight = 48.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "${report.totalFiles} files · ${report.totalStarred} starred · ${report.perFolder.size} folders",
-                        style = TgTypography.Display.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        style = TgTypography.Display.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-        }
-
-        // ── 2. Category Donut Breakdown ──
-        if (report.perType.isNotEmpty()) {
-            item {
-                Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-                    Text(
-                        text = stringResource(R.string.analytics_by_type),
-                        style = TgTypography.Display.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        DonutRing(segments = report.perType, totalBytes = report.totalBytes)
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for (t in report.perType) {
-                            val targetFilter = when (t.bucket) {
-                                StorageAnalytics.FileBucket.IMAGES -> FileFilter.IMAGES
-                                StorageAnalytics.FileBucket.VIDEOS -> FileFilter.VIDEOS
-                                StorageAnalytics.FileBucket.AUDIO -> FileFilter.AUDIO
-                                StorageAnalytics.FileBucket.PDF, StorageAnalytics.FileBucket.DOCUMENTS -> FileFilter.DOCUMENTS
-                                StorageAnalytics.FileBucket.ARCHIVES -> FileFilter.ARCHIVES
-                                StorageAnalytics.FileBucket.OTHER -> FileFilter.ALL
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(TgShapes.Large)
-                                    .clickable { onOpenCategory(targetFilter) }
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(t.bucket.tint()),
-                                    )
-                                    Text(
-                                        text = t.label,
-                                        style = TgTypography.Display.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                    if (report.perType.isNotEmpty()) {
+                        Spacer(Modifier.height(18.dp))
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            DonutRing(segments = report.perType, totalBytes = report.totalBytes)
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (t in report.perType) {
+                                val targetFilter = when (t.bucket) {
+                                    StorageAnalytics.FileBucket.IMAGES -> FileFilter.IMAGES
+                                    StorageAnalytics.FileBucket.VIDEOS -> FileFilter.VIDEOS
+                                    StorageAnalytics.FileBucket.AUDIO -> FileFilter.AUDIO
+                                    StorageAnalytics.FileBucket.PDF, StorageAnalytics.FileBucket.DOCUMENTS -> FileFilter.DOCUMENTS
+                                    StorageAnalytics.FileBucket.ARCHIVES -> FileFilter.ARCHIVES
+                                    StorageAnalytics.FileBucket.OTHER -> FileFilter.ALL
+                                }
+                                val pct = if (report.totalBytes > 0L) {
+                                    ((t.totalBytes * 100L) / report.totalBytes).toInt()
+                                } else {
+                                    0
                                 }
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(TgShapes.Large)
+                                        .clickable { onOpenCategory(targetFilter) }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.analytics_files_bytes, t.fileCount, t.totalBytes.toHumanSize()),
-                                        style = TgTypography.Tabular,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                    Icon(
-                                        Icons.Filled.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(t.bucket.tint()),
+                                        )
+                                        Text(
+                                            text = t.label,
+                                            style = TgTypography.Display.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "$pct% · " + stringResource(
+                                                R.string.analytics_files_bytes,
+                                                t.fileCount,
+                                                t.totalBytes.toHumanSize(),
+                                            ),
+                                            style = TgTypography.Tabular,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                        Icon(
+                                            Icons.Filled.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = report.totalBytes.toHumanSize(),
+                            style = TgTypography.Display.displayLarge.copy(
+                                fontSize = 40.sp,
+                                lineHeight = 44.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
                     }
                 }
             }
@@ -450,17 +459,17 @@ private fun DonutRing(
         emptyList()
     }
     val segmentColors = active.map { it.bucket.tint() }
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
     val donutDesc = stringResource(R.string.analytics_donut_desc)
 
     Box(
         modifier = Modifier
-            .size(168.dp)
+            .size(188.dp)
             .semantics { contentDescription = donutDesc },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt)
+            val stroke = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Round)
             val diameter = minOf(size.width, size.height) - stroke.width
             val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
             val arcSize = Size(diameter, diameter)
@@ -475,11 +484,11 @@ private fun DonutRing(
                 style = stroke,
             )
 
-            val gapDeg = if (active.size > 1) 2.5f else 0f
+            val gapDeg = if (active.size > 1) 8f else 0f
             var start = -90f
             for (i in active.indices) {
                 val fullSweep = sweepFractions[i] * 360f
-                val drawSweep = (fullSweep - gapDeg).coerceAtLeast(1f)
+                val drawSweep = (fullSweep - gapDeg).coerceAtLeast(2f)
                 drawArc(
                     color = segmentColors[i],
                     startAngle = start + gapDeg / 2f,
@@ -491,6 +500,23 @@ private fun DonutRing(
                 )
                 start += fullSweep
             }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = totalBytes.toHumanSize(),
+                style = TgTypography.Display.headlineMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+            )
+            Text(
+                text = "stored",
+                style = TgTypography.Caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -507,8 +533,8 @@ private fun FolderPagerCard(
     }
     Surface(
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         modifier = Modifier
             .fillMaxWidth()
             .clip(TgShapes.XLarge)
@@ -788,8 +814,8 @@ private fun EditorialCalloutCard(
 ) {
     Surface(
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -818,11 +844,11 @@ private fun EditorialCalloutCard(
 @Composable
 private fun StorageAnalytics.FileBucket.tint(): Color =
     when (this) {
-        StorageAnalytics.FileBucket.IMAGES -> MaterialTheme.colorScheme.primary
-        StorageAnalytics.FileBucket.VIDEOS -> MaterialTheme.colorScheme.tertiary
-        StorageAnalytics.FileBucket.AUDIO -> MaterialTheme.colorScheme.secondary
-        StorageAnalytics.FileBucket.PDF -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-        StorageAnalytics.FileBucket.DOCUMENTS -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
-        StorageAnalytics.FileBucket.ARCHIVES -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
-        StorageAnalytics.FileBucket.OTHER -> MaterialTheme.colorScheme.outline
+        StorageAnalytics.FileBucket.IMAGES -> Color(0xFF38BDF8)
+        StorageAnalytics.FileBucket.VIDEOS -> Color(0xFF8B5CF6)
+        StorageAnalytics.FileBucket.AUDIO -> Color(0xFFF59E0B)
+        StorageAnalytics.FileBucket.PDF -> Color(0xFFF87171)
+        StorageAnalytics.FileBucket.DOCUMENTS -> Color(0xFFEC4899)
+        StorageAnalytics.FileBucket.ARCHIVES -> Color(0xFF14B8A6)
+        StorageAnalytics.FileBucket.OTHER -> Color(0xFF94A3B8)
     }

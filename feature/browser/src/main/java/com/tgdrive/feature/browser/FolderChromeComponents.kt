@@ -39,14 +39,12 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +69,7 @@ import coil.request.ImageRequest
 import coil.size.Size
 import com.tgdrive.core.datastore.FileFilter
 import com.tgdrive.core.download.EncryptedThumbRequest
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -133,13 +132,29 @@ internal fun VirtualBreadcrumbBar(
                 .weight(1f)
                 .horizontalScroll(scrollState),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            TextButton(
-                onClick = { onNavigate("") },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
+            Surface(
+                shape = TgShapes.Pill,
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(TgShapes.Pill)
+                    .clickable { onNavigate("") },
             ) {
-                Text(stringResource(R.string.browser_root_folder), fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.browser_root_folder),
+                        style = TgTypography.Display.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
             }
             var cumulative = ""
             for ((idx, seg) in segments.withIndex()) {
@@ -152,18 +167,36 @@ internal fun VirtualBreadcrumbBar(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
-                TextButton(
-                    onClick = { if (!isLast) onNavigate(targetPath) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                Surface(
+                    shape = TgShapes.Pill,
+                    color = if (isLast) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    } else {
+                        TgGlass.surfaceColor
+                    },
+                    border = if (isLast) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    } else {
+                        BorderStroke(1.dp, TgGlass.borderBrush)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(TgShapes.Pill)
+                        .clickable(enabled = !isLast) { onNavigate(targetPath) },
                 ) {
-                    Text(
-                        text = seg,
-                        fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = seg,
+                            style = TgTypography.Display.labelMedium,
+                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -540,22 +573,24 @@ internal fun FolderMultiSelectBottomBar(
         hasSelectedEncrypted ||
         onExportZip != null
 
-    Surface(
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = TgShapes.Pill,
+            color = TgGlass.elevatedSurfaceColor,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            shadowElevation = 12.dp,
         ) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 60.dp)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

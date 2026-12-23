@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -45,7 +47,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +83,11 @@ import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.download.BatchExportDraft
 import com.tgdrive.core.ui.BatchExportHost
 import com.tgdrive.core.ui.FolderColorPalette
+import com.tgdrive.designsystem.components.AuroraFloatingActionButton
+import com.tgdrive.designsystem.components.AuroraIconTile
 import com.tgdrive.designsystem.components.ErrorBanner
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialHeader
 import com.tgdrive.designsystem.editorial.SectionLabel
@@ -108,6 +114,7 @@ fun FoldersManagementScreen(
     var confirmUnlockError by remember { mutableStateOf<String?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
     var batchExportDraft by remember { mutableStateOf<BatchExportDraft?>(null) }
+    var folderGridMode by rememberSaveable { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
@@ -115,16 +122,14 @@ fun FoldersManagementScreen(
     val wrongPwdMsg = stringResource(R.string.access_lock_wrong_password)
 
     Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
+            AuroraFloatingActionButton(
+                icon = Icons.Filled.Add,
+                contentDescription = stringResource(R.string.folders_create),
                 onClick = { showCreateSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.folders_create))
-            }
+            )
         },
     ) { padding ->
         PullToRefreshBox(
@@ -136,27 +141,80 @@ fun FoldersManagementScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             EditorialHeader(title = stringResource(R.string.folders_title))
                         }
-                        Box {
-                            IconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier.size(48.dp),
+                        // Segmented Grid / List glass pill toggle
+                        Surface(
+                            shape = TgShapes.Pill,
+                            color = TgGlass.surfaceColor,
+                            border = BorderStroke(1.dp, TgGlass.borderBrush),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    Icons.Filled.Sort,
-                                    contentDescription = stringResource(R.string.folders_sort),
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (folderGridMode) TgGlass.primaryGradientBrush else androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+                                        )
+                                        .clickable(role = Role.Tab) { folderGridMode = true },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.GridView,
+                                        contentDescription = stringResource(R.string.browser_view_grid),
+                                        tint = if (folderGridMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (!folderGridMode) TgGlass.primaryGradientBrush else androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+                                        )
+                                        .clickable(role = Role.Tab) { folderGridMode = false },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.List,
+                                        contentDescription = stringResource(R.string.browser_view_list),
+                                        tint = if (!folderGridMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Box {
+                            Surface(
+                                shape = CircleShape,
+                                color = TgGlass.surfaceColor,
+                                border = BorderStroke(1.dp, TgGlass.borderBrush),
+                            ) {
+                                IconButton(
+                                    onClick = { showSortMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Sort,
+                                        contentDescription = stringResource(R.string.folders_sort),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                             DropdownMenu(
                                 expanded = showSortMenu,
@@ -213,105 +271,105 @@ fun FoldersManagementScreen(
                     }
                 }
 
-                // Saved Messages (always visible even when custom channels list is empty)
-                item(contentType = "saved_messages_row") {
+                // 2-column top Bento row: Saved Messages + Trash
+                item(contentType = "saved_and_trash_bento") {
                     val ready = state.savedMessagesChatId != 0L
                     val savedLocked = ready && state.savedMessagesChatId in state.lockedFolderChatIds
                     val savedSize = if (ready) state.folderSizes[state.savedMessagesChatId] ?: 0L else 0L
                     val savedCount = if (ready) state.folderFileCounts[state.savedMessagesChatId] ?: 0 else 0
-                    SectionLabel(
-                        text = savedTitle,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                    Box {
-                        FolderManagementRow(
-                            title = savedTitle,
-                            subtitle = when {
-                                !ready -> stringResource(R.string.browser_connecting)
-                                savedCount > 0 || savedSize > 0L -> stringResource(
-                                    R.string.folders_saved_count_size_subtitle,
-                                    savedCount,
-                                    savedSize.toHumanSize(),
-                                )
-                                else -> stringResource(R.string.browser_saved_messages_subtitle)
-                            },
-                            icon = Icons.Filled.Bookmark,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            isLocked = savedLocked,
-                            enabled = ready,
-                            onClick = { onOpenFolder(state.savedMessagesChatId, savedTitle) },
-                            onMoreClick = if (ready) {
-                                { savedMenuExpanded = true }
-                            } else {
-                                null
-                            },
+                    val savedSubtitle = when {
+                        !ready -> stringResource(R.string.browser_connecting)
+                        savedCount > 0 || savedSize > 0L -> stringResource(
+                            R.string.folders_saved_count_size_subtitle,
+                            savedCount,
+                            savedSize.toHumanSize(),
                         )
-                        DropdownMenu(
-                            expanded = savedMenuExpanded,
-                            onDismissRequest = { savedMenuExpanded = false },
-                        ) {
-                            if (!savedLocked) {
+                        else -> stringResource(R.string.browser_saved_messages_subtitle)
+                    }
+                    val trashSubtitle = if (state.trashCount > 0) {
+                        stringResource(R.string.folders_trash_count, state.trashCount)
+                    } else {
+                        stringResource(R.string.folders_trash_empty)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            FolderBentoCard(
+                                title = savedTitle,
+                                subtitle = savedSubtitle,
+                                icon = Icons.Filled.Bookmark,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                isLocked = savedLocked,
+                                enabled = ready,
+                                onClick = { onOpenFolder(state.savedMessagesChatId, savedTitle) },
+                                onMoreClick = if (ready) ({ savedMenuExpanded = true }) else null,
+                            )
+                            DropdownMenu(
+                                expanded = savedMenuExpanded,
+                                onDismissRequest = { savedMenuExpanded = false },
+                            ) {
+                                if (!savedLocked) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.browser_export_folder_action)) },
+                                        leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                        onClick = {
+                                            savedMenuExpanded = false
+                                            scope.launch {
+                                                batchExportDraft = vm.prepareExportForChat(
+                                                    state.savedMessagesChatId,
+                                                    savedTitle,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.browser_export_folder_action)) },
-                                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (savedLocked) R.string.folders_unlock_remove else R.string.folders_lock,
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (savedLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                                            contentDescription = null,
+                                        )
+                                    },
                                     onClick = {
                                         savedMenuExpanded = false
-                                        scope.launch {
-                                            batchExportDraft = vm.prepareExportForChat(
-                                                state.savedMessagesChatId,
-                                                savedTitle,
-                                            )
+                                        if (savedLocked) {
+                                            confirmUnlockError = null
+                                            confirmUnlockTarget = state.savedMessagesChatId to savedTitle
+                                        } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
+                                            vm.setFolderLocked(state.savedMessagesChatId, true)
+                                        } else {
+                                            setupLockForChatId = state.savedMessagesChatId
                                         }
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (savedLocked) R.string.folders_unlock_remove else R.string.folders_lock,
-                                        ),
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (savedLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    savedMenuExpanded = false
-                                    if (savedLocked) {
-                                        confirmUnlockError = null
-                                        confirmUnlockTarget = state.savedMessagesChatId to savedTitle
-                                    } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
-                                        vm.setFolderLocked(state.savedMessagesChatId, true)
-                                    } else {
-                                        setupLockForChatId = state.savedMessagesChatId
-                                    }
-                                },
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            FolderBentoCard(
+                                title = stringResource(R.string.folders_trash_title),
+                                subtitle = trashSubtitle,
+                                icon = Icons.Filled.Delete,
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = onOpenTrash,
                             )
                         }
                     }
                 }
 
-                // 30-day Trash bin shortcut
                 item {
-                    FolderManagementRow(
-                        title = stringResource(R.string.folders_trash_title),
-                        subtitle = if (state.trashCount > 0) {
-                            stringResource(R.string.folders_trash_count, state.trashCount)
-                        } else {
-                            stringResource(R.string.folders_trash_empty)
-                        },
-                        icon = Icons.Filled.Delete,
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = onOpenTrash,
+                    SectionLabel(
+                        text = stringResource(R.string.browser_your_folders),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                }
-
-                item {
-                    SectionLabel(text = stringResource(R.string.browser_your_folders))
                 }
 
                 if (state.folders.isEmpty() && !state.loading) {
@@ -323,6 +381,85 @@ fun FoldersManagementScreen(
                             actionLabel = stringResource(R.string.folders_create),
                             onAction = { showCreateSheet = true },
                         )
+                    }
+                } else if (folderGridMode) {
+                    val rows = state.folders.chunked(2)
+                    items(rows, key = { row -> row.joinToString("_") { it.id.toString() } }, contentType = { "folder_mgmt_grid_row" }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            pair.forEach { folder ->
+                                val size = state.folderSizes[folder.channelId] ?: 0L
+                                val fileCount = state.folderFileCounts[folder.channelId] ?: 0
+                                val isPinned = folder.channelId in state.pinnedFolderChatIds
+                                val isLocked = folder.channelId in state.lockedFolderChatIds
+                                val subtitle = if (fileCount > 0 || size > 0L) {
+                                    stringResource(
+                                        R.string.folders_count_size_subtitle,
+                                        fileCount,
+                                        size.toHumanSize(),
+                                    )
+                                } else {
+                                    stringResource(R.string.browser_channel_subtitle)
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    FolderBentoCard(
+                                        title = folder.title,
+                                        subtitle = subtitle,
+                                        icon = Icons.Filled.Folder,
+                                        tint = Color(folder.color),
+                                        isPinned = isPinned,
+                                        isLocked = isLocked,
+                                        onClick = { onOpenFolder(folder.channelId, folder.title) },
+                                        onMoreClick = { menuForFolder = folder },
+                                    )
+                                    FolderOverflowMenu(
+                                        expanded = menuForFolder == folder,
+                                        isLocked = isLocked,
+                                        isPinned = isPinned,
+                                        folderColor = folder.color,
+                                        onDismiss = { menuForFolder = null },
+                                        onExport = {
+                                            menuForFolder = null
+                                            scope.launch {
+                                                batchExportDraft = vm.prepareExportForChat(folder.channelId, folder.title)
+                                            }
+                                        },
+                                        onToggleLock = {
+                                            menuForFolder = null
+                                            if (isLocked) {
+                                                confirmUnlockError = null
+                                                confirmUnlockTarget = folder.channelId to folder.title
+                                            } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
+                                                vm.setFolderLocked(folder.channelId, true)
+                                            } else {
+                                                setupLockForChatId = folder.channelId
+                                            }
+                                        },
+                                        onTogglePin = {
+                                            menuForFolder = null
+                                            vm.togglePinFolder(folder.channelId)
+                                        },
+                                        onRename = {
+                                            menuForFolder = null
+                                            renameTarget = folder
+                                        },
+                                        onColor = {
+                                            menuForFolder = null
+                                            colorTarget = folder
+                                        },
+                                        onDelete = {
+                                            menuForFolder = null
+                                            deleteTarget = folder
+                                        },
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 } else {
                     items(state.folders, key = { it.id }, contentType = { "folder_mgmt_row" }) { folder ->
@@ -349,105 +486,46 @@ fun FoldersManagementScreen(
                                 onClick = { onOpenFolder(folder.channelId, folder.title) },
                                 onMoreClick = { menuForFolder = folder },
                             )
-                            DropdownMenu(
+                            FolderOverflowMenu(
                                 expanded = menuForFolder == folder,
-                                onDismissRequest = { menuForFolder = null },
-                            ) {
-                                if (!isLocked) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.browser_export_folder_action)) },
-                                        onClick = {
-                                            menuForFolder = null
-                                            scope.launch {
-                                                batchExportDraft = vm.prepareExportForChat(
-                                                    folder.channelId,
-                                                    folder.title,
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Filled.Download, contentDescription = null)
-                                        },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (isLocked) R.string.folders_unlock_remove else R.string.folders_lock,
-                                            ),
-                                        )
-                                    },
-                                    onClick = {
-                                        menuForFolder = null
-                                        if (isLocked) {
-                                            confirmUnlockError = null
-                                            confirmUnlockTarget = folder.channelId to folder.title
-                                        } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
-                                            vm.setFolderLocked(folder.channelId, true)
-                                        } else {
-                                            setupLockForChatId = folder.channelId
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (isLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (isPinned) R.string.folders_unpin else R.string.folders_pin,
-                                            ),
-                                        )
-                                    },
-                                    onClick = {
-                                        menuForFolder = null
-                                        vm.togglePinFolder(folder.channelId)
-                                    },
-                                    leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.folders_rename)) },
-                                    onClick = {
-                                        menuForFolder = null
-                                        renameTarget = folder
-                                    },
-                                    leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.folders_change_color)) },
-                                    onClick = {
-                                        menuForFolder = null
-                                        colorTarget = folder
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clip(TgShapes.Small)
-                                                .background(Color(folder.color)),
-                                        )
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.folders_delete)) },
-                                    onClick = {
-                                        menuForFolder = null
-                                        deleteTarget = folder
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                )
-                            }
+                                isLocked = isLocked,
+                                isPinned = isPinned,
+                                folderColor = folder.color,
+                                onDismiss = { menuForFolder = null },
+                                onExport = {
+                                    menuForFolder = null
+                                    scope.launch {
+                                        batchExportDraft = vm.prepareExportForChat(folder.channelId, folder.title)
+                                    }
+                                },
+                                onToggleLock = {
+                                    menuForFolder = null
+                                    if (isLocked) {
+                                        confirmUnlockError = null
+                                        confirmUnlockTarget = folder.channelId to folder.title
+                                    } else if (state.hasAccessPassword || (state.accessLockBiometricEnabled && state.biometricAvailable)) {
+                                        vm.setFolderLocked(folder.channelId, true)
+                                    } else {
+                                        setupLockForChatId = folder.channelId
+                                    }
+                                },
+                                onTogglePin = {
+                                    menuForFolder = null
+                                    vm.togglePinFolder(folder.channelId)
+                                },
+                                onRename = {
+                                    menuForFolder = null
+                                    renameTarget = folder
+                                },
+                                onColor = {
+                                    menuForFolder = null
+                                    colorTarget = folder
+                                },
+                                onDelete = {
+                                    menuForFolder = null
+                                    deleteTarget = folder
+                                },
+                            )
                         }
                     }
                 }
@@ -731,8 +809,8 @@ private fun StorageBreakdownCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -768,7 +846,7 @@ private fun StorageBreakdownCard(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     topSlices.forEach { slice ->
@@ -827,6 +905,172 @@ private fun StorageBreakdownCard(
 }
 
 @Composable
+private fun FolderBentoCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    isPinned: Boolean = false,
+    isLocked: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    onMoreClick: (() -> Unit)? = null,
+) {
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TgShapes.XLarge)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AuroraIconTile(
+                    icon = icon,
+                    tint = tint,
+                    size = 46.dp,
+                    iconSize = 23.dp,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isLocked) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = stringResource(R.string.folders_locked_badge),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 6.dp, end = 2.dp)
+                                .size(15.dp),
+                        )
+                    }
+                    if (isPinned) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 6.dp, end = 2.dp)
+                                .size(15.dp),
+                        )
+                    }
+                    if (onMoreClick != null) {
+                        IconButton(
+                            onClick = onMoreClick,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.browser_more),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(8.dp))
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(end = 8.dp)) {
+                Text(
+                    text = title,
+                    style = TgTypography.Display.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderOverflowMenu(
+    expanded: Boolean,
+    isLocked: Boolean,
+    isPinned: Boolean,
+    folderColor: Int,
+    onDismiss: () -> Unit,
+    onExport: () -> Unit,
+    onToggleLock: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRename: () -> Unit,
+    onColor: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        if (!isLocked) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.browser_export_folder_action)) },
+                onClick = onExport,
+                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+            )
+        }
+        DropdownMenuItem(
+            text = {
+                Text(stringResource(if (isLocked) R.string.folders_unlock_remove else R.string.folders_lock))
+            },
+            onClick = onToggleLock,
+            leadingIcon = {
+                Icon(if (isLocked) Icons.Filled.LockOpen else Icons.Filled.Lock, contentDescription = null)
+            },
+        )
+        DropdownMenuItem(
+            text = {
+                Text(stringResource(if (isPinned) R.string.folders_unpin else R.string.folders_pin))
+            },
+            onClick = onTogglePin,
+            leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.folders_rename)) },
+            onClick = onRename,
+            leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.folders_change_color)) },
+            onClick = onColor,
+            leadingIcon = {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(TgShapes.Small)
+                        .background(Color(folderColor)),
+                )
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.folders_delete)) },
+            onClick = onDelete,
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+        )
+    }
+}
+
+@Composable
 private fun FolderManagementRow(
     title: String,
     subtitle: String,
@@ -844,23 +1088,19 @@ private fun FolderManagementRow(
             .clip(TgShapes.XLarge)
             .clickable(enabled = enabled, onClick = onClick),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = TgShapes.Large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                }
-            }
+            AuroraIconTile(
+                icon = icon,
+                tint = tint,
+                size = 44.dp,
+                iconSize = 22.dp,
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)

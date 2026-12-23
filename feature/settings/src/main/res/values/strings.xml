@@ -162,4 +162,5 @@
     <string name="settings_access_password_removed">Access password removed</string>
     <string name="settings_cloud_sync_done">Cloud sync complete</string>
     <string name="settings_cloud_sync_failed">Cloud sync failed</string>
+    <string name="settings_telegram_connected">Telegram connected</string>
 </resources>

@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -67,6 +67,8 @@ import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.ui.fileTypeIcon
 import com.tgdrive.core.ui.fileTypeVisual
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -227,22 +229,23 @@ internal fun FileGridCell(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = TgShapes.XLarge,
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            TgGlass.surfaceColor
         },
-        border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        border = if (isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, TgGlass.borderBrush)
+        },
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.15f)
+                    .aspectRatio(1.2f)
                     .clip(TgShapes.Large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                    .background(tint.copy(alpha = if (hasImage) 0.08f else 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 val model: Any? = if (loadFailed) null else thumbRequest
@@ -259,21 +262,12 @@ internal fun FileGridCell(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Surface(
-                        modifier = Modifier.size(48.dp),
-                        shape = TgShapes.Large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = iconFor(item.mimeType, item.fileName),
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
+                    AuroraIconTile(
+                        icon = iconFor(item.mimeType, item.fileName),
+                        tint = tint,
+                        size = 52.dp,
+                        iconSize = 26.dp,
+                    )
                 }
                 if (item.isStarred) {
                     Box(
@@ -367,15 +361,22 @@ internal fun FileGridCell(
                     )
                 }
                 if (isSelected) {
-                    Icon(
-                        Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
-                            .size(22.dp),
-                    )
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 } else if (onMoreClick != null) {
                     IconButton(
                         onClick = onMoreClick,
@@ -567,14 +568,15 @@ internal fun FileListRow(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = TgShapes.XLarge,
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            TgGlass.surfaceColor
         },
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, TgGlass.borderBrush)
+        },
     ) {
         Row(
             modifier = Modifier
@@ -582,43 +584,47 @@ internal fun FileListRow(
                 .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = TgShapes.Large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val rowThumbModel: Any? = if (loadFailed) null else rowThumbRequest
-                    if (isSelected) {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    } else if (rowThumbModel != null) {
-                        AsyncImage(
-                            model = rowThumbModel,
-                            contentDescription = item.fileName,
-                            contentScale = ContentScale.Crop,
-                            onError = {
-                                loadFailed = true
-                                onRequestThumbnail(true)
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(TgShapes.Large),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = iconFor(item.mimeType, item.fileName),
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+            val rowThumbModel: Any? = if (loadFailed) null else rowThumbRequest
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(TgShapes.Large)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
+            } else if (rowThumbModel != null) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(TgShapes.Large),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = rowThumbModel,
+                        contentDescription = item.fileName,
+                        contentScale = ContentScale.Crop,
+                        onError = {
+                            loadFailed = true
+                            onRequestThumbnail(true)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                AuroraIconTile(
+                    icon = iconFor(item.mimeType, item.fileName),
+                    tint = tint,
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                )
             }
             Column(
                 modifier = Modifier

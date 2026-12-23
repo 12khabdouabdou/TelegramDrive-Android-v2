@@ -212,4 +212,9 @@
     <string name="backup_passphrase_save_failed">Could not save passphrase</string>
     <string name="backup_mb_suffix">%1$d MB</string>
     <string name="backup_percent_suffix">%1$d%%</string>
+    <string name="backup_history_recent_title">Backup history</string>
+    <string name="backup_history_see_all">See all</string>
+    <string name="backup_quick_history">History</string>
+    <string name="backup_quick_free_space">Free space</string>
+    <string name="backup_quick_smart_rules">Smart rules</string>
 </resources>

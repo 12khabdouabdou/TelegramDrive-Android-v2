@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -62,6 +60,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,8 +79,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -121,7 +120,13 @@ import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
 import com.tgdrive.core.ui.BatchExportResultDialog
 import com.tgdrive.core.ui.DecryptFileDialog
+import com.tgdrive.designsystem.components.AuroraGradientProgressBar
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.AuroraProgressRing
+import com.tgdrive.designsystem.components.AuroraSegmentedTabs
 import com.tgdrive.designsystem.components.EmptyState
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -191,11 +196,16 @@ class DownloadListViewModel @Inject constructor(
     )
 }
 
+private enum class TransferTab {
+    ACTIVE,
+    COMPLETED,
+    FAILED,
+}
+
 private enum class TransferTypeFilter(val labelRes: Int) {
     ALL(R.string.transfers_filter_all),
     UPLOADS(R.string.transfers_filter_uploads),
     DOWNLOADS(R.string.transfers_filter_downloads),
-    FAILED(R.string.transfers_filter_failed),
 }
 
 private sealed interface TransferRowUi {
@@ -262,8 +272,9 @@ fun DownloadListScreen(
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showCompleted by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(TransferTab.ACTIVE) }
     var typeFilter by rememberSaveable { mutableStateOf(TransferTypeFilter.ALL) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var overflowOpen by remember { mutableStateOf(false) }
     var showStopAllConfirm by remember { mutableStateOf(false) }
@@ -288,12 +299,14 @@ fun DownloadListScreen(
             downloadState.items.map { TransferRowUi.Download(it) }
     }
     val active = remember(allRows) { allRows.filter { it.isActive } }
-    val completed = remember(allRows) { allRows.filter { !it.isActive } }
-    val hasRetryableFailedUploads = remember(completed) {
-        completed.any { it is TransferRowUi.Upload && it.isFailed && it.item.canRetry }
+    val failed = remember(allRows) { allRows.filter { it.isFailed } }
+    val completed = remember(allRows) { allRows.filter { !it.isActive && !it.isFailed } }
+    val hasClearable = completed.isNotEmpty() || failed.isNotEmpty()
+    val hasRetryableFailedUploads = remember(allRows) {
+        allRows.any { it is TransferRowUi.Upload && it.isFailed && it.item.canRetry }
     }
-    val hasRetryableFailedDownloads = remember(completed) {
-        completed.any { it is TransferRowUi.Download && (it.isFailed || it.item.status == DownloadStatus.CANCELLED) }
+    val hasRetryableFailedDownloads = remember(allRows) {
+        allRows.any { it is TransferRowUi.Download && (it.isFailed || it.item.status == DownloadStatus.CANCELLED) }
     }
     val hasRetryableFailed = hasRetryableFailedUploads || hasRetryableFailedDownloads
     val hasRunningUploads = remember(active) {
@@ -313,14 +326,16 @@ fun DownloadListScreen(
         active.any { it is TransferRowUi.Download && it.item.status == DownloadStatus.PAUSED }
     }
     val hasPausedTransfers = hasPausedUploads || hasPausedDownloads
-    val baseRows = remember(allRows, active, completed, showCompleted, typeFilter) {
+    val baseRows = remember(active, completed, failed, selectedTab, typeFilter) {
+        val tabRows = when (selectedTab) {
+            TransferTab.ACTIVE -> active
+            TransferTab.COMPLETED -> completed
+            TransferTab.FAILED -> failed
+        }
         when (typeFilter) {
-            TransferTypeFilter.FAILED -> allRows.filter { it.isFailed }
-            TransferTypeFilter.ALL -> if (showCompleted) completed else active
-            TransferTypeFilter.UPLOADS -> (if (showCompleted) completed else active)
-                .filter { it is TransferRowUi.Upload }
-            TransferTypeFilter.DOWNLOADS -> (if (showCompleted) completed else active)
-                .filter { it is TransferRowUi.Download }
+            TransferTypeFilter.ALL -> tabRows
+            TransferTypeFilter.UPLOADS -> tabRows.filter { it is TransferRowUi.Upload }
+            TransferTypeFilter.DOWNLOADS -> tabRows.filter { it is TransferRowUi.Download }
         }
     }
     val list = remember(baseRows, searchQuery) {
@@ -430,346 +445,420 @@ fun DownloadListScreen(
             SnackbarHost(hostState = snackbarHostState)
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (showBack) Modifier.statusBarsPadding() else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.fillMaxSize(),
             ) {
-                if (showBack) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.transfers_back),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.transfers_title),
-                    style = TgTypography.Display.displayMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = if (showBack) 4.dp else 4.dp),
-                )
-                if (hasRunningTransfers) {
-                    IconButton(
-                        onClick = {
-                            vm.uploadManager.pauseAll()
-                            vm.downloadManager.pauseAll()
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Pause,
-                            contentDescription = stringResource(R.string.transfers_pause_all),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                } else if (hasPausedTransfers) {
-                    IconButton(
-                        onClick = ::resumeAllTransfers,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.transfers_resume_all),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                val hasOverflowActions = hasRunningTransfers || hasPausedTransfers ||
-                    hasRetryableFailed || completed.isNotEmpty()
-                if (hasOverflowActions) {
-                    Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (showBack) Modifier.statusBarsPadding() else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showBack) {
                         IconButton(
-                            onClick = { overflowOpen = true },
+                            onClick = onBack,
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = stringResource(R.string.transfers_more_actions),
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.transfers_back),
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        DropdownMenu(
-                            expanded = overflowOpen,
-                            onDismissRequest = { overflowOpen = false },
-                        ) {
-                            if (hasRunningTransfers) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.transfers_pause_all)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        vm.uploadManager.pauseAll()
-                                        vm.downloadManager.pauseAll()
-                                    },
-                                )
-                            }
-                            if (hasPausedTransfers) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.transfers_resume_all)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        resumeAllTransfers()
-                                    },
-                                )
-                            }
-                            if (hasRunningTransfers || hasPausedTransfers) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = stringResource(R.string.transfers_stop_all),
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        showStopAllConfirm = true
-                                    },
-                                )
-                            }
-                            if (hasRetryableFailed) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.transfers_retry_failed)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        vm.uploadManager.retryAllFailed()
-                                        vm.downloadManager.retryAllFailed()
-                                    },
-                                )
-                            }
-                            if (completed.isNotEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.transfers_clear_completed)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        vm.downloadManager.clearCompleted()
-                                        vm.uploadManager.clearCompletedUploads()
-                                    },
-                                )
-                            }
-                        }
                     }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TabButton(
-                    label = stringResource(R.string.transfers_tab_active_count, activeTabCount),
-                    selected = !showCompleted && typeFilter != TransferTypeFilter.FAILED,
-                    onClick = {
-                        showCompleted = false
-                        if (typeFilter == TransferTypeFilter.FAILED) typeFilter = TransferTypeFilter.ALL
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                TabButton(
-                    label = stringResource(R.string.transfers_tab_completed_count, completed.size),
-                    selected = showCompleted && typeFilter != TransferTypeFilter.FAILED,
-                    onClick = {
-                        showCompleted = true
-                        if (typeFilter == TransferTypeFilter.FAILED) typeFilter = TransferTypeFilter.ALL
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TransferTypeFilter.entries.forEach { filter ->
-                    EditorialPillChip(
-                        selected = typeFilter == filter,
-                        onClick = { typeFilter = filter },
-                        label = stringResource(filter.labelRes),
+                    Text(
+                        text = stringResource(R.string.transfers_title),
+                        style = TgTypography.Display.displayMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
                     )
-                }
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.transfers_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (searchOpen) {
+                                searchOpen = false
+                                searchQuery = ""
+                                focusManager.clearFocus()
+                            } else {
+                                searchOpen = true
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = stringResource(
+                                if (searchOpen) R.string.transfers_clear_search else R.string.transfers_search_hint,
+                            ),
+                            tint = if (searchOpen || searchQuery.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
+                        )
+                    }
+                    if (hasRunningTransfers) {
                         IconButton(
-                            onClick = { searchQuery = "" },
+                            onClick = {
+                                vm.uploadManager.pauseAll()
+                                vm.downloadManager.pauseAll()
+                            },
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.transfers_clear_search),
+                                Icons.Filled.Pause,
+                                contentDescription = stringResource(R.string.transfers_pause_all),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else if (hasPausedTransfers) {
+                        IconButton(
+                            onClick = ::resumeAllTransfers,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.transfers_resume_all),
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                shape = TgShapes.Large,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            val showExportCard = batchExportState.phase != BatchExportPhase.IDLE &&
-                (!showCompleted || batchExportState.phase == BatchExportPhase.DONE)
-            if (showExportCard) {
-                val hasWrongPass = batchExportState.failures.any {
-                    it.kind == BatchExportErrorKind.WRONG_PASSPHRASE
-                }
-                ActiveBatchExportCard(
-                    state = batchExportState,
-                    needsPassphraseToRetry = hasWrongPass && !hasSavedPassphrase,
-                    onCancel = { vm.batchExportManager.cancel() },
-                    onRetryFailed = {
-                        if (hasWrongPass) {
-                            showBatchResultDialog = true
-                        } else {
-                            vm.batchExportManager.retryFailed()
+                    val hasOverflowActions = hasRunningTransfers || hasPausedTransfers ||
+                        hasRetryableFailed || hasClearable
+                    if (hasOverflowActions) {
+                        Box {
+                            IconButton(
+                                onClick = { overflowOpen = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.transfers_more_actions),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = overflowOpen,
+                                onDismissRequest = { overflowOpen = false },
+                            ) {
+                                if (hasRunningTransfers) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.transfers_pause_all)) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            vm.uploadManager.pauseAll()
+                                            vm.downloadManager.pauseAll()
+                                        },
+                                    )
+                                }
+                                if (hasPausedTransfers) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.transfers_resume_all)) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            resumeAllTransfers()
+                                        },
+                                    )
+                                }
+                                if (hasRunningTransfers || hasPausedTransfers) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.transfers_stop_all),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowOpen = false
+                                            showStopAllConfirm = true
+                                        },
+                                    )
+                                }
+                                if (hasRetryableFailed) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.transfers_retry_failed)) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            vm.uploadManager.retryAllFailed()
+                                            vm.downloadManager.retryAllFailed()
+                                        },
+                                    )
+                                }
+                                if (hasClearable) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.transfers_clear_completed)) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            vm.downloadManager.clearCompleted()
+                                            vm.uploadManager.clearCompletedUploads()
+                                        },
+                                    )
+                                }
+                            }
                         }
-                    },
-                    onDismiss = { vm.batchExportManager.dismissResult() },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
-            val isFiltered = searchQuery.isNotBlank() || typeFilter != TransferTypeFilter.ALL
-            if (list.isEmpty() && isFiltered) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 32.dp, vertical = 48.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.transfers_empty_filtered),
-                        style = TgTypography.Display.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.transfers_empty_filtered_hint),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(
-                        onClick = {
-                            searchQuery = ""
-                            typeFilter = TransferTypeFilter.ALL
-                        },
-                        shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.transfers_clear_filters))
                     }
                 }
-            } else if (list.isEmpty() && !showExportCard) {
-                EmptyState(
-                    icon = Icons.Filled.DownloadDone,
-                    title = stringResource(
-                        if (showCompleted) R.string.transfers_empty_completed else R.string.transfers_empty_active,
-                    ),
-                    description = stringResource(R.string.transfers_empty_hint),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        top = 4.dp,
-                        end = 16.dp,
-                        bottom = 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(list, key = { it.stableKey }) { row ->
-                        when (row) {
-                            is TransferRowUi.Download -> {
-                                val item = row.item
-                                DownloadTransferRow(
-                                    item = item,
-                                    onOpen = {
-                                        val path = item.localPath ?: return@DownloadTransferRow
-                                        val file = File(path)
-                                        if (!file.exists()) {
-                                            scope.launch { snackbarHostState.showSnackbar(openFailedMsg) }
-                                            return@DownloadTransferRow
-                                        }
-                                        if (BackupCrypto.isEncryptedFileName(item.fileName)) {
-                                            decryptError = null
-                                            decryptTarget = item
-                                        } else {
-                                            openLocalFile(file, null, item.fileName)
-                                        }
-                                    },
-                                    onDecrypt = {
-                                        decryptError = null
-                                        decryptTarget = item
-                                    },
-                                    onPause = { vm.downloadManager.pause(item.chatId, item.id) },
-                                    onResume = { vm.downloadManager.resume(item.chatId, item.id) },
-                                    onSaveToDownloads = {
-                                        scope.launch {
-                                            val saved = vm.saveToPublicDownloads(item)
-                                            snackbarHostState.showSnackbar(
-                                                if (saved != null) savedDownloadsMsg else openFailedMsg,
-                                            )
-                                        }
-                                    },
-                                    onShare = {
-                                        val path = item.localPath ?: return@DownloadTransferRow
-                                        shareLocalFile(File(path), null)
-                                    },
-                                    onCancel = { vm.downloadManager.cancel(item.chatId, item.id) },
-                                    onRetry = { vm.downloadManager.enqueue(item) },
-                                    onDismiss = { vm.downloadManager.dismiss(item.chatId, item.id) },
-                                )
+
+                if (searchOpen || searchQuery.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(stringResource(R.string.transfers_search_hint)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.transfers_clear_search),
+                                    )
+                                }
                             }
-                            is TransferRowUi.Upload -> {
-                                val item = row.item
-                                UploadTransferRow(
-                                    item = item,
-                                    onPause = { vm.uploadManager.pause(item.id) },
-                                    onResume = { vm.uploadManager.resume(item.id) },
-                                    onCancel = { vm.uploadManager.cancel(item.id) },
-                                    onRetry = { vm.uploadManager.retry(item.id) },
-                                    onDismiss = { vm.uploadManager.dismissUpload(item.id) },
-                                )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        shape = TgShapes.Pill,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = TgGlass.surfaceColor,
+                            unfocusedContainerColor = TgGlass.surfaceColor,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+
+                val tabs = TransferTab.entries
+                AuroraSegmentedTabs(
+                    labels = listOf(
+                        stringResource(R.string.transfers_tab_active_count, activeTabCount),
+                        stringResource(R.string.transfers_tab_completed_count, completed.size),
+                        stringResource(R.string.transfers_tab_failed_count, failed.size),
+                    ),
+                    selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
+                    onSelect = { idx -> selectedTab = tabs[idx] },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TransferTypeFilter.entries.forEach { filter ->
+                        EditorialPillChip(
+                            selected = typeFilter == filter,
+                            onClick = { typeFilter = filter },
+                            label = stringResource(filter.labelRes),
+                        )
+                    }
+                }
+
+                val showExportCard = batchExportState.phase != BatchExportPhase.IDLE &&
+                    (selectedTab == TransferTab.ACTIVE || batchExportState.phase == BatchExportPhase.DONE)
+                if (showExportCard) {
+                    val hasWrongPass = batchExportState.failures.any {
+                        it.kind == BatchExportErrorKind.WRONG_PASSPHRASE
+                    }
+                    ActiveBatchExportCard(
+                        state = batchExportState,
+                        needsPassphraseToRetry = hasWrongPass && !hasSavedPassphrase,
+                        onCancel = { vm.batchExportManager.cancel() },
+                        onRetryFailed = {
+                            if (hasWrongPass) {
+                                showBatchResultDialog = true
+                            } else {
+                                vm.batchExportManager.retryFailed()
+                            }
+                        },
+                        onDismiss = { vm.batchExportManager.dismissResult() },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+
+                val isFiltered = searchQuery.isNotBlank() || typeFilter != TransferTypeFilter.ALL
+                if (list.isEmpty() && isFiltered) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 32.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.transfers_empty_filtered),
+                            style = TgTypography.Display.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.transfers_empty_filtered_hint),
+                            style = TgTypography.Display.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(
+                            onClick = {
+                                searchQuery = ""
+                                typeFilter = TransferTypeFilter.ALL
+                            },
+                            shape = TgShapes.Large,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.transfers_clear_filters))
+                        }
+                    }
+                } else if (list.isEmpty() && !showExportCard) {
+                    EmptyState(
+                        icon = Icons.Filled.DownloadDone,
+                        title = stringResource(
+                            when (selectedTab) {
+                                TransferTab.ACTIVE -> R.string.transfers_empty_active
+                                TransferTab.COMPLETED -> R.string.transfers_empty_completed
+                                TransferTab.FAILED -> R.string.transfers_empty_failed
+                            },
+                        ),
+                        description = stringResource(R.string.transfers_empty_hint),
+                    )
+                } else {
+                    val showFloatingAction = hasRunningTransfers || hasPausedTransfers
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            top = 4.dp,
+                            end = 16.dp,
+                            bottom = if (showFloatingAction) 88.dp else 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (selectedTab == TransferTab.ACTIVE && active.isNotEmpty()) {
+                            item(key = "transfers_summary") {
+                                TransfersSummaryCard(activeRows = active)
                             }
                         }
+                        items(list, key = { it.stableKey }) { row ->
+                            when (row) {
+                                is TransferRowUi.Download -> {
+                                    val item = row.item
+                                    DownloadTransferRow(
+                                        item = item,
+                                        onOpen = {
+                                            val path = item.localPath ?: return@DownloadTransferRow
+                                            val file = File(path)
+                                            if (!file.exists()) {
+                                                scope.launch { snackbarHostState.showSnackbar(openFailedMsg) }
+                                                return@DownloadTransferRow
+                                            }
+                                            if (BackupCrypto.isEncryptedFileName(item.fileName)) {
+                                                decryptError = null
+                                                decryptTarget = item
+                                            } else {
+                                                openLocalFile(file, null, item.fileName)
+                                            }
+                                        },
+                                        onDecrypt = {
+                                            decryptError = null
+                                            decryptTarget = item
+                                        },
+                                        onPause = { vm.downloadManager.pause(item.chatId, item.id) },
+                                        onResume = { vm.downloadManager.resume(item.chatId, item.id) },
+                                        onSaveToDownloads = {
+                                            scope.launch {
+                                                val saved = vm.saveToPublicDownloads(item)
+                                                snackbarHostState.showSnackbar(
+                                                    if (saved != null) savedDownloadsMsg else openFailedMsg,
+                                                )
+                                            }
+                                        },
+                                        onShare = {
+                                            val path = item.localPath ?: return@DownloadTransferRow
+                                            shareLocalFile(File(path), null)
+                                        },
+                                        onCancel = { vm.downloadManager.cancel(item.chatId, item.id) },
+                                        onRetry = { vm.downloadManager.enqueue(item) },
+                                        onDismiss = { vm.downloadManager.dismiss(item.chatId, item.id) },
+                                    )
+                                }
+                                is TransferRowUi.Upload -> {
+                                    val item = row.item
+                                    UploadTransferRow(
+                                        item = item,
+                                        onPause = { vm.uploadManager.pause(item.id) },
+                                        onResume = { vm.uploadManager.resume(item.id) },
+                                        onCancel = { vm.uploadManager.cancel(item.id) },
+                                        onRetry = { vm.uploadManager.retry(item.id) },
+                                        onDismiss = { vm.uploadManager.dismissUpload(item.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hasRunningTransfers || hasPausedTransfers) {
+                Surface(
+                    shape = TgShapes.Pill,
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(TgShapes.Pill)
+                        .clickable(role = Role.Button) {
+                            if (hasRunningTransfers) {
+                                vm.uploadManager.pauseAll()
+                                vm.downloadManager.pauseAll()
+                            } else {
+                                resumeAllTransfers()
+                            }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (hasRunningTransfers) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (hasRunningTransfers) R.string.transfers_pause_all else R.string.transfers_resume_all,
+                            ),
+                            style = TgTypography.Display.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -901,44 +990,83 @@ fun DownloadListScreen(
 }
 
 @Composable
-private fun TabButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun TransfersSummaryCard(
+    activeRows: List<TransferRowUi>,
     modifier: Modifier = Modifier,
 ) {
+    val totalBytes = activeRows.sumOf { it.totalBytes.coerceAtLeast(0L) }
+    val transferredBytes = activeRows.sumOf { it.transferredBytes.coerceAtLeast(0L) }
+    val totalSpeed = activeRows.sumOf { it.speedBytesPerSec.coerceAtLeast(0L) }
+    val overallProgress = if (totalBytes > 0L) {
+        (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else if (activeRows.isNotEmpty()) {
+        activeRows.map { it.progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f }
+            .average()
+            .toFloat()
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(TgShapes.Large)
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                onClick = onClick,
-            ),
-        shape = TgShapes.Large,
-        color = if (selected) {
-            lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primary, 0.14f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        modifier = modifier.fillMaxWidth(),
+        shape = TgShapes.XLarge,
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.5.dp, TgGlass.primaryGradientBrush),
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = label,
-                style = TgTypography.Display.labelMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            AuroraProgressRing(
+                progress = overallProgress,
+                centerLabel = "${(overallProgress * 100).toInt()}%",
+                size = 56.dp,
+                strokeWidth = 5.dp,
             )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.transfers_summary_active_label),
+                        style = TgTypography.Display.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (totalSpeed > 0L) {
+                        MidnightStatusPill(
+                            text = stringResource(R.string.transfers_speed_bps, totalSpeed.toHumanSize()),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(
+                        R.string.transfers_summary_active_items,
+                        activeRows.size,
+                        transferredBytes.toHumanSize(),
+                        totalBytes.toHumanSize(),
+                    ),
+                    style = TgTypography.Mono.copy(
+                        fontSize = TgTypography.Caption.fontSize,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -975,10 +1103,14 @@ private fun ActiveBatchExportCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = TgGlass.surfaceColor,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isDone && hasFailures) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+            brush = if (isDone && hasFailures) {
+                SolidColor(MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+            } else {
+                TgGlass.borderBrush
+            },
         ),
     ) {
         Column(
@@ -989,21 +1121,11 @@ private fun ActiveBatchExportCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = null,
-                            tint = statusTint,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                AuroraIconTile(
+                    icon = statusIcon,
+                    tint = statusTint,
+                    size = 42.dp,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(
@@ -1105,12 +1227,7 @@ private fun ActiveBatchExportCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { overallFraction },
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(TgShapes.Pill),
-                )
+                AuroraGradientProgressBar(progress = overallFraction)
             }
         }
     }
@@ -1163,26 +1280,23 @@ private fun DownloadTransferRow(
             .fillMaxWidth()
             .then(if (canOpen) Modifier.clickable(onClick = onOpen) else Modifier),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = if (item.status == DownloadStatus.FAILED) {
+                SolidColor(MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+            } else {
+                TgGlass.borderBrush
+            },
+        ),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                AuroraIconTile(
+                    icon = statusIcon,
+                    tint = iconTint,
+                    size = 42.dp,
+                )
 
                 Column(
                     modifier = Modifier
@@ -1341,6 +1455,11 @@ private fun DownloadTransferRow(
                     totalBytes = item.totalBytes,
                     speedBytesPerSec = item.speedBytesPerSec,
                     etaSeconds = item.etaSeconds,
+                    solidTint = when (item.status) {
+                        DownloadStatus.DONE -> MaterialTheme.colorScheme.tertiary
+                        DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+                        else -> null
+                    },
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
@@ -1402,26 +1521,23 @@ private fun UploadTransferRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = if (item.status == UploadStatus.FAILED) {
+                SolidColor(MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+            } else {
+                TgGlass.borderBrush
+            },
+        ),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                AuroraIconTile(
+                    icon = statusIcon,
+                    tint = iconTint,
+                    size = 42.dp,
+                )
 
                 Column(
                     modifier = Modifier
@@ -1525,6 +1641,11 @@ private fun UploadTransferRow(
                     totalBytes = item.totalBytes,
                     speedBytesPerSec = item.speedBytesPerSec,
                     etaSeconds = item.etaSeconds,
+                    solidTint = when (item.status) {
+                        UploadStatus.DONE -> MaterialTheme.colorScheme.tertiary
+                        UploadStatus.FAILED -> MaterialTheme.colorScheme.error
+                        else -> null
+                    },
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
@@ -1540,20 +1661,15 @@ private fun TransferProgressBar(
     speedBytesPerSec: Long,
     etaSeconds: Long?,
     modifier: Modifier = Modifier,
+    solidTint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
     Column(modifier = modifier) {
         Spacer(Modifier.height(10.dp))
         if (totalBytes > 0L || clamped > 0f) {
-            LinearProgressIndicator(
-                progress = { clamped },
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                strokeCap = StrokeCap.Round,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(TgShapes.Pill),
+            AuroraGradientProgressBar(
+                progress = clamped,
+                solidTint = solidTint,
             )
             Spacer(Modifier.height(6.dp))
             val speedText = if (speedBytesPerSec > 0L) {

@@ -171,6 +171,58 @@ class TrashViewModel @Inject constructor(
         }
     }
 
+    fun restoreAll() {
+        viewModelScope.launch(dispatchers.io) {
+            _busy.value = true
+            try {
+                val all = trashEntryDao.getAll()
+                if (all.isEmpty()) {
+                    _selected.value = emptySet()
+                    _error.value = null
+                    return@launch
+                }
+                val entities = all.map { entry ->
+                    val restoredVpath = runCatching {
+                        cloudSyncManager.getCloudVirtualPath(entry.chatId, entry.messageId)
+                    }.getOrNull().orEmpty()
+                    val restoredManifest = runCatching {
+                        cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                    }.getOrNull()
+                    FileCacheEntity(
+                        messageId = entry.messageId,
+                        chatId = entry.chatId,
+                        fileName = entry.fileName,
+                        fileSize = entry.fileSize,
+                        mimeType = entry.mimeType,
+                        bucket = classifyFile(entry.mimeType, entry.fileName).name,
+                        thumbnailPath = entry.thumbnailPath,
+                        remoteId = entry.remoteId,
+                        date = entry.originalDate,
+                        isStarred = entry.isStarred,
+                        virtualPath = restoredVpath,
+                        isEncryptedVault = BackupCrypto.isEncryptedFileName(entry.fileName),
+                        chunkManifestJson = restoredManifest?.first,
+                        cryptoVersion = restoredManifest?.second ?: 0,
+                    )
+                }
+                fileCacheDao.upsertAll(entities)
+                for (entry in all) {
+                    trashEntryDao.deleteById(entry.chatId, entry.messageId)
+                    cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                }
+                _selected.value = emptySet()
+                _error.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("TrashViewModel: restoreAll failed", t)
+                _error.value = t.message ?: "Restore failed"
+            } finally {
+                withContext(NonCancellable) { _busy.value = false }
+            }
+        }
+    }
+
     fun deleteSelectedForever() {
         val keys = _selected.value.toSet()
         if (keys.isEmpty()) return

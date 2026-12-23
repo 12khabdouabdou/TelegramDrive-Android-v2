@@ -67,4 +67,8 @@
     <string name="transfers_eta_ms">%1$dm %2$ds</string>
     <string name="transfers_eta_s">%1$ds</string>
     <string name="transfers_speed_bps">%1$s/s</string>
+    <string name="transfers_tab_failed_count">Failed (%1$d)</string>
+    <string name="transfers_summary_active_items">%1$d active · %2$s / %3$s</string>
+    <string name="transfers_summary_active_label">Active transfers</string>
+    <string name="transfers_empty_failed">No failed transfers</string>
 </resources>

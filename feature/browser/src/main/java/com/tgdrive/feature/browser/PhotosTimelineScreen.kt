@@ -122,6 +122,8 @@ import coil.size.Size
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.components.AuroraSegmentedTabs
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
@@ -504,12 +506,12 @@ fun PhotosTimelineScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 6.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.photos_title),
-                            style = TgTypography.Display.headlineSmall,
+                            style = TgTypography.Display.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
@@ -520,11 +522,21 @@ fun PhotosTimelineScreen(
                             onClick = onOpenSearch,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(
-                                Icons.Filled.Search,
-                                contentDescription = stringResource(R.string.browser_search),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = TgGlass.surfaceColor,
+                                border = BorderStroke(1.dp, TgGlass.borderBrush),
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Filled.Search,
+                                        contentDescription = stringResource(R.string.browser_search),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            }
                         }
                         IconButton(
                             onClick = onOpenSettings,
@@ -532,9 +544,9 @@ fun PhotosTimelineScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.size(34.dp),
+                                color = TgGlass.surfaceColor,
+                                border = BorderStroke(1.dp, TgGlass.borderBrush),
+                                modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     if (state.cloudSyncing) {
@@ -559,11 +571,21 @@ fun PhotosTimelineScreen(
                                 onClick = { showOverflowMenu = true },
                                 modifier = Modifier.size(48.dp),
                             ) {
-                                Icon(
-                                    Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.browser_action_more),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = TgGlass.surfaceColor,
+                                    border = BorderStroke(1.dp, TgGlass.borderBrush),
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = stringResource(R.string.browser_action_more),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                }
                             }
                             DropdownMenu(
                                 expanded = showOverflowMenu,
@@ -765,6 +787,20 @@ fun PhotosTimelineScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
+                        items(MediaFilter.entries, key = { it.name }) { filter ->
+                            val labelRes = when (filter) {
+                                MediaFilter.ALL -> R.string.photos_filter_all
+                                MediaFilter.PHOTOS -> R.string.photos_filter_photos
+                                MediaFilter.VIDEOS -> R.string.photos_filter_videos
+                                MediaFilter.FAVORITES -> R.string.photos_filter_favorites
+                                MediaFilter.OFFLINE -> R.string.photos_filter_offline
+                            }
+                            EditorialPillChip(
+                                selected = state.filter == filter,
+                                onClick = { vm.setFilter(filter) },
+                                label = stringResource(labelRes),
+                            )
+                        }
                         item(key = "device_media_toggle") {
                             EditorialPillChip(
                                 selected = state.showLocalDeviceMedia,
@@ -820,20 +856,6 @@ fun PhotosTimelineScreen(
                                     label = stringResource(R.string.photos_jump_month_btn),
                                 )
                             }
-                        }
-                        items(MediaFilter.entries, key = { it.name }) { filter ->
-                            val labelRes = when (filter) {
-                                MediaFilter.ALL -> R.string.photos_filter_all
-                                MediaFilter.PHOTOS -> R.string.photos_filter_photos
-                                MediaFilter.VIDEOS -> R.string.photos_filter_videos
-                                MediaFilter.FAVORITES -> R.string.photos_filter_favorites
-                                MediaFilter.OFFLINE -> R.string.photos_filter_offline
-                            }
-                            EditorialPillChip(
-                                selected = state.filter == filter,
-                                onClick = { vm.setFilter(filter) },
-                                label = stringResource(labelRes),
-                            )
                         }
                     }
 
@@ -919,13 +941,13 @@ fun PhotosTimelineScreen(
                                     state = gridState,
                                     columns = GridCells.Fixed(state.columns),
                                     contentPadding = PaddingValues(
-                                        start = 4.dp,
-                                        end = 4.dp,
-                                        top = 4.dp,
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 6.dp,
                                         bottom = 24.dp,
                                     ),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     if (showMemories) {
@@ -971,31 +993,42 @@ fun PhotosTimelineScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
-                                                    text = "${section.label} · ${section.items.size}",
+                                                    text = section.label,
                                                     style = TgTypography.Display.titleSmall,
                                                     color = MaterialTheme.colorScheme.onBackground,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontWeight = FontWeight.Bold,
                                                 )
-                                                TextButton(
-                                                    onClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        vm.selectSection(section)
-                                                    },
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 ) {
                                                     Text(
-                                                        text = if (allInDaySelected) {
-                                                            stringResource(R.string.photos_deselect_day)
-                                                        } else {
-                                                            stringResource(R.string.photos_select_day)
-                                                        },
-                                                        style = TgTypography.Caption,
+                                                        text = "${section.items.size}",
+                                                        style = TgTypography.Tabular,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
+                                                    TextButton(
+                                                        onClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            vm.selectSection(section)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                        modifier = Modifier.heightIn(min = 48.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = if (allInDaySelected) {
+                                                                stringResource(R.string.photos_deselect_day)
+                                                            } else {
+                                                                stringResource(R.string.photos_select_day)
+                                                            },
+                                                            style = TgTypography.Caption,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1358,11 +1391,15 @@ private fun PhotosLiveBackupPill(
         Surface(
             shape = TgShapes.Pill,
             color = if (backupProgress.active) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                TgGlass.surfaceColor
             },
-            border = if (backupProgress.active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = if (backupProgress.active) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+            } else {
+                BorderStroke(1.dp, TgGlass.borderBrush)
+            },
             modifier = Modifier
                 .weight(1f, fill = false)
                 .heightIn(min = 48.dp)
@@ -1379,12 +1416,12 @@ private fun PhotosLiveBackupPill(
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(14.dp),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = backupProgress.label.ifBlank { stringResource(R.string.photos_backup_synced_pill) },
                         style = TgTypography.Tabular,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1410,8 +1447,8 @@ private fun PhotosLiveBackupPill(
         Spacer(Modifier.weight(1f))
         Surface(
             shape = TgShapes.Pill,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = TgGlass.surfaceColor,
+            border = BorderStroke(1.dp, TgGlass.borderBrush),
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clip(TgShapes.Pill)
@@ -1446,54 +1483,22 @@ private fun PhotosSegmentedTabs(
     activeMode: PhotosViewMode,
     onSelectMode: (PhotosViewMode) -> Unit,
 ) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    val modes = PhotosViewMode.entries
+    AuroraSegmentedTabs(
+        labels = modes.map { mode ->
+            when (mode) {
+                PhotosViewMode.TIMELINE -> stringResource(R.string.photos_tab_timeline)
+                PhotosViewMode.ALBUMS -> stringResource(R.string.photos_tab_albums)
+                PhotosViewMode.PEOPLE -> stringResource(R.string.photos_tab_people)
+                PhotosViewMode.PLACES -> stringResource(R.string.photos_tab_places)
+            }
+        },
+        selectedIndex = modes.indexOf(activeMode).coerceAtLeast(0),
+        onSelect = { idx -> onSelectMode(modes[idx]) },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            PhotosViewMode.entries.forEach { mode ->
-                val selected = activeMode == mode
-                val label = when (mode) {
-                    PhotosViewMode.TIMELINE -> stringResource(R.string.photos_tab_timeline)
-                    PhotosViewMode.ALBUMS -> stringResource(R.string.photos_tab_albums)
-                    PhotosViewMode.PEOPLE -> stringResource(R.string.photos_tab_people)
-                    PhotosViewMode.PLACES -> stringResource(R.string.photos_tab_places)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(TgShapes.Large)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        )
-                        .clickable { onSelectMode(mode) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = TgTypography.Display.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1542,9 +1547,9 @@ private fun SimpleMediaGrid(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(
@@ -1695,7 +1700,7 @@ private fun MediaGridTile(
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(if (isSelected) TgShapes.Large else TgShapes.Small)
+            .clip(if (isSelected) TgShapes.Large else TgShapes.Medium)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(
                 if (isSelected) {
