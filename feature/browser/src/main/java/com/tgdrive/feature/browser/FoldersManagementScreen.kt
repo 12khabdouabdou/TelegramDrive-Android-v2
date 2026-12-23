@@ -115,7 +115,7 @@ fun FoldersManagementScreen(
     val wrongPwdMsg = stringResource(R.string.access_lock_wrong_password)
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(

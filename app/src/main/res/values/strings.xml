@@ -108,4 +108,7 @@
     <string name="share_zip_password_show">Show password</string>
     <string name="share_zip_password_hide">Hide password</string>
     <string name="share_zip_compression_mode">ZIP compression</string>
+    <string name="splash_tagline">Unlimited Encrypted Cloud</string>
+    <string name="splash_connecting">Connecting to Telegram…</string>
+    <string name="biometric_secure_badge">Protected · FLAG_SECURE</string>
 </resources>

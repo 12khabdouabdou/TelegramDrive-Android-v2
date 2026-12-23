@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -76,8 +78,13 @@ import com.tgdrive.app.nav.RootNavHost
 import com.tgdrive.core.datastore.ThemeMode
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BiometricHelper
+import com.tgdrive.designsystem.animation.ConcentricPulse
 import com.tgdrive.designsystem.components.ErrorBanner
+import com.tgdrive.designsystem.components.MidnightBackdrop
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
 import com.tgdrive.designsystem.components.OfflineBanner
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TelegramDriveTheme
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -145,11 +152,10 @@ class MainActivity : FragmentActivity() {
             }
 
             TelegramDriveTheme(darkTheme = darkTheme) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
-                ) {
+                MidnightBackdrop(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                     var bannerHeightPx by remember { mutableIntStateOf(0) }
                     val statusBarTopPx = WindowInsets.statusBars.getTop(LocalDensity.current)
                     Box(modifier = Modifier.onSizeChanged { bannerHeightPx = it.height }) {
@@ -180,6 +186,7 @@ class MainActivity : FragmentActivity() {
                                 onUnlock = { rootVm.onBiometricUnlocked() },
                             )
                         }
+                    }
                     }
                 }
             }
@@ -277,13 +284,9 @@ class MainActivity : FragmentActivity() {
             moveTaskToBack(true)
         }
 
-        Box(
+        MidnightBackdrop(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -291,150 +294,171 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 },
-            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    modifier = Modifier.size(64.dp),
-                    shape = TgShapes.XLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
                 ) {
+                    MidnightStatusPill(
+                        text = stringResource(R.string.biometric_secure_badge),
+                        tint = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Filled.Lock,
+                    )
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Filled.Fingerprint,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp),
+                        ConcentricPulse(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            maxRadius = 56.dp,
+                            coreRadius = 0.dp,
+                            rings = 2,
+                            durationMs = 2200,
                         )
-                    }
-                }
-                Text(
-                    stringResource(R.string.biometric_locked_title),
-                    style = TgTypography.Display.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    stringResource(R.string.biometric_locked_subtitle),
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                ErrorBanner(error = error, onDismiss = { error = null })
-                if (showPasswordFallback && hasAccessPassword) {
-                    Surface(
-                        shape = TgShapes.XLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = {
-                                    passwordInput = it
-                                    error = null
-                                },
-                                label = { Text(stringResource(R.string.biometric_password_label)) },
-                                singleLine = true,
-                                shape = TgShapes.Large,
-                                visualTransformation = if (revealPassword) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { revealPassword = !revealPassword },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (revealPassword) {
-                                                Icons.Filled.VisibilityOff
-                                            } else {
-                                                Icons.Filled.Visibility
-                                            },
-                                            contentDescription = stringResource(
-                                                if (revealPassword) {
-                                                    R.string.biometric_password_hide
-                                                } else {
-                                                    R.string.biometric_password_show
-                                                },
-                                            ),
-                                        )
-                                    }
-                                },
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done,
-                                    autoCorrectEnabled = false,
+                        Surface(
+                            modifier = Modifier.size(72.dp),
+                            shape = TgShapes.XXLarge,
+                            color = TgGlass.surfaceColor,
+                            border = BorderStroke(
+                                1.5.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+                                    ),
                                 ),
-                                keyboardActions = KeyboardActions(onDone = { tryPasswordUnlock() }),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Button(
-                                onClick = { tryPasswordUnlock() },
-                                enabled = passwordInput.isNotEmpty(),
-                                shape = TgShapes.Large,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.biometric_unlock_with_password),
-                                    fontWeight = FontWeight.SemiBold,
+                            ),
+                            shadowElevation = 12.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.Fingerprint,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp),
                                 )
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            error = null
-                            retryTrigger++
-                        },
-                        shape = TgShapes.Large,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.retry))
-                    }
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            error = null
-                            retryTrigger++
-                        },
-                        shape = TgShapes.Large,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
-                    }
-                    if (hasAccessPassword) {
-                        TextButton(
+                    Text(
+                        stringResource(R.string.biometric_locked_title),
+                        style = TgTypography.Display.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        stringResource(R.string.biometric_locked_subtitle),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    ErrorBanner(error = error, onDismiss = { error = null })
+                    if (showPasswordFallback && hasAccessPassword) {
+                        Surface(
+                            shape = TgShapes.XLarge,
+                            color = TgGlass.surfaceColor,
+                            border = BorderStroke(1.dp, TgGlass.borderBrush),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = passwordInput,
+                                    onValueChange = {
+                                        passwordInput = it
+                                        error = null
+                                    },
+                                    label = { Text(stringResource(R.string.biometric_password_label)) },
+                                    singleLine = true,
+                                    shape = TgShapes.Large,
+                                    visualTransformation = if (revealPassword) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { revealPassword = !revealPassword },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (revealPassword) {
+                                                    Icons.Filled.VisibilityOff
+                                                } else {
+                                                    Icons.Filled.Visibility
+                                                },
+                                                contentDescription = stringResource(
+                                                    if (revealPassword) {
+                                                        R.string.biometric_password_hide
+                                                    } else {
+                                                        R.string.biometric_password_show
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        imeAction = ImeAction.Done,
+                                        autoCorrectEnabled = false,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { tryPasswordUnlock() }),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                MidnightGradientButton(
+                                    text = stringResource(R.string.biometric_unlock_with_password),
+                                    onClick = { tryPasswordUnlock() },
+                                    enabled = passwordInput.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        OutlinedButton(
                             onClick = {
                                 error = null
-                                showPasswordFallback = true
+                                retryTrigger++
                             },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = TgShapes.Large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                         ) {
-                            Text(stringResource(R.string.biometric_use_password))
+                            Text(stringResource(R.string.retry))
+                        }
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                        MidnightGradientButton(
+                            text = stringResource(R.string.retry),
+                            onClick = {
+                                error = null
+                                retryTrigger++
+                            },
+                            leadingIcon = Icons.Filled.Fingerprint,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (hasAccessPassword) {
+                            TextButton(
+                                onClick = {
+                                    error = null
+                                    showPasswordFallback = true
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.biometric_use_password))
+                            }
                         }
                     }
                 }

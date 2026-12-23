@@ -402,15 +402,14 @@ fun AutoBackupScreen(
     val lastLog = state.history.firstOrNull()
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { scaffoldPadding ->
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(scaffoldPadding)
-            .background(MaterialTheme.colorScheme.background),
+            .padding(scaffoldPadding),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

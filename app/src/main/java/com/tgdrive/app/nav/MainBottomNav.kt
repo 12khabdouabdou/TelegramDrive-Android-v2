@@ -255,7 +255,7 @@ fun MainBottomNav(
         movableContentOf<NavScaffoldArgs> { args ->
             Scaffold(
             modifier = args.hostModifier,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             bottomBar = {
                 if (args.useNavRail) {
                     MiniAudioPlayerBar(includeNavBarPadding = true)
@@ -469,12 +469,10 @@ fun MainBottomNav(
 
     if (useNavRail && isTopLevelTab) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+            modifier = Modifier.fillMaxSize(),
         ) {
             NavigationRail(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = com.tgdrive.designsystem.components.TgGlass.surfaceColor,
                 modifier = Modifier
                     .statusBarsPadding()
                     .navigationBarsPadding(),
@@ -495,7 +493,7 @@ fun MainBottomNav(
                                 selected = isSelected,
                                 activeTransferCount = rootState.activeTransferCount,
                                 tint = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
@@ -510,8 +508,8 @@ fun MainBottomNav(
                         },
                         alwaysShowLabel = true,
                         colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                             selectedTextColor = MaterialTheme.colorScheme.primary,
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -519,7 +517,7 @@ fun MainBottomNav(
                     )
                 }
             }
-            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             scaffoldContent(
                 NavScaffoldArgs(
                     hostModifier = Modifier.weight(1f),
@@ -568,7 +566,7 @@ private fun TabBadgeIcon(
                 imageVector = tabIcon(tab, selected),
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
             )
         }
     } else {
@@ -576,7 +574,7 @@ private fun TabBadgeIcon(
             imageVector = tabIcon(tab, selected),
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
     }
 }
@@ -587,61 +585,64 @@ private fun CompactBottomBar(
     activeTransferCount: Int,
     onSelectTab: (String) -> Unit,
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically,
+        androidx.compose.material3.Surface(
+            shape = TgShapes.Pill,
+            color = com.tgdrive.designsystem.components.TgGlass.elevatedSurfaceColor,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                com.tgdrive.designsystem.components.TgGlass.borderBrush,
+            ),
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Tab.entries.forEach { tab ->
-                val isSelected = currentRoute == tab.route
-                val label = stringResource(tab.labelRes)
-                val iconTint = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                val labelColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .clip(TgShapes.Large)
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = { onSelectTab(tab.route) },
-                        )
-                        .padding(vertical = 4.dp),
-                ) {
-                    Box(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 62.dp)
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tab.entries.forEach { tab ->
+                    val isSelected = currentRoute == tab.route
+                    val label = stringResource(tab.labelRes)
+                    val iconTint = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val labelColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
                             .clip(TgShapes.Pill)
                             .background(
                                 if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                 } else {
                                     Color.Transparent
                                 },
                             )
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { onSelectTab(tab.route) },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
                     ) {
                         TabBadgeIcon(
                             tab = tab,
@@ -649,16 +650,16 @@ private fun CompactBottomBar(
                             activeTransferCount = activeTransferCount,
                             tint = iconTint,
                         )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            style = TgTypography.Display.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        style = TgTypography.Caption,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = labelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

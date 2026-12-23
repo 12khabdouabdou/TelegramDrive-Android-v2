@@ -19,6 +19,7 @@
 
     <!-- Home Dashboard -->
     <string name="browser_storage_status">STORAGE STATUS</string>
+    <string name="browser_storage_unlimited_badge">UNLIMITED</string>
     <string name="browser_unlimited_storage">Unlimited Storage</string>
     <string name="browser_storage_summary">%1$s cached · %2$d files · Unlimited via Telegram</string>
     <string name="browser_storage_tagline">Free, unlimited cloud storage via Telegram</string>

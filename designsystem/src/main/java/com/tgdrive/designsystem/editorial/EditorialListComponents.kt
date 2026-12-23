@@ -1,7 +1,6 @@
 package com.tgdrive.designsystem.editorial
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -53,8 +54,8 @@ fun EditorialListItem(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Row(
             modifier = Modifier
@@ -64,14 +65,15 @@ fun EditorialListItem(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TgShapes.Large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = TgShapes.Large,
+                color = iconTint.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.26f)),
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
             }
             Column(
                 modifier = Modifier
@@ -123,8 +125,8 @@ fun EditorialSwitchRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Row(
             modifier = Modifier
@@ -138,14 +140,15 @@ fun EditorialSwitchRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TgShapes.Large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = TgShapes.Large,
+                color = iconTint.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.26f)),
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
             }
             Column(
                 modifier = Modifier
@@ -180,6 +183,8 @@ fun EditorialEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -187,17 +192,20 @@ fun EditorialEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            modifier = Modifier.size(60.dp),
+            modifier = Modifier.size(64.dp),
             shape = TgShapes.XLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = primary.copy(alpha = 0.14f),
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(listOf(primary.copy(alpha = 0.6f), secondary.copy(alpha = 0.45f))),
+            ),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
+                    tint = primary,
+                    modifier = Modifier.size(30.dp),
                 )
             }
         }
@@ -242,8 +250,8 @@ fun EditorialProgressRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Row(
             modifier = Modifier
@@ -252,23 +260,24 @@ fun EditorialProgressRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(TgShapes.Large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
+            Surface(
+                modifier = Modifier.size(36.dp),
+                shape = TgShapes.Large,
+                color = iconTint.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.26f)),
             ) {
-                if (progress != null) {
-                    CircularProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.size(20.dp),
-                        color = iconTint,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    if (progress != null) {
+                        CircularProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.size(20.dp),
+                            color = iconTint,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             Text(

@@ -203,16 +203,25 @@ fun MiniAudioPlayerBar(
     val hasQueue = state.queue.size > 1
     val barModifier = Modifier
         .fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .then(if (includeNavBarPadding) Modifier.navigationBarsPadding() else Modifier)
+        .padding(horizontal = 14.dp, vertical = 4.dp)
 
     AnimatedVisibility(
         visible = isVisible,
         enter = slideInVertically { it },
         exit = slideOutVertically { it },
     ) {
-        Column(modifier = barModifier) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        androidx.compose.material3.Surface(
+            modifier = barModifier,
+            shape = TgShapes.XLarge,
+            color = com.tgdrive.designsystem.components.TgGlass.elevatedSurfaceColor,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                com.tgdrive.designsystem.components.TgGlass.borderBrush,
+            ),
+            shadowElevation = 8.dp,
+        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -432,6 +441,7 @@ fun MiniAudioPlayerBar(
                     .padding(horizontal = 12.dp, vertical = 0.dp)
                     .semantics { contentDescription = seekDesc },
             )
+        }
         }
     }
 

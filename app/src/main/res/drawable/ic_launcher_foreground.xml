@@ -1,16 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Telegram paper-plane glyph in accent teal, centered in the 108x108 safe zone -->
+    <!-- All artwork strictly within the 66dp adaptive icon safe zone (21..87) -->
+
+    <!-- Frosted translucent cloud body -->
     <path
-        android:fillColor="@color/accent_teal"
-        android:pathData="M54,30 L78,54 L54,78 L30,54 Z" />
+        android:pathData="M37,63 C30.5,63 26.5,58 27.6,51.8 C28.6,46.7 32.8,43.8 37.5,44.4 C39.8,36.8 47.6,33.2 55.2,35.6 C61.5,37.5 65.6,42.7 66.2,48.5 C71.5,49 75.1,53 74.4,57.6 C73.7,61.1 70.3,63 65.7,63 Z"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="35"
+                android:endX="74"
+                android:endY="64">
+                <item android:offset="0" android:color="#3338BDF8" />
+                <item android:offset="1" android:color="#2E818CF8" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="35"
+                android:endX="75"
+                android:endY="63">
+                <item android:offset="0" android:color="#E6BAE6FD" />
+                <item android:offset="0.55" android:color="#CC38BDF8" />
+                <item android:offset="1" android:color="#CC818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous cyan-to-indigo Telegram paper plane emerging from the cloud -->
+    <path android:pathData="M78,40 L34,56.5 L48,61.2 L53,75 L59.5,64.8 L70.5,73 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="40"
+                android:endX="78"
+                android:endY="75">
+                <item android:offset="0" android:color="#FF7DD3FC" />
+                <item android:offset="0.45" android:color="#FF38BDF8" />
+                <item android:offset="1" android:color="#FF818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Wing fold shadow facet for crisp 3D depth -->
     <path
-        android:fillColor="@color/bg_root"
-        android:pathData="M48,54 L60,54 L54,60 Z" />
+        android:fillColor="#47041222"
+        android:pathData="M78,40 L48,61.2 L53,75 L56,63.2 Z" />
+
+    <!-- Specular upper wing ridge highlight -->
     <path
-        android:fillColor="@color/accent_blue"
-        android:pathData="M54,42 L66,54 L54,66 L42,54 Z" />
+        android:fillColor="#40FFFFFF"
+        android:pathData="M78,40 L34,56.5 L48,61.2 Z" />
 </vector>

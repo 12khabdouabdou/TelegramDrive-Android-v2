@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep midnight navy base -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108">
+                <item android:offset="0" android:color="#FF0B1222" />
+                <item android:offset="0.55" android:color="#FF070B14" />
+                <item android:offset="1" android:color="#FF0B1024" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-left cyan ambient glow -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="26"
+                android:centerY="24"
+                android:gradientRadius="62">
+                <item android:offset="0" android:color="#5238BDF8" />
+                <item android:offset="0.55" android:color="#1A38BDF8" />
+                <item android:offset="1" android:color="#0038BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bottom-right electric indigo ambient glow -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="84"
+                android:centerY="84"
+                android:gradientRadius="64">
+                <item android:offset="0" android:color="#47818CF8" />
+                <item android:offset="0.55" android:color="#16818CF8" />
+                <item android:offset="1" android:color="#00818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

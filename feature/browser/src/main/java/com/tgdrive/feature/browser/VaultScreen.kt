@@ -239,11 +239,19 @@ fun VaultScreen(
         }
     }
 
+    com.tgdrive.designsystem.components.MidnightBackdrop(
+        modifier = Modifier.fillMaxSize(),
+        accentTint = MaterialTheme.colorScheme.tertiary,
+    ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    scrolledContainerColor = com.tgdrive.designsystem.components.TgGlass.elevatedSurfaceColor,
+                ),
                 title = {
                     if (selectionMode) {
                         Text(
@@ -510,7 +518,6 @@ fun VaultScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { padding ->
@@ -518,7 +525,6 @@ fun VaultScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(MaterialTheme.colorScheme.background),
         ) {
             state.batchProgress?.let { (done, total) ->
                 Column(
@@ -754,6 +760,7 @@ fun VaultScreen(
                 }
             }
         }
+    }
     }
 
     state.decryptDialog?.let { dlg ->

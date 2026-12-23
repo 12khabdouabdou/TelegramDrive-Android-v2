@@ -58,6 +58,10 @@ import androidx.lifecycle.viewModelScope
 import com.tgdrive.app.R
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.designsystem.components.MidnightBackdrop
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -130,153 +134,165 @@ fun OnboardingScreen(onDone: () -> Unit, vm: OnboardingViewModel = hiltViewModel
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.Center,
+    MidnightBackdrop(
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+                    .widthIn(max = 460.dp)
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (!isLast) {
-                    TextButton(
-                        onClick = ::finishOnboarding,
-                        enabled = !finishing,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.onboarding_skip),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) { page ->
-                val slide = slides[page]
-                val accent = MaterialTheme.colorScheme.primary
-                Column(
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        modifier = Modifier.size(96.dp),
-                        shape = TgShapes.XXLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                slide.icon,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(44.dp),
+                    MidnightStatusPill(
+                        text = stringResource(
+                            R.string.onboarding_page_indicator_desc,
+                            pagerState.currentPage + 1,
+                            slides.size,
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    if (!isLast) {
+                        TextButton(
+                            onClick = ::finishOnboarding,
+                            enabled = !finishing,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.onboarding_skip),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Spacer(Modifier.height(36.dp))
-                    Text(
-                        stringResource(slide.titleRes),
-                        style = TgTypography.Display.displayMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        stringResource(slide.bodyRes),
-                        style = TgTypography.Display.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
                 }
-            }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-            ) {
-                val indicatorDesc = stringResource(
-                    R.string.onboarding_page_indicator_desc,
-                    pagerState.currentPage + 1,
-                    slides.size,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.semantics { contentDescription = indicatorDesc },
-                ) {
-                    slides.indices.forEach { idx ->
-                        val isSelected = idx == pagerState.currentPage
-                        val width by animateDpAsState(
-                            targetValue = if (isSelected) 28.dp else 8.dp,
-                            label = "indicatorWidth",
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) { page ->
+                    val slide = slides[page]
+                    val accent = if (page % 2 == 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(116.dp),
+                            shape = TgShapes.XXLarge,
+                            color = TgGlass.surfaceColor,
+                            border = BorderStroke(1.dp, TgGlass.borderBrush),
+                            shadowElevation = 12.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    modifier = Modifier.size(68.dp),
+                                    shape = TgShapes.XLarge,
+                                    color = accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.36f)),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            slide.icon,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(36.dp))
+                        Text(
+                            stringResource(slide.titleRes),
+                            style = TgTypography.Display.displayMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
                         )
-                        Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(width)
-                                .clip(TgShapes.Pill)
-                                .background(
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    },
-                                ),
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            stringResource(slide.bodyRes),
+                            style = TgTypography.Display.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
                 }
-                Spacer(Modifier.height(24.dp))
-                Button(
-                    onClick = {
-                        if (isLast) {
-                            finishOnboarding()
-                        } else {
-                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                        }
-                    },
-                    enabled = !finishing,
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = TgShapes.Large,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                        .padding(top = 12.dp),
                 ) {
-                    Text(
-                        stringResource(
+                    val indicatorDesc = stringResource(
+                        R.string.onboarding_page_indicator_desc,
+                        pagerState.currentPage + 1,
+                        slides.size,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.semantics { contentDescription = indicatorDesc },
+                    ) {
+                        slides.indices.forEach { idx ->
+                            val isSelected = idx == pagerState.currentPage
+                            val width by animateDpAsState(
+                                targetValue = if (isSelected) 28.dp else 8.dp,
+                                label = "indicatorWidth",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(width)
+                                    .clip(TgShapes.Pill)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.background(TgGlass.primaryGradientBrush)
+                                        } else {
+                                            Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    MidnightGradientButton(
+                        text = stringResource(
                             if (isLast) R.string.onboarding_get_started else R.string.onboarding_next,
                         ),
-                        style = TgTypography.Display.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        onClick = {
+                            if (isLast) {
+                                finishOnboarding()
+                            } else {
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                            }
+                        },
+                        enabled = !finishing,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

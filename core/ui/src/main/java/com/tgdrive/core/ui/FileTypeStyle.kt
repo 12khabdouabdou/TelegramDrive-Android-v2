@@ -14,6 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.tgdrive.core.common.FileBucket
+import com.tgdrive.designsystem.theme.LocalDarkTheme
 
 @Immutable
 data class FileTypeVisual(
@@ -32,12 +33,36 @@ fun fileTypeIcon(bucket: FileBucket): ImageVector = when (bucket) {
 }
 
 @Composable
-fun fileTypeVisual(bucket: FileBucket): FileTypeVisual = when (bucket) {
-    FileBucket.IMAGES -> FileTypeVisual(Icons.Filled.Image, MaterialTheme.colorScheme.secondary)
-    FileBucket.VIDEOS -> FileTypeVisual(Icons.Filled.Videocam, MaterialTheme.colorScheme.tertiary)
-    FileBucket.AUDIO -> FileTypeVisual(Icons.Filled.AudioFile, MaterialTheme.colorScheme.secondary)
-    FileBucket.PDF -> FileTypeVisual(Icons.Filled.PictureAsPdf, MaterialTheme.colorScheme.primary)
-    FileBucket.ARCHIVES -> FileTypeVisual(Icons.Filled.FolderZip, MaterialTheme.colorScheme.primary)
-    FileBucket.DOCUMENTS -> FileTypeVisual(Icons.Filled.Description, MaterialTheme.colorScheme.onSurfaceVariant)
-    FileBucket.OTHER -> FileTypeVisual(Icons.Filled.InsertDriveFile, MaterialTheme.colorScheme.onSurfaceVariant)
+fun fileTypeVisual(bucket: FileBucket): FileTypeVisual {
+    val isDark = LocalDarkTheme.current
+    return when (bucket) {
+        FileBucket.IMAGES -> FileTypeVisual(
+            Icons.Filled.Image,
+            if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+        )
+        FileBucket.VIDEOS -> FileTypeVisual(
+            Icons.Filled.Videocam,
+            if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5),
+        )
+        FileBucket.AUDIO -> FileTypeVisual(
+            Icons.Filled.AudioFile,
+            if (isDark) Color(0xFFE879F9) else Color(0xFFA21CAF),
+        )
+        FileBucket.PDF -> FileTypeVisual(
+            Icons.Filled.PictureAsPdf,
+            if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
+        )
+        FileBucket.ARCHIVES -> FileTypeVisual(
+            Icons.Filled.FolderZip,
+            if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+        )
+        FileBucket.DOCUMENTS -> FileTypeVisual(
+            Icons.Filled.Description,
+            if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
+        )
+        FileBucket.OTHER -> FileTypeVisual(
+            Icons.Filled.InsertDriveFile,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

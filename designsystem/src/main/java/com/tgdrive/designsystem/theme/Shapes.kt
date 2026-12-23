@@ -15,17 +15,17 @@ import androidx.compose.ui.unit.dp
  *   - 3xl: 24dp (1.5rem) — large hero cards, modals
  */
 object TgShapes {
-    val Small = RoundedCornerShape(4.dp)    // chips
-    val Medium = RoundedCornerShape(8.dp)   // buttons
-    val Large = RoundedCornerShape(12.dp)   // list items, icon bubbles
-    val XLarge = RoundedCornerShape(16.dp)  // cards, panels
-    val XXLarge = RoundedCornerShape(24.dp) // hero cards, bottom sheets
+    val Small = RoundedCornerShape(8.dp)    // small chips, badges
+    val Medium = RoundedCornerShape(12.dp)  // buttons, nested tiles
+    val Large = RoundedCornerShape(14.dp)   // inputs, list icon bubbles
+    val XLarge = RoundedCornerShape(18.dp)  // glass cards, panels
+    val XXLarge = RoundedCornerShape(24.dp) // hero cards, dialogs
     val Pill = RoundedCornerShape(50)
 
     // Backward compat aliases
     val Card = XLarge
     val CardLarge = XXLarge
-    val BottomSheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val BottomSheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     val MaterialShapes = Shapes(
         small = Small,

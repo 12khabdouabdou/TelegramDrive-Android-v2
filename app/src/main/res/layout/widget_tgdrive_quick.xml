@@ -46,8 +46,8 @@
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:text="@string/widget_action_search"
-            android:textColor="#FFF5F7FA"
-            android:backgroundTint="#FF232C3C"
+            android:textColor="#FFF1F5F9"
+            android:backgroundTint="#FF172236"
             android:textSize="12sp"
             android:textAllCaps="false" />
 
@@ -58,8 +58,8 @@
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:text="@string/widget_action_vault"
-            android:textColor="#FFF5F7FA"
-            android:backgroundTint="#FF232C3C"
+            android:textColor="#FFF1F5F9"
+            android:backgroundTint="#FF172236"
             android:textSize="12sp"
             android:textAllCaps="false" />
 
@@ -70,8 +70,8 @@
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:text="@string/widget_action_folders"
-            android:textColor="#FFF5F7FA"
-            android:backgroundTint="#FF232C3C"
+            android:textColor="#FFF1F5F9"
+            android:backgroundTint="#FF172236"
             android:textSize="12sp"
             android:textAllCaps="false" />
 
@@ -81,8 +81,8 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="@string/widget_action_backup"
-            android:textColor="#FF0D141F"
-            android:backgroundTint="#FF64B5F6"
+            android:textColor="#FF041222"
+            android:backgroundTint="#FF38BDF8"
             android:textSize="12sp"
             android:textAllCaps="false" />
     </LinearLayout>

@@ -280,7 +280,7 @@ fun PhotosTimelineScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -393,7 +393,7 @@ fun PhotosTimelineScreen(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent, scrolledContainerColor = com.tgdrive.designsystem.components.TgGlass.elevatedSurfaceColor,
                             titleContentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     )
@@ -606,7 +606,6 @@ fun PhotosTimelineScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(MaterialTheme.colorScheme.background),
         ) {
             if (openedAlbum == null && openedPlace == null && openedPerson == null) {
                 PhotosSegmentedTabs(

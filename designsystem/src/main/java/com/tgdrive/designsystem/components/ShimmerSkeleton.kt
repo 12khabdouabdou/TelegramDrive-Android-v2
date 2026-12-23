@@ -113,8 +113,8 @@ fun FileGridSkeleton(
         items(count) {
             Surface(
                 shape = TgShapes.XLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(
@@ -167,8 +167,8 @@ fun FileListSkeleton(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = TgShapes.XLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = TgGlass.surfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
             ) {
                 Row(
                     modifier = Modifier

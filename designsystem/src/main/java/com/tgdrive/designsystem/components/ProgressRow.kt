@@ -42,8 +42,8 @@ fun ProgressRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
     ) {
         Column(
             modifier = Modifier
@@ -54,8 +54,8 @@ fun ProgressRow(
                 Surface(
                     modifier = Modifier.size(36.dp),
                     shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = tint.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Box(

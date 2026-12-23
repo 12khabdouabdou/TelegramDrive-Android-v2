@@ -175,9 +175,9 @@ fun SettingsScreen(
 
     val versionName = remember(context) {
         try {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.3"
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.4"
         } catch (_: Throwable) {
-            "1.0.3"
+            "1.0.4"
         }
     }
 
@@ -757,7 +757,6 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
     ) {
     Column(
         modifier = Modifier

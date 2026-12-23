@@ -170,7 +170,7 @@ fun GlobalSearchScreen(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
     ) { scaffoldPadding ->
         Column(
             modifier = Modifier

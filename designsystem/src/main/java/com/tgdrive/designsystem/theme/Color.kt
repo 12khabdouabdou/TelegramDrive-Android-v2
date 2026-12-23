@@ -3,45 +3,54 @@ package com.tgdrive.designsystem.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Obsidian & Amber Editorial Precision palette — single cool-obsidian /
- * crisp-alabaster neutral tonal family with one locked warm amber accent.
- * Semantic tertiary (emerald) is strictly reserved for verified/synced/done states.
+ * Midnight Glass palette — deep midnight navy (dark) and airy frost (light)
+ * tonal ladders with luminous Telegram cyan primary, electric indigo secondary,
+ * and emerald strictly reserved for verified/synced/done states.
  */
 object TgColors {
-    // ── Dark Backgrounds (cool obsidian neutral tonal ladder) ──
-    val Background = Color(0xFF0A0E14)
-    val Surface = Color(0xFF0A0E14)
-    val SurfaceBright = Color(0xFF232D3B)
-    val SurfaceContainer = Color(0xFF121821)
-    val SurfaceContainerHigh = Color(0xFF1A222E)
-    val SurfaceContainerHighest = Color(0xFF232D3B)
-    val SurfaceContainerLow = Color(0xFF0E131B)
-    val SurfaceContainerLowest = Color(0xFF070A0F)
+    // ── Dark Backgrounds (deep midnight navy tonal ladder) ──
+    val Background = Color(0xFF070B14)
+    val Surface = Color(0xFF070B14)
+    val SurfaceBright = Color(0xFF283958)
+    val SurfaceContainer = Color(0xFF101829)
+    val SurfaceContainerHigh = Color(0xFF172236)
+    val SurfaceContainerHighest = Color(0xFF202F4A)
+    val SurfaceContainerLow = Color(0xFF0B111E)
+    val SurfaceContainerLowest = Color(0xFF050810)
 
-    // ── Tonal surfaces (opaque replacement for legacy glassmorphism tokens) ──
-    val GlassPanel = SurfaceContainer
-    val GlassPanelBorder = Color(0xFF232D3B)
+    // ── Frosted glass surfaces & specular borders ──
+    val GlassPanel = Color(0xC20F172A)
+    val GlassPanelElevatedDark = Color(0xD6172236)
+    val GlassPanelBorder = Color(0xFF24344E)
+    val GlassBorderTopDark = Color(0x2EFFFFFF)
+    val GlassBorderBottomDark = Color(0x0D94A3B8)
+
+    // ── Ambient aurora radial glow tokens ──
+    val AuroraCyanDark = Color(0x3838BDF8)
+    val AuroraIndigoDark = Color(0x2E818CF8)
+    val AuroraCyanLight = Color(0x280EA5E9)
+    val AuroraIndigoLight = Color(0x1F6366F1)
 
     // ── Cards (backward compat — maps to surface-container) ──
     val Card = SurfaceContainer
     val Border = Color(0xFF334155)
 
     // ── Dark Accents ──
-    val Primary = Color(0xFFF5A623)            // warm amber — signature primary accent
-    val OnPrimaryContainerDark = Color(0xFFFFD17A)
+    val Primary = Color(0xFF38BDF8)            // luminous Telegram cyan
+    val OnPrimaryContainerDark = Color(0xFFBAE6FD)
     val PrimaryContainer = OnPrimaryContainerDark // backward-compat alias
-    val PrimaryContainerDark = Color(0xFF2B200D)
-    val OnPrimary = Color(0xFF1A1100)
-    val Secondary = Color(0xFF94A3B8)          // quiet slate — subdued secondary
-    val OnSecondary = Color(0xFF0F172A)
-    val SecondaryContainer = Color(0xFF334155)
-    val SecondaryContainerDark = Color(0xFF1E293B)
-    val OnSecondaryContainerDark = Color(0xFFE2E8F0)
-    val Tertiary = Color(0xFF10B981)           // emerald — strictly Verified / Synced / Done
+    val PrimaryContainerDark = Color(0xFF0C253A)
+    val OnPrimary = Color(0xFF041222)
+    val Secondary = Color(0xFF818CF8)          // electric indigo
+    val OnSecondary = Color(0xFF0B0D2B)
+    val SecondaryContainer = Color(0xFF1C2047)
+    val SecondaryContainerDark = Color(0xFF1C2047)
+    val OnSecondaryContainerDark = Color(0xFFE0E7FF)
+    val Tertiary = Color(0xFF34D399)           // emerald — strictly Verified / Synced / Done
     val OnTertiary = Color(0xFF022C22)
     val TertiaryContainer = Color(0xFF34D399)
-    val TertiaryContainerDark = Color(0xFF0B2921)
-    val OnTertiaryContainerDark = Color(0xFF6EE7B7)
+    val TertiaryContainerDark = Color(0xFF092B22)
+    val OnTertiaryContainerDark = Color(0xFFA7F3D0)
     val Error = Color(0xFFF87171)
     val OnError = Color(0xFF3B0A0A)
     val ErrorContainer = Color(0xFF2D1215)
@@ -49,9 +58,9 @@ object TgColors {
     val Success = Tertiary
 
     // ── Legacy accent aliases (backward compat) ──
-    val AccentBlue = Secondary
+    val AccentBlue = Primary
     val AccentTeal = Tertiary
-    val AccentAmber = Primary
+    val AccentAmber = Color(0xFFFBBF24)
     val ErrorRed = Error
 
     // ── Dark Text ──
@@ -59,27 +68,30 @@ object TgColors {
     val TextMuted = Color(0xFF94A3B8)
     val OnSurfaceVariant = Color(0xFF94A3B8)
 
-    // ── Light Palette (cool alabaster neutral tonal ladder, WCAG AA) ──
-    val LightBackground = Color(0xFFF6F8FB)
-    val LightSurface = Color(0xFFF6F8FB)
+    // ── Light Palette (airy frost glass tonal ladder, WCAG AA) ──
+    val LightBackground = Color(0xFFF0F5FC)
+    val LightSurface = Color(0xFFF0F5FC)
     val LightSurfaceContainer = Color(0xFFFFFFFF)
-    val LightSurfaceContainerHigh = Color(0xFFEDF1F7)
-    val LightSurfaceContainerHighest = Color(0xFFE2E8F0)
-    val LightSurfaceContainerLow = Color(0xFFF1F5F9)
-    val LightGlassPanel = LightSurfaceContainer
-    val LightGlassPanelBorder = Color(0xFFDCE3ED)
+    val LightSurfaceContainerHigh = Color(0xFFE5EEF9)
+    val LightSurfaceContainerHighest = Color(0xFFD7E4F4)
+    val LightSurfaceContainerLow = Color(0xFFF6F9FE)
+    val LightGlassPanel = Color(0xDBFFFFFF)
+    val GlassPanelElevatedLight = Color(0xEBFFFFFF)
+    val LightGlassPanelBorder = Color(0xFFCEDAEB)
+    val GlassBorderTopLight = Color(0xFFFFFFFF)
+    val GlassBorderBottomLight = Color(0xFFCBD9EC)
     val LightCard = LightSurfaceContainer
     val LightBorder = Color(0xFF94A3B8)
-    val LightTextPrimary = Color(0xFF0F172A)
+    val LightTextPrimary = Color(0xFF0B1526)
     val LightTextMuted = Color(0xFF475569)
-    val LightPrimary = Color(0xFFD97706)
+    val LightPrimary = Color(0xFF0284C7)
     val LightOnPrimary = Color(0xFFFFFFFF)
-    val LightPrimaryContainer = Color(0xFFFEF3C7)
-    val LightOnPrimaryContainer = Color(0xFF78350F)
-    val LightSecondary = Color(0xFF475569)
+    val LightPrimaryContainer = Color(0xFFE0F2FE)
+    val LightOnPrimaryContainer = Color(0xFF0C4A6E)
+    val LightSecondary = Color(0xFF4F46E5)
     val LightOnSecondary = Color(0xFFFFFFFF)
-    val LightSecondaryContainer = Color(0xFFE2E8F0)
-    val LightOnSecondaryContainer = Color(0xFF1E293B)
+    val LightSecondaryContainer = Color(0xFFE0E7FF)
+    val LightOnSecondaryContainer = Color(0xFF312E81)
     val LightTertiary = Color(0xFF059669)
     val LightOnTertiary = Color(0xFFFFFFFF)
     val LightTertiaryContainer = Color(0xFFD1FAE5)

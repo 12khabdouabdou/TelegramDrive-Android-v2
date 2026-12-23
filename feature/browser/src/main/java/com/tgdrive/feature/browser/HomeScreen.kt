@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -237,23 +236,31 @@ fun HomeScreen(
     val savedTitle = stringResource(R.string.browser_saved_messages)
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (selectedTargetChatId == 0L) {
-                        selectedTargetChatId = state.savedMessagesChatId
-                    }
-                    showQuickCreate = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(TgShapes.XLarge)
+                    .background(com.tgdrive.designsystem.components.TgGlass.primaryGradientBrush)
+                    .clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = {
+                            if (selectedTargetChatId == 0L) {
+                                selectedTargetChatId = state.savedMessagesChatId
+                            }
+                            showQuickCreate = true
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.Add,
                     contentDescription = stringResource(R.string.home_quick_create_title),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(26.dp),
                 )
             }
         },
@@ -261,8 +268,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(scaffoldPad)
-                .background(MaterialTheme.colorScheme.background),
+                .padding(scaffoldPad),
         ) {
             HomeSearchBar(
                 cloudSyncing = state.cloudSyncing,
@@ -282,7 +288,7 @@ fun HomeScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         // Dismissible error banner
@@ -1047,52 +1053,59 @@ private fun StorageStatusBento(
             .clip(TgShapes.XLarge)
             .clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.browser_storage_status),
-                        style = TgTypography.Caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        if (state.totalFiles > 0) {
-                            state.totalBytes.toHumanSize()
-                        } else {
-                            stringResource(R.string.browser_unlimited_storage)
-                        },
-                        style = TgTypography.Display.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 4.dp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(com.tgdrive.designsystem.components.TgGlass.primaryGradientBrush),
+            )
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.browser_storage_status),
+                            style = TgTypography.Caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            if (state.totalFiles > 0) {
+                                state.totalBytes.toHumanSize()
+                            } else {
+                                stringResource(R.string.browser_unlimited_storage)
+                            },
+                            style = TgTypography.Display.headlineLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    com.tgdrive.designsystem.components.MidnightStatusPill(
+                        text = stringResource(R.string.browser_storage_unlimited_badge),
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        icon = Icons.Filled.VerifiedUser,
                     )
                 }
-                Icon(
-                    Icons.Filled.VerifiedUser,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(26.dp),
+                Text(
+                    if (state.totalFiles > 0) {
+                        stringResource(
+                            R.string.browser_storage_summary,
+                            state.totalBytes.toHumanSize(),
+                            state.totalFiles,
+                        )
+                    } else {
+                        stringResource(R.string.browser_storage_tagline)
+                    },
+                    style = TgTypography.Mono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
-            Text(
-                if (state.totalFiles > 0) {
-                    stringResource(
-                        R.string.browser_storage_summary,
-                        state.totalBytes.toHumanSize(),
-                        state.totalFiles,
-                    )
-                } else {
-                    stringResource(R.string.browser_storage_tagline)
-                },
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
-            )
         }
     }
 }
@@ -1113,7 +1126,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_photos),
             count = (counts[FileFilter.IMAGES] ?: 0).toString(),
             icon = fileFilterIcon(FileFilter.IMAGES),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.IMAGES).tint,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.IMAGES) },
         )
@@ -1121,7 +1134,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_videos),
             count = (counts[FileFilter.VIDEOS] ?: 0).toString(),
             icon = fileFilterIcon(FileFilter.VIDEOS),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.VIDEOS).tint,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.VIDEOS) },
         )
@@ -1129,7 +1142,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_docs),
             count = (counts[FileFilter.DOCUMENTS] ?: 0).toString(),
             icon = fileFilterIcon(FileFilter.DOCUMENTS),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.DOCUMENTS).tint,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.DOCUMENTS) },
         )
@@ -1137,7 +1150,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_audio),
             count = (counts[FileFilter.AUDIO] ?: 0).toString(),
             icon = fileFilterIcon(FileFilter.AUDIO),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.AUDIO).tint,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.AUDIO) },
         )
@@ -1145,7 +1158,7 @@ private fun CategoriesGrid(
             label = stringResource(R.string.browser_cat_archives),
             count = (counts[FileFilter.ARCHIVES] ?: 0).toString(),
             icon = fileFilterIcon(FileFilter.ARCHIVES),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = fileTypeVisual(com.tgdrive.core.common.FileBucket.ARCHIVES).tint,
             modifier = Modifier.widthIn(min = 86.dp),
             onClick = { onPickCategory(FileFilter.ARCHIVES) },
         )
@@ -1171,13 +1184,13 @@ private fun CategoryCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(38.dp),
                 shape = TgShapes.Large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = tint.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
                 }
             }
             Text(
@@ -1463,15 +1476,20 @@ private fun QuickActionPill(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = TgShapes.Large,
-        color = if (isPrimary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isPrimary) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        shape = TgShapes.Pill,
+        color = if (isPrimary) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            com.tgdrive.designsystem.components.TgGlass.surfaceColor
+        },
+        border = if (isPrimary) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+        } else {
+            BorderStroke(1.dp, com.tgdrive.designsystem.components.TgGlass.borderBrush)
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(TgShapes.Large)
+            .clip(TgShapes.Pill)
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -1481,9 +1499,9 @@ private fun QuickActionPill(
         ) {
             Surface(
                 modifier = Modifier.size(32.dp),
-                shape = TgShapes.Medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = CircleShape,
+                color = tint.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
@@ -1508,9 +1526,9 @@ private fun HomeSearchBar(
     onOpenSettings: () -> Unit,
 ) {
     Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = TgShapes.Pill,
+        color = com.tgdrive.designsystem.components.TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, com.tgdrive.designsystem.components.TgGlass.borderBrush),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1534,7 +1552,7 @@ private fun HomeSearchBar(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = stringResource(R.string.browser_search),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -1553,26 +1571,27 @@ private fun HomeSearchBar(
                     .size(48.dp)
                     .semantics { contentDescription = syncSettingsDesc },
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    modifier = Modifier.size(36.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                 ) {
-                    if (cloudSyncing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        if (cloudSyncing) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }

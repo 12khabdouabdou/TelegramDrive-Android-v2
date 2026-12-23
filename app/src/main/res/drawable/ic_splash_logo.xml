@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Frosted midnight squircle tile safe-zone centered for Android 12+ SplashScreen -->
+    <path
+        android:pathData="M37,24 H71 A13,13 0 0 1 84,37 V71 A13,13 0 0 1 71,84 H37 A13,13 0 0 1 24,71 V37 A13,13 0 0 1 37,24 Z"
+        android:strokeWidth="2">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84">
+                <item android:offset="0" android:color="#FF0E1A30" />
+                <item android:offset="1" android:color="#FF080D1A" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84">
+                <item android:offset="0" android:color="#E638BDF8" />
+                <item android:offset="1" android:color="#CC818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft ambient cyan glow inside tile -->
+    <path android:pathData="M37,24 H71 A13,13 0 0 1 84,37 V71 A13,13 0 0 1 71,84 H37 A13,13 0 0 1 24,71 V37 A13,13 0 0 1 37,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="42"
+                android:centerY="38"
+                android:gradientRadius="44">
+                <item android:offset="0" android:color="#4038BDF8" />
+                <item android:offset="1" android:color="#0038BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Cloud outline -->
+    <path
+        android:pathData="M40.5,60.5 C35.5,60.5 32.3,56.6 33.2,51.7 C34,47.6 37.3,45.3 41,45.8 C42.8,39.8 49,36.9 55,38.8 C60,40.3 63.2,44.4 63.7,49 C67.9,49.4 70.7,52.6 70.1,56.2 C69.6,59 66.9,60.5 63.3,60.5 Z"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="38"
+                android:endX="70"
+                android:endY="61">
+                <item android:offset="0" android:color="#2E38BDF8" />
+                <item android:offset="1" android:color="#29818CF8" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="38"
+                android:endX="70"
+                android:endY="61">
+                <item android:offset="0" android:color="#E6BAE6FD" />
+                <item android:offset="1" android:color="#CC818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Paper plane -->
+    <path android:pathData="M73,42.5 L38,55.5 L49.2,59.2 L53.2,70 L58.4,62 L67,68.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="42.5"
+                android:endX="73"
+                android:endY="70">
+                <item android:offset="0" android:color="#FF7DD3FC" />
+                <item android:offset="0.5" android:color="#FF38BDF8" />
+                <item android:offset="1" android:color="#FF818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#47041222"
+        android:pathData="M73,42.5 L49.2,59.2 L53.2,70 L55.5,60.8 Z" />
+</vector>

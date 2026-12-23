@@ -28,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.theme.LocalDarkTheme
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -81,11 +84,14 @@ fun CalloutCard(
     tint: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalDarkTheme.current
+    val topBorder = lerp(if (isDark) Color.White.copy(alpha = 0.25f) else Color.White, tint, 0.45f)
+    val bottomBorder = lerp(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), tint, 0.22f)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = lerp(MaterialTheme.colorScheme.surfaceContainer, tint, 0.08f),
-        border = BorderStroke(1.dp, lerp(MaterialTheme.colorScheme.outlineVariant, tint, 0.35f)),
+        color = lerp(TgGlass.surfaceColor, tint, if (isDark) 0.12f else 0.08f),
+        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(topBorder, bottomBorder))),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
@@ -117,11 +123,14 @@ fun SuccessCallout(
     modifier: Modifier = Modifier,
 ) {
     val tint = MaterialTheme.colorScheme.tertiary
+    val isDark = LocalDarkTheme.current
+    val topBorder = lerp(if (isDark) Color.White.copy(alpha = 0.25f) else Color.White, tint, 0.48f)
+    val bottomBorder = lerp(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), tint, 0.24f)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = lerp(MaterialTheme.colorScheme.surfaceContainer, tint, 0.10f),
-        border = BorderStroke(1.dp, lerp(MaterialTheme.colorScheme.outlineVariant, tint, 0.35f)),
+        color = lerp(TgGlass.surfaceColor, tint, if (isDark) 0.12f else 0.09f),
+        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(topBorder, bottomBorder))),
     ) {
         Row(
             modifier = Modifier
@@ -166,8 +175,8 @@ fun EditorialCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         content = content,
     )
 }
@@ -208,15 +217,15 @@ fun EditorialPillChip(
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+            containerColor = TgGlass.surfaceColor,
             labelColor = MaterialTheme.colorScheme.onSurface,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
         ),
         label = {
             Text(
@@ -237,16 +246,19 @@ fun MiniStat(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .padding(end = 10.dp)
-                .clip(TgShapes.Medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(7.dp),
-            contentAlignment = Alignment.Center,
+        Surface(
+            modifier = Modifier.padding(end = 10.dp),
+            shape = TgShapes.Medium,
+            color = iconTint.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, iconTint.copy(alpha = 0.28f)),
         ) {
-            CompositionLocalProvider(LocalContentColor provides iconTint) {
-                icon()
+            Box(
+                modifier = Modifier.padding(7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides iconTint) {
+                    icon()
+                }
             }
         }
         Column {

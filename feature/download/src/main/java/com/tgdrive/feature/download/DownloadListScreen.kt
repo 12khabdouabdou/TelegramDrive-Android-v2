@@ -420,7 +420,7 @@ fun DownloadListScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = if (showBack) {
             WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
         } else {
@@ -433,7 +433,6 @@ fun DownloadListScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding(),

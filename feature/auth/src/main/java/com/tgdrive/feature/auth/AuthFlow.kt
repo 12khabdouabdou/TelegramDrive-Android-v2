@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -91,6 +92,11 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tgdrive.core.telegram.AuthCodeChannel
 import com.tgdrive.designsystem.components.ErrorBanner
+import com.tgdrive.designsystem.components.MidnightBackdrop
+import com.tgdrive.designsystem.components.MidnightBrandEmblem
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -133,155 +139,143 @@ fun AuthFlow(
         vm.goBackStep()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
-        contentAlignment = Alignment.Center,
+    MidnightBackdrop(
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .widthIn(max = 460.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentAlignment = Alignment.Center,
         ) {
-            // Top bar: Back action + segmented step indicator
-            val (stepNum, stepTotal) = authStepProgress(state.step)
-            val progressDesc = stringResource(R.string.auth_step_progress, stepNum, stepTotal)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (canStepBack) {
-                        IconButton(
-                            onClick = vm::goBackStep,
-                            enabled = !state.loading,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.auth_back),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (state.step != AuthStep.Done) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 16.dp)
-                            .semantics { contentDescription = progressDesc },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        for (idx in 1..stepTotal) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(4.dp)
-                                    .clip(TgShapes.Pill)
-                                    .background(
-                                        if (idx <= stepNum) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHighest
-                                        },
-                                    ),
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                Spacer(Modifier.size(48.dp))
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            // Left-aligned header emblem + title block (matches Target Comp 1)
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Surface(
-                    modifier = Modifier.size(52.dp),
-                    shape = TgShapes.XLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                // Top bar: Back action + segmented step indicator
+                val (stepNum, stepTotal) = authStepProgress(state.step)
+                val progressDesc = stringResource(R.string.auth_step_progress, stepNum, stepTotal)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Cloud,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp),
-                        )
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.CenterStart) {
+                        if (canStepBack) {
+                            IconButton(
+                                onClick = vm::goBackStep,
+                                enabled = !state.loading,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.auth_back),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
+                    if (state.step != AuthStep.Done) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 16.dp)
+                                .semantics { contentDescription = progressDesc },
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            for (idx in 1..stepTotal) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(4.dp)
+                                        .clip(TgShapes.Pill)
+                                        .then(
+                                            if (idx <= stepNum) {
+                                                Modifier.background(TgGlass.primaryGradientBrush)
+                                            } else {
+                                                Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.size(48.dp))
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
 
-                Text(
-                    text = stringResource(R.string.auth_title),
-                    style = TgTypography.Display.displayMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = stringResource(R.string.auth_subtitle),
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = TgShapes.XLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
+                // Left-aligned header emblem + title block
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
                 ) {
-                    AnimatedContent(targetState = state.step, label = "auth_step") { currentStep ->
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            when (currentStep) {
-                                AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
-                                AuthStep.Phone -> PhoneForm(state = state, vm = vm)
-                                AuthStep.Code -> CodeForm(state = state, vm = vm)
-                                AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
-                                AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
-                                AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
-                                AuthStep.Password -> PasswordForm(state = state, vm = vm)
-                                AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
-                                AuthStep.Done -> DoneScreen()
+                    MidnightBrandEmblem(size = 56.dp)
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Text(
+                        text = stringResource(R.string.auth_title),
+                        style = TgTypography.Display.displayMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = stringResource(R.string.auth_subtitle),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = TgShapes.XXLarge,
+                    color = TgGlass.surfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        AnimatedContent(targetState = state.step, label = "auth_step") { currentStep ->
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                when (currentStep) {
+                                    AuthStep.ApiCreds -> ApiCredsForm(state = state, vm = vm)
+                                    AuthStep.Phone -> PhoneForm(state = state, vm = vm)
+                                    AuthStep.Code -> CodeForm(state = state, vm = vm)
+                                    AuthStep.QrLogin -> QrLoginForm(state = state, vm = vm)
+                                    AuthStep.EmailAddress -> EmailAddressForm(state = state, vm = vm)
+                                    AuthStep.EmailCode -> EmailCodeForm(state = state, vm = vm)
+                                    AuthStep.Password -> PasswordForm(state = state, vm = vm)
+                                    AuthStep.Registration -> RegistrationForm(state = state, vm = vm)
+                                    AuthStep.Done -> DoneScreen()
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.weight(1f, fill = false))
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = stringResource(R.string.auth_e2ee_footer),
-                style = TgTypography.Caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+                Spacer(Modifier.weight(1f, fill = false))
+                Spacer(Modifier.height(24.dp))
+                MidnightStatusPill(
+                    text = stringResource(R.string.auth_e2ee_footer),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    icon = Icons.Filled.VerifiedUser,
+                )
+            }
         }
     }
 }
@@ -370,32 +364,13 @@ private fun AuthButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Button(
+    MidnightGradientButton(
+        text = if (loading) stringResource(R.string.auth_loading) else text,
         onClick = onClick,
-        enabled = enabled && !loading,
-        shape = TgShapes.Large,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp),
-    ) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.dp,
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.auth_loading), fontWeight = FontWeight.SemiBold)
-        } else {
-            Text(text, fontWeight = FontWeight.SemiBold)
-        }
-    }
+        enabled = enabled,
+        loading = loading,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

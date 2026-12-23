@@ -71,139 +71,149 @@ fun AccessLockGate(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        contentAlignment = Alignment.Center,
+    com.tgdrive.designsystem.components.MidnightBackdrop(
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 420.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                shape = TgShapes.XLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(68.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp),
+                    com.tgdrive.designsystem.animation.ConcentricPulse(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        maxRadius = 56.dp,
+                        coreRadius = 0.dp,
+                        rings = 2,
+                        durationMs = 2200,
                     )
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = title,
-                style = TgTypography.Display.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = subtitle,
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            if (hasPassword) {
-                Spacer(Modifier.height(22.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.access_lock_password_label)) },
-                    singleLine = true,
-                    shape = TgShapes.Large,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (password.isNotBlank()) onVerifyPassword(password)
-                        },
-                    ),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { showPassword = !showPassword },
-                            modifier = Modifier.size(48.dp),
-                        ) {
+                    Surface(
+                        shape = TgShapes.XXLarge,
+                        color = com.tgdrive.designsystem.components.TgGlass.surfaceColor,
+                        border = BorderStroke(1.dp, com.tgdrive.designsystem.components.TgGlass.borderBrush),
+                        shadowElevation = 10.dp,
+                        modifier = Modifier.size(72.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = stringResource(
-                                    if (showPassword) R.string.zip_browser_hide_password
-                                    else R.string.zip_browser_show_password,
-                                ),
+                                Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp),
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            error?.let {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = it,
-                    style = TgTypography.Caption,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (hasPassword) {
-                    Button(
-                        enabled = password.isNotBlank(),
-                        onClick = { onVerifyPassword(password) },
-                        shape = TgShapes.Large,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                    ) {
-                        Icon(Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.vault_unlock))
                     }
                 }
-                if (canUseBiometric) {
-                    if (hasPassword) {
-                        OutlinedButton(
-                            onClick = onUseBiometric,
-                            shape = TgShapes.Large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.access_lock_use_fingerprint))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = title,
+                    style = TgTypography.Display.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = subtitle,
+                    style = TgTypography.Display.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(22.dp))
+                Surface(
+                    shape = TgShapes.XLarge,
+                    color = com.tgdrive.designsystem.components.TgGlass.surfaceColor,
+                    border = BorderStroke(1.dp, com.tgdrive.designsystem.components.TgGlass.borderBrush),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (hasPassword) {
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text(stringResource(R.string.access_lock_password_label)) },
+                                singleLine = true,
+                                shape = TgShapes.Large,
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (password.isNotBlank()) onVerifyPassword(password)
+                                    },
+                                ),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { showPassword = !showPassword },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = stringResource(
+                                                if (showPassword) R.string.zip_browser_hide_password
+                                                else R.string.zip_browser_show_password,
+                                            ),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
-                    } else {
-                        Button(
-                            onClick = onUseBiometric,
-                            shape = TgShapes.Large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp),
-                        ) {
-                            Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.access_lock_use_fingerprint))
+                        error?.let {
+                            Text(
+                                text = it,
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (hasPassword) {
+                            com.tgdrive.designsystem.components.MidnightGradientButton(
+                                text = stringResource(R.string.vault_unlock),
+                                onClick = { onVerifyPassword(password) },
+                                enabled = password.isNotBlank(),
+                                leadingIcon = Icons.Filled.LockOpen,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (canUseBiometric) {
+                            if (hasPassword) {
+                                OutlinedButton(
+                                    onClick = onUseBiometric,
+                                    shape = TgShapes.Large,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.access_lock_use_fingerprint))
+                                }
+                            } else {
+                                com.tgdrive.designsystem.components.MidnightGradientButton(
+                                    text = stringResource(R.string.access_lock_use_fingerprint),
+                                    onClick = onUseBiometric,
+                                    leadingIcon = Icons.Filled.Fingerprint,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
