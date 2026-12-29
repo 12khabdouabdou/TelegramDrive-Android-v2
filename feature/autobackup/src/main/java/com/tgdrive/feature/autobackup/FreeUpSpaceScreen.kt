@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +63,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.editorial.EditorialSwitchRow
@@ -139,34 +142,26 @@ fun FreeUpSpaceScreen(
         },
         bottomBar = {
             if (state.items.isNotEmpty()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(color = TgGlass.elevatedSurfaceColor) {
                     Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                         ) {
-                            Button(
-                                onClick = { showConfirmDialog = true },
+                            MidnightGradientButton(
+                                text = stringResource(
+                                    R.string.free_up_space_action,
+                                    selectedBytes.toHumanSize(),
+                                ),
                                 enabled = selectedItems.isNotEmpty() && !state.cleaning,
-                                shape = TgShapes.Large,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.free_up_space_action,
-                                        selectedBytes.toHumanSize(),
-                                    ),
-                                    style = TgTypography.Display.labelLarge.copy(
-                                        fontFeatureSettings = "tnum",
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                )
-                            }
+                                onClick = { showConfirmDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -205,8 +200,12 @@ fun FreeUpSpaceScreen(
                     item(key = "cleaning_progress") {
                         LinearProgressIndicator(
                             strokeCap = StrokeCap.Round,
-                            modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(TgShapes.Pill),
                         )
                     }
                 }
@@ -331,10 +330,8 @@ fun FreeUpSpaceScreen(
                         }
                     } else {
                         item(key = "summary_header") {
-                            Surface(
-                                shape = TgShapes.XLarge,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            TintedGlassPanel(
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
@@ -365,16 +362,13 @@ fun FreeUpSpaceScreen(
                                 color = if (checked) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
+                                    TgGlass.surfaceColor
                                 },
-                                border = BorderStroke(
-                                    width = if (checked) 1.5.dp else 1.dp,
-                                    color = if (checked) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
+                                border = if (checked) {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    BorderStroke(1.dp, TgGlass.borderBrush)
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(TgShapes.XLarge)
@@ -470,7 +464,7 @@ fun FreeUpSpaceScreen(
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(R.string.free_up_space_confirm_title),

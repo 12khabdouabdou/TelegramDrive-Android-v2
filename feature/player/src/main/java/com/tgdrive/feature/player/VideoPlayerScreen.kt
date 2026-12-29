@@ -7,22 +7,25 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
-import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -56,21 +60,22 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,9 +92,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -97,7 +102,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -130,6 +138,16 @@ import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.TdLibVideoDataSource
 import com.tgdrive.core.ui.findActivity
+import com.tgdrive.designsystem.components.AuroraGradientProgressBar
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightCinemaIconButton
+import com.tgdrive.designsystem.components.MidnightCinemaPill
+import com.tgdrive.designsystem.components.MidnightGlassStateCard
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.theme.TgColors
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -281,7 +299,15 @@ private fun VideoPlayerBody(
     var showToolsSheet by remember { mutableStateOf(false) }
     var touchLocked by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
-    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var controlsInteractionStamp by remember { mutableIntStateOf(0) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
+    var currentPosMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var bufferedPosMs by remember { mutableLongStateOf(0L) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPosMs by remember { mutableLongStateOf(0L) }
+    var subtitlesEnabled by remember { mutableStateOf(true) }
     var gestureHudState by remember { mutableStateOf<VideoGestureHudState?>(null) }
     var gestureHudStamp by remember { mutableIntStateOf(0) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -509,10 +535,63 @@ private fun VideoPlayerBody(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(exo, hasActiveVideo, isPlaying) {
+        val player = exo ?: return@LaunchedEffect
+        if (!hasActiveVideo) return@LaunchedEffect
+        while (true) {
+            if (!isScrubbing) {
+                currentPosMs = player.currentPosition.coerceAtLeast(0L)
+            }
+            val dur = player.duration
+            durationMs = if (dur > 0L && dur != C.TIME_UNSET) dur else 0L
+            bufferedPosMs = player.bufferedPosition.coerceAtLeast(0L)
+            isPlaying = player.isPlaying
+            playbackState = player.playbackState
+            subtitlesEnabled = !player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+            delay(if (player.isPlaying) 250L else 500L)
+        }
+    }
+
+    LaunchedEffect(
+        controlsVisible,
+        isPlaying,
+        isScrubbing,
+        showToolsSheet,
+        showAudioTrackSheet,
+        showSubtitleSheet,
+        showGestureHint,
+        controlsInteractionStamp,
+        touchLocked,
+    ) {
+        if (controlsVisible &&
+            isPlaying &&
+            !isScrubbing &&
+            !showToolsSheet &&
+            !showAudioTrackSheet &&
+            !showSubtitleSheet &&
+            !showGestureHint &&
+            !touchLocked
+        ) {
+            delay(3_500L)
+            controlsVisible = false
+        }
+    }
+
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isStreamingBuffering = useProgressiveStream && playbackState == Player.STATE_BUFFERING
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
+                isStreamingBuffering = useProgressiveStream && state == Player.STATE_BUFFERING
+                exo?.let { p ->
+                    val dur = p.duration
+                    if (dur > 0L && dur != C.TIME_UNSET) durationMs = dur
+                    bufferedPosMs = p.bufferedPosition.coerceAtLeast(0L)
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) controlsInteractionStamp++
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -556,6 +635,19 @@ private fun VideoPlayerBody(
     val fitText = stringResource(R.string.player_video_resize_fit)
     val zoomText = stringResource(R.string.player_video_resize_zoom)
     val fillText = stringResource(R.string.player_video_resize_fill)
+    val fitShortText = stringResource(R.string.player_video_resize_fit_short)
+    val zoomShortText = stringResource(R.string.player_video_resize_zoom_short)
+    val fillShortText = stringResource(R.string.player_video_resize_fill_short)
+
+    val isBuffering = playbackState == Player.STATE_BUFFERING
+    val displayPosMs = if (isScrubbing) scrubPosMs else currentPosMs
+    val seekSliderDesc = stringResource(R.string.player_video_seek_slider)
+    val aspectShortLabel = when (resizeMode) {
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> zoomShortText
+        AspectRatioFrameLayout.RESIZE_MODE_FILL -> fillShortText
+        else -> fitShortText
+    }
+    val hasActiveVideoState = activeError == null && hasActiveVideo && exo != null
 
     Box(
         modifier = Modifier
@@ -565,42 +657,41 @@ private fun VideoPlayerBody(
     ) {
         when {
             activeError != null -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TgColors.Background),
                 ) {
-                    Icon(
-                        Icons.Filled.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = activeError.ifBlank { stringResource(R.string.player_video_error) },
-                        color = Color.White,
-                        style = TgTypography.Display.bodyMedium,
-                    )
-                    if (playerInitError == null && exo != null && !isEncryptedEntry) {
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = {
-                            playbackError = null
-                            preparedSignature = null
-                            runCatching {
-                                exo.prepare()
-                                exo.playWhenReady = true
-                            }.onFailure { err ->
-                                playbackError = err.localizedMessage ?: "Playback error"
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.ErrorOutline,
+                        title = activeError.ifBlank { stringResource(R.string.player_video_error) },
+                        tint = TgColors.Error,
+                        isDarkCinema = true,
+                        actionLabel = when {
+                            playerInitError == null && exo != null && !isEncryptedEntry ->
+                                stringResource(R.string.player_retry)
+                            isEncryptedEntry -> stringResource(R.string.player_back)
+                            else -> null
+                        },
+                        onAction = when {
+                            playerInitError == null && exo != null && !isEncryptedEntry -> {
+                                {
+                                    playbackError = null
+                                    preparedSignature = null
+                                    runCatching {
+                                        exo.prepare()
+                                        exo.playWhenReady = true
+                                    }.onFailure { err ->
+                                        playbackError = err.localizedMessage ?: "Playback error"
+                                    }
+                                    Unit
+                                }
                             }
-                        }) {
-                            Text(stringResource(R.string.player_retry))
-                        }
-                    } else if (isEncryptedEntry) {
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = onBack) {
-                            Text(stringResource(R.string.player_back))
-                        }
-                    }
+                            isEncryptedEntry -> onBack
+                            else -> null
+                        },
+                        modifier = Modifier.align(Alignment.Center),
+                    )
                 }
             }
             hasActiveVideo && exo != null -> {
@@ -609,26 +700,17 @@ private fun VideoPlayerBody(
                     factory = { viewCtx ->
                         PlayerView(viewCtx).apply {
                             player = exo
-                            useController = !inPip && !touchLocked
+                            useController = false
                             this.resizeMode = targetResizeMode
-                            setControllerVisibilityListener(
-                                PlayerView.ControllerVisibilityListener { visibility ->
-                                    controlsVisible = visibility == View.VISIBLE
-                                },
-                            )
-                            playerViewRef = this
                         }
                     },
                     update = { view ->
                         if (view.player !== exo) view.player = exo
-                        view.useController = !inPip && !touchLocked
+                        view.useController = false
                         view.resizeMode = targetResizeMode
-                        playerViewRef = view
                     },
                     onRelease = { view ->
-                        view.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
                         view.player = null
-                        if (playerViewRef === view) playerViewRef = null
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -643,30 +725,28 @@ private fun VideoPlayerBody(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = 68.dp, bottom = 108.dp)
                             .pointerInput(exo, containerSize) {
                                 detectTapGestures(
                                     onTap = {
-                                        playerViewRef?.let { pv ->
-                                            if (pv.isControllerFullyVisible) {
-                                                pv.hideController()
-                                            } else {
-                                                pv.showController()
-                                            }
-                                        }
+                                        controlsVisible = !controlsVisible
+                                        if (controlsVisible) controlsInteractionStamp++
                                     },
                                     onDoubleTap = { tapOffset ->
                                         val w = containerSize.width.coerceAtLeast(1)
-                                        val dur = exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                        val dur = exo.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
                                         if (tapOffset.x < w * 0.42f) {
-                                            exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
+                                            val target = (exo.currentPosition - 10_000L).coerceAtLeast(0L)
+                                            exo.seekTo(target)
+                                            currentPosMs = target
                                             gestureHudState = VideoGestureHudState(
                                                 icon = Icons.Filled.FastRewind,
                                                 label = seekBackText,
                                             )
                                             gestureHudStamp++
                                         } else if (tapOffset.x > w * 0.58f) {
-                                            exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(dur))
+                                            val target = (exo.currentPosition + 10_000L).coerceAtMost(dur)
+                                            exo.seekTo(target)
+                                            currentPosMs = target
                                             gestureHudState = VideoGestureHudState(
                                                 icon = Icons.Filled.FastForward,
                                                 label = seekForwardText,
@@ -674,6 +754,8 @@ private fun VideoPlayerBody(
                                             gestureHudStamp++
                                         } else {
                                             if (exo.isPlaying) exo.pause() else exo.play()
+                                            controlsVisible = true
+                                            controlsInteractionStamp++
                                         }
                                     },
                                 )
@@ -688,11 +770,12 @@ private fun VideoPlayerBody(
                                     onDragEnd = {
                                         if (kotlin.math.abs(seekDeltaMs) >= 400L) {
                                             exo.seekTo(seekTargetMs)
+                                            currentPosMs = seekTargetMs
                                         }
                                     },
                                     onHorizontalDrag = { _, dragAmount ->
                                         val w = containerSize.width.coerceAtLeast(200)
-                                        val dur = exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                        val dur = exo.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
                                         val spanMs = minOf(dur, 120_000L).coerceAtLeast(20_000L)
                                         seekDeltaMs += ((dragAmount / w.toFloat()) * spanMs).toLong()
                                         seekTargetMs = (seekStartMs + seekDeltaMs).coerceIn(0L, dur)
@@ -707,6 +790,11 @@ private fun VideoPlayerBody(
                                                 Icons.Filled.FastRewind
                                             },
                                             label = label,
+                                            fraction = if (dur > 0L && dur != Long.MAX_VALUE) {
+                                                seekTargetMs.toFloat() / dur.toFloat()
+                                            } else {
+                                                null
+                                            },
                                         )
                                         gestureHudStamp++
                                     },
@@ -775,53 +863,142 @@ private fun VideoPlayerBody(
                                 detectTapGestures(onTap = {})
                             },
                     ) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.7f),
-                            shape = TgShapes.Pill,
+                        MidnightCinemaPill(
+                            active = true,
+                            accentColor = TgColors.Primary,
+                            onClick = {
+                                touchLocked = false
+                                controlsVisible = true
+                                controlsInteractionStamp++
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 28.dp)
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Pill)
-                                .clickable { touchLocked = false },
+                                .padding(bottom = 28.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.player_video_touch_locked_hint),
-                                    color = Color.White,
-                                    style = TgTypography.Caption,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            Icon(
+                                Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = TgColors.Primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.player_video_touch_locked_hint),
+                                color = Color.White,
+                                style = TgTypography.Caption,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
-                if (isStreamingBuffering && !inPip) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
-                        shape = TgShapes.XLarge,
+                if (isStreamingBuffering && !inPip && !controlsVisible) {
+                    MidnightCinemaPill(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(top = 64.dp),
+                            .padding(top = 18.dp),
                     ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 2.dp,
+                            color = TgColors.Primary,
+                        )
                         Text(
                             text = stringResource(R.string.player_video_streaming),
                             color = Color.White,
                             style = TgTypography.Caption,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            fontWeight = FontWeight.Medium,
                         )
+                    }
+                }
+                // Center Transport Cluster
+                AnimatedVisibility(
+                    visible = !inPip && !touchLocked && controlsVisible && gestureHudState == null && !showGestureHint,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onPrevVideo != null) {
+                            MidnightCinemaIconButton(
+                                icon = Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.player_video_prev),
+                                onClick = onPrevVideo,
+                            )
+                        }
+                        MidnightCinemaIconButton(
+                            icon = Icons.Filled.Replay10,
+                            contentDescription = seekBackText,
+                            onClick = {
+                                val target = (exo.currentPosition - 10_000L).coerceAtLeast(0L)
+                                exo.seekTo(target)
+                                currentPosMs = target
+                                controlsInteractionStamp++
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = CircleShape,
+                                    ambientColor = TgColors.Primary.copy(alpha = 0.5f),
+                                    spotColor = TgColors.Secondary.copy(alpha = 0.5f),
+                                )
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(TgColors.Primary, TgColors.Secondary)))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .clickable(role = Role.Button) {
+                                    if (exo.isPlaying) {
+                                        exo.pause()
+                                    } else {
+                                        if (exo.playbackState == Player.STATE_ENDED) {
+                                            exo.seekTo(0L)
+                                            currentPosMs = 0L
+                                        }
+                                        exo.play()
+                                    }
+                                    controlsInteractionStamp++
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isBuffering) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(62.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (isPlaying) R.string.player_audio_pause else R.string.player_video_play,
+                                ),
+                                tint = Color(0xFF041222),
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                        MidnightCinemaIconButton(
+                            icon = Icons.Filled.Forward10,
+                            contentDescription = seekForwardText,
+                            onClick = {
+                                val dur = exo.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
+                                val target = (exo.currentPosition + 10_000L).coerceAtMost(dur)
+                                exo.seekTo(target)
+                                currentPosMs = target
+                                controlsInteractionStamp++
+                            },
+                        )
+                        if (onNextVideo != null) {
+                            MidnightCinemaIconButton(
+                                icon = Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.player_video_next),
+                                onClick = onNextVideo,
+                            )
+                        }
                     }
                 }
                 gestureHudState?.takeIf { !inPip }?.let { hud ->
@@ -835,6 +1012,7 @@ private fun VideoPlayerBody(
                         onDismiss = {
                             showGestureHint = false
                             playerPrefs.edit().putBoolean(PREF_GESTURE_HINT_SEEN, true).apply()
+                            controlsInteractionStamp++
                         },
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -843,100 +1021,76 @@ private fun VideoPlayerBody(
                 }
             }
             isPaused -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TgColors.Background),
                 ) {
-                    Icon(
-                        Icons.Filled.Pause,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp),
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.Pause,
+                        title = stringResource(R.string.player_download_paused),
+                        tint = TgColors.Primary,
+                        isDarkCinema = true,
+                        actionLabel = stringResource(R.string.player_download_resume),
+                        onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                        modifier = Modifier.align(Alignment.Center),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.player_download_paused),
-                        color = Color.White,
-                        style = TgTypography.Display.bodyMedium,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
-                        shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.player_download_resume))
-                    }
                 }
             }
             isFailed -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TgColors.Background),
                 ) {
-                    Icon(
-                        Icons.Filled.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(48.dp),
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.ErrorOutline,
+                        title = stringResource(R.string.player_download_failed),
+                        subtitle = downloadItem?.errorMessage,
+                        tint = TgColors.Error,
+                        isDarkCinema = true,
+                        actionLabel = stringResource(R.string.player_retry),
+                        onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                        modifier = Modifier.align(Alignment.Center),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = downloadItem?.errorMessage ?: stringResource(R.string.player_download_failed),
-                        color = Color.White,
-                        style = TgTypography.Display.bodyMedium,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
-                        shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.player_retry))
-                    }
                 }
             }
             isDownloading -> {
-                Column(
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TgColors.Background),
                 ) {
-                    Icon(
-                        Icons.Filled.Movie,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = stringResource(R.string.player_downloading_pct, (downloadProgress * 100).toInt()),
-                        style = TgTypography.Tabular,
-                        color = Color.White,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    LinearProgressIndicator(
-                        progress = { downloadProgress },
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier
-                            .fillMaxWidth(0.7f)
-                            .height(6.dp)
-                            .clip(TgShapes.Pill),
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.Movie,
+                        title = cachedEntry?.fileName ?: stringResource(R.string.player_downloading),
+                        subtitle = stringResource(R.string.player_downloading_pct, (downloadProgress * 100).toInt()),
+                        progress = downloadProgress,
+                        isDarkCinema = true,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
             }
             else -> {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TgColors.Background),
+                ) {
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.Movie,
+                        title = stringResource(R.string.player_video_preparing),
+                        indeterminate = true,
+                        isDarkCinema = true,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
             }
         }
 
+        // Top Cinema Overlay
         AnimatedVisibility(
-            visible = !inPip && !touchLocked && controlsVisible,
+            visible = !inPip && !touchLocked && (controlsVisible || !hasActiveVideoState),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopStart),
@@ -946,7 +1100,7 @@ private fun VideoPlayerBody(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
                         ),
                     )
                     .statusBarsPadding()
@@ -959,112 +1113,302 @@ private fun VideoPlayerBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(
+                    MidnightCinemaIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.player_back),
                         onClick = onBack,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.player_back),
-                            tint = Color.White,
-                        )
-                    }
-                    cachedEntry?.fileName?.let { title ->
-                        Text(
-                            text = title,
-                            color = Color.White,
-                            style = TgTypography.Display.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        cachedEntry?.fileName?.let { title ->
+                            Text(
+                                text = title,
+                                color = Color.White,
+                                style = TgTypography.Display.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasActiveVideoState) {
+                            val isStreaming = useProgressiveStream
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isStreaming) TgColors.Primary else TgColors.Tertiary),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isStreaming) {
+                                            R.string.player_video_source_stream
+                                        } else {
+                                            R.string.player_video_source_local
+                                        },
+                                    ),
+                                    color = if (isStreaming) TgColors.Primary else TgColors.Tertiary,
+                                    style = TgTypography.Caption,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (hasActiveVideo && exo != null) {
+                    if (hasActiveVideoState && exo != null) {
                         val speedLabel = if (playbackSpeed == playbackSpeed.toInt().toFloat()) {
                             "${playbackSpeed.toInt()}×"
                         } else {
                             "${playbackSpeed}×"
                         }
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.5f),
-                            shape = TgShapes.Pill,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Pill)
-                                .clickable {
-                                    val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                                    val idx = speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f }
-                                    val next = speeds[(idx + 1) % speeds.size]
-                                    playbackSpeed = next
-                                    exo.setPlaybackSpeed(next)
-                                },
+                        MidnightCinemaPill(
+                            active = kotlin.math.abs(playbackSpeed - 1f) > 0.05f,
+                            onClick = {
+                                val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                                val idx = speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f }
+                                val next = speeds[(idx + 1) % speeds.size]
+                                playbackSpeed = next
+                                exo.setPlaybackSpeed(next)
+                                controlsInteractionStamp++
+                            },
                         ) {
+                            Text(
+                                text = speedLabel,
+                                color = Color.White,
+                                style = TgTypography.Mono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        MidnightCinemaIconButton(
+                            icon = Icons.Filled.LockOpen,
+                            contentDescription = stringResource(R.string.player_video_touch_lock),
+                            onClick = {
+                                touchLocked = true
+                                controlsVisible = false
+                            },
+                        )
+                    }
+                    if (pipSupported && hasActiveVideoState && activity != null) {
+                        MidnightCinemaIconButton(
+                            icon = Icons.Filled.PictureInPictureAlt,
+                            contentDescription = stringResource(R.string.player_video_pip),
+                            onClick = { vm.pipController.enterPip(activity) },
+                        )
+                    }
+                    MidnightCinemaIconButton(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.player_video_more_tools),
+                        onClick = {
+                            showToolsSheet = true
+                            controlsInteractionStamp++
+                        },
+                    )
+                }
+            }
+        }
+
+        // Bottom Frosted Cinema Transport Dock
+        AnimatedVisibility(
+            visible = !inPip && !touchLocked && controlsVisible && hasActiveVideoState && exo != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            if (exo != null) {
+                Surface(
+                    shape = TgShapes.XXLarge,
+                    color = TgGlass.cinemaSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.cinemaBorderBrush),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val safeDur = durationMs.coerceAtLeast(1L)
+                        val progressFrac = (displayPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                        val bufferedFrac = (bufferedPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = formatVideoTimestamp(displayPosMs),
+                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Box(
+                                modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
+                                // Subtle buffered range bar under the Slider track
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp)
+                                        .height(4.dp)
+                                        .clip(TgShapes.Pill)
+                                        .background(Color.White.copy(alpha = 0.16f)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(bufferedFrac)
+                                            .fillMaxHeight()
+                                            .clip(TgShapes.Pill)
+                                            .background(Color.White.copy(alpha = 0.34f)),
+                                    )
+                                }
+                                Slider(
+                                    value = progressFrac,
+                                    enabled = durationMs > 0L,
+                                    onValueChange = { frac ->
+                                        isScrubbing = true
+                                        scrubPosMs = (frac * safeDur).toLong().coerceIn(0L, safeDur)
+                                        controlsInteractionStamp++
+                                    },
+                                    onValueChangeFinished = {
+                                        exo.seekTo(scrubPosMs)
+                                        currentPosMs = scrubPosMs
+                                        isScrubbing = false
+                                        controlsInteractionStamp++
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = TgColors.Primary,
+                                        activeTrackColor = TgColors.Primary,
+                                        inactiveTrackColor = Color.Transparent,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .semantics { contentDescription = seekSliderDesc },
+                                )
+                            }
+                            Text(
+                                text = formatVideoTimestamp(durationMs),
+                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                color = TgColors.TextMuted,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MidnightCinemaPill(
+                                onClick = {
+                                    val nextMode = when (resizeMode) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
+                                    resizeMode = nextMode
+                                    gestureHudState = VideoGestureHudState(
+                                        icon = Icons.Filled.AspectRatio,
+                                        label = when (nextMode) {
+                                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> zoomText
+                                            AspectRatioFrameLayout.RESIZE_MODE_FILL -> fillText
+                                            else -> fitText
+                                        },
+                                    )
+                                    gestureHudStamp++
+                                    controlsInteractionStamp++
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.AspectRatio,
+                                    contentDescription = stringResource(R.string.player_video_resize),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Text(
-                                    text = speedLabel,
+                                    text = aspectShortLabel,
+                                    style = TgTypography.Caption,
                                     color = Color.White,
-                                    style = TgTypography.Mono,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            MidnightCinemaPill(
+                                active = externalSubtitle != null || subtitlesEnabled,
+                                onClick = {
+                                    showSubtitleSheet = true
+                                    controlsInteractionStamp++
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.ClosedCaption,
+                                    contentDescription = null,
+                                    tint = if (externalSubtitle != null || subtitlesEnabled) TgColors.Primary else Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_video_subtitles),
+                                    style = TgTypography.Caption,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            MidnightCinemaPill(
+                                onClick = {
+                                    showAudioTrackSheet = true
+                                    controlsInteractionStamp++
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.Audiotrack,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_video_audio_tracks),
+                                    style = TgTypography.Caption,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            MidnightCinemaPill(
+                                active = backgroundAudioEnabled,
+                                accentColor = TgColors.Tertiary,
+                                onClick = {
+                                    val next = !backgroundAudioEnabled
+                                    backgroundAudioEnabled = next
+                                    playerPrefs.edit().putBoolean(PREF_BG_AUDIO, next).apply()
+                                    controlsInteractionStamp++
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.Headphones,
+                                    contentDescription = stringResource(R.string.player_video_bg_audio),
+                                    tint = if (backgroundAudioEnabled) TgColors.Tertiary else Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_video_bg_audio_short),
+                                    style = TgTypography.Caption,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium,
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = {
-                                touchLocked = true
-                                playerViewRef?.hideController()
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                        ) {
-                            Icon(
-                                Icons.Filled.LockOpen,
-                                contentDescription = stringResource(R.string.player_video_touch_lock),
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                    if (pipSupported && hasActiveVideo && activity != null) {
-                        IconButton(
-                            onClick = { vm.pipController.enterPip(activity) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                        ) {
-                            Icon(
-                                Icons.Filled.PictureInPictureAlt,
-                                contentDescription = stringResource(R.string.player_video_pip),
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { showToolsSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.player_video_more_tools),
-                            tint = Color.White,
-                        )
                     }
                 }
             }
@@ -1167,7 +1511,7 @@ private fun VideoPlayerBody(
             onDismissRequest = { showAudioTrackSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = TgShapes.BottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = TgGlass.sheetContainerColor,
         ) {
             Column(
                 modifier = Modifier
@@ -1175,15 +1519,12 @@ private fun VideoPlayerBody(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.player_video_audio_tracks),
-                    style = TgTypography.Display.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
+                MidnightSheetHeader(
+                    title = stringResource(R.string.player_video_audio_tracks),
+                    icon = Icons.Filled.Audiotrack,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 audioGroups.forEachIndexed { gIdx, group ->
                     for (tIdx in 0 until group.length) {
                         val fmt = group.getTrackFormat(tIdx)
@@ -1193,32 +1534,18 @@ private fun VideoPlayerBody(
                             fmt.channelCount.takeIf { it > 0 }?.let { "${it}ch" },
                         ).joinToString(" · ").ifBlank { "Audio ${gIdx + 1}.${tIdx + 1}" }
                         val selected = group.isTrackSelected(tIdx)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Large)
-                                .clickable {
-                                    exo.trackSelectionParameters = exo.trackSelectionParameters
-                                        .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
-                                        .build()
-                                    showAudioTrackSheet = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(trackName, color = MaterialTheme.colorScheme.onSurface)
-                            if (selected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
+                        SelectableTrackRow(
+                            label = trackName,
+                            selected = selected,
+                            onClick = {
+                                exo.trackSelectionParameters = exo.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                                    .build()
+                                showAudioTrackSheet = false
+                            },
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1233,7 +1560,7 @@ private fun VideoPlayerBody(
             onDismissRequest = { showSubtitleSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = TgShapes.BottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = TgGlass.sheetContainerColor,
         ) {
             Column(
                 modifier = Modifier
@@ -1241,43 +1568,24 @@ private fun VideoPlayerBody(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.player_video_subtitles),
-                    style = TgTypography.Display.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
+                MidnightSheetHeader(
+                    title = stringResource(R.string.player_video_subtitles),
+                    icon = Icons.Filled.ClosedCaption,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(TgShapes.Large)
-                        .clickable {
-                            exo.trackSelectionParameters = exo.trackSelectionParameters
-                                .buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                .build()
-                            showSubtitleSheet = false
-                        }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.player_video_subtitles_off),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (textDisabled) {
-                        Icon(
-                            Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                SelectableTrackRow(
+                    label = stringResource(R.string.player_video_subtitles_off),
+                    selected = textDisabled,
+                    onClick = {
+                        exo.trackSelectionParameters = exo.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                        subtitlesEnabled = false
+                        showSubtitleSheet = false
+                    },
+                )
                 textGroups.forEachIndexed { gIdx, group ->
                     for (tIdx in 0 until group.length) {
                         val fmt = group.getTrackFormat(tIdx)
@@ -1286,47 +1594,31 @@ private fun VideoPlayerBody(
                             fmt.language?.takeIf { it.isNotBlank() },
                         ).joinToString(" · ").ifBlank { "Track ${gIdx + 1}.${tIdx + 1}" }
                         val selected = !textDisabled && group.isTrackSelected(tIdx)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Large)
-                                .clickable {
-                                    exo.trackSelectionParameters = exo.trackSelectionParameters
-                                        .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
-                                        .build()
-                                    showSubtitleSheet = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(trackName, color = MaterialTheme.colorScheme.onSurface)
-                            if (selected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
+                        SelectableTrackRow(
+                            label = trackName,
+                            selected = selected,
+                            onClick = {
+                                exo.trackSelectionParameters = exo.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                                    .build()
+                                subtitlesEnabled = true
+                                showSubtitleSheet = false
+                            },
+                        )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Button(
-                    shape = TgShapes.Large,
+                Spacer(Modifier.height(2.dp))
+                MidnightGradientButton(
+                    text = stringResource(R.string.player_video_subtitles_load),
+                    leadingIcon = Icons.Filled.ClosedCaption,
                     onClick = {
                         showSubtitleSheet = false
                         subPicker.launch(arrayOf("*/*"))
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.player_video_subtitles_load))
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -1361,37 +1653,34 @@ private fun VideoGestureHud(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color.Black.copy(alpha = 0.78f),
-        shape = TgShapes.XLarge,
+        color = TgGlass.cinemaSurfaceElevatedColor,
+        shape = TgShapes.XXLarge,
+        border = BorderStroke(1.dp, TgGlass.cinemaBorderBrush),
         modifier = modifier,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            Icon(
-                imageVector = state.icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(26.dp),
+            AuroraIconTile(
+                icon = state.icon,
+                tint = TgColors.Primary,
+                size = 44.dp,
+                iconSize = 22.dp,
+                shape = CircleShape,
             )
             Text(
                 text = state.label,
                 color = Color.White,
-                style = TgTypography.Display.titleSmall,
+                style = TgTypography.Display.titleSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
             )
             state.fraction?.let { frac ->
-                LinearProgressIndicator(
-                    progress = { frac.coerceIn(0f, 1f) },
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier
-                        .width(120.dp)
-                        .height(5.dp)
-                        .clip(TgShapes.Pill),
+                AuroraGradientProgressBar(
+                    progress = frac.coerceIn(0f, 1f),
+                    height = 5.dp,
+                    modifier = Modifier.width(128.dp),
                 )
             }
         }
@@ -1404,31 +1693,95 @@ private fun VideoGestureHintOverlay(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color.Black.copy(alpha = 0.85f),
-        shape = TgShapes.XLarge,
+        color = TgGlass.cinemaSurfaceElevatedColor,
+        shape = TgShapes.XXLarge,
+        border = BorderStroke(1.dp, TgGlass.cinemaBorderBrush),
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            AuroraIconTile(
+                icon = Icons.Filled.TouchApp,
+                tint = TgColors.Primary,
+                size = 48.dp,
+                iconSize = 24.dp,
+                shape = TgShapes.XLarge,
+            )
             Text(
                 text = stringResource(R.string.player_video_gesture_hint_title),
                 color = Color.White,
                 style = TgTypography.Display.titleMedium,
                 fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
             Text(
                 text = stringResource(R.string.player_video_gesture_hint_body),
-                color = Color.White.copy(alpha = 0.82f),
+                color = TgColors.TextMuted,
                 style = TgTypography.Display.bodySmall,
+                textAlign = TextAlign.Center,
             )
-            TextButton(
+            Spacer(Modifier.height(2.dp))
+            MidnightGradientButton(
+                text = stringResource(R.string.player_video_gesture_hint_got_it),
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.player_video_gesture_hint_got_it))
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectableTrackRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderBrush = if (selected) {
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+            ),
+        )
+    } else {
+        TgGlass.borderBrush
+    }
+    Surface(
+        shape = TgShapes.XLarge,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        } else {
+            TgGlass.surfaceColor
+        },
+        border = BorderStroke(1.dp, borderBrush),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(TgShapes.XLarge)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = TgTypography.Display.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -1456,7 +1809,7 @@ private fun VideoToolsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -1464,103 +1817,116 @@ private fun VideoToolsSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.player_video_tools_title),
-                style = TgTypography.Display.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp),
+            MidnightSheetHeader(
+                title = stringResource(R.string.player_video_tools_title),
+                icon = Icons.Filled.Tune,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (onPrevVideo != null) {
-                VideoToolSheetRow(
-                    icon = Icons.Filled.SkipPrevious,
-                    label = stringResource(R.string.player_video_prev),
-                    onClick = {
-                        onDismiss()
-                        onPrevVideo()
-                    },
-                )
-            }
-            if (onNextVideo != null) {
-                VideoToolSheetRow(
-                    icon = Icons.Filled.SkipNext,
-                    label = stringResource(R.string.player_video_next),
-                    onClick = {
-                        onDismiss()
-                        onNextVideo()
-                    },
-                )
-            }
-            if (hasActiveVideo) {
-                VideoToolSheetRow(
-                    icon = Icons.Filled.Audiotrack,
-                    label = stringResource(R.string.player_video_audio_tracks),
-                    onClick = onOpenAudioTracks,
-                )
-                VideoToolSheetRow(
-                    icon = Icons.Filled.ClosedCaption,
-                    label = stringResource(R.string.player_video_subtitles),
-                    highlighted = hasExternalSubtitle,
-                    onClick = onOpenSubtitles,
-                )
-                VideoToolSheetRow(
-                    icon = Icons.Filled.AspectRatio,
-                    label = stringResource(R.string.player_video_resize),
-                    onClick = onCycleAspectRatio,
-                )
-                if (canCaptureFrame) {
-                    VideoToolSheetRow(
-                        icon = Icons.Filled.PhotoCamera,
-                        label = stringResource(R.string.player_video_capture_frame),
-                        onClick = onCaptureFrame,
-                    )
+            GlassPanel {
+                Column(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (onPrevVideo != null) {
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.SkipPrevious,
+                            label = stringResource(R.string.player_video_prev),
+                            onClick = {
+                                onDismiss()
+                                onPrevVideo()
+                            },
+                        )
+                    }
+                    if (onNextVideo != null) {
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.SkipNext,
+                            label = stringResource(R.string.player_video_next),
+                            onClick = {
+                                onDismiss()
+                                onNextVideo()
+                            },
+                        )
+                    }
+                    if (hasActiveVideo) {
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.Audiotrack,
+                            label = stringResource(R.string.player_video_audio_tracks),
+                            onClick = onOpenAudioTracks,
+                        )
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.ClosedCaption,
+                            label = stringResource(R.string.player_video_subtitles),
+                            highlighted = hasExternalSubtitle,
+                            onClick = onOpenSubtitles,
+                        )
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.AspectRatio,
+                            label = stringResource(R.string.player_video_resize),
+                            onClick = onCycleAspectRatio,
+                        )
+                        if (canCaptureFrame) {
+                            VideoToolSheetRow(
+                                icon = Icons.Filled.PhotoCamera,
+                                label = stringResource(R.string.player_video_capture_frame),
+                                onClick = onCaptureFrame,
+                            )
+                        }
+                    }
+                    if (canDownloadFull) {
+                        VideoToolSheetRow(
+                            icon = Icons.Filled.Download,
+                            label = stringResource(R.string.player_video_download_full),
+                            highlighted = true,
+                            onClick = onDownloadFull,
+                        )
+                    }
                 }
             }
-            if (canDownloadFull) {
-                VideoToolSheetRow(
-                    icon = Icons.Filled.Download,
-                    label = stringResource(R.string.player_video_download_full),
-                    onClick = onDownloadFull,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(TgShapes.Large)
-                    .toggleable(
-                        value = backgroundAudioEnabled,
-                        role = Role.Switch,
-                        onValueChange = onToggleBackgroundAudio,
+            GlassPanel {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clip(TgShapes.XLarge)
+                        .toggleable(
+                            value = backgroundAudioEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleBackgroundAudio,
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AuroraIconTile(
+                        icon = Icons.Filled.Headphones,
+                        tint = if (backgroundAudioEnabled) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        shape = TgShapes.Large,
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Headphones,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.player_video_bg_audio),
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.player_video_bg_audio_desc),
-                        style = TgTypography.Caption,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.player_video_bg_audio),
+                            style = TgTypography.Display.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.player_video_bg_audio_desc),
+                            style = TgTypography.Caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = backgroundAudioEnabled,
+                        onCheckedChange = null,
                     )
                 }
-                Switch(
-                    checked = backgroundAudioEnabled,
-                    onCheckedChange = null,
-                )
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -1577,25 +1943,28 @@ private fun VideoToolSheetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 52.dp)
             .clip(TgShapes.Large)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
+        AuroraIconTile(
+            icon = icon,
             tint = if (highlighted) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
+            size = 38.dp,
+            iconSize = 19.dp,
+            shape = TgShapes.Medium,
         )
         Text(
             text = label,
             style = TgTypography.Display.bodyMedium,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

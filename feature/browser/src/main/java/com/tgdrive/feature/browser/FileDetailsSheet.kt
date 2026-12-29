@@ -1,7 +1,6 @@
 package com.tgdrive.feature.browser
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,8 +33,8 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -62,6 +61,11 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.ui.fileTypeVisual
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialKeyValueRow
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -96,7 +100,7 @@ fun FileDetailsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -108,24 +112,28 @@ fun FileDetailsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(TgShapes.XLarge)
-                        .background(headerTint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    shape = TgShapes.XLarge,
+                    color = headerTint.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, headerTint.copy(alpha = 0.34f)),
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    FileThumbnail(
-                        item = item,
-                        fallbackIcon = headerIcon,
-                        fallbackTint = headerTint,
-                        sizePx = 160,
-                        encryptedPreviewFingerprint = null,
-                        fallbackIconSize = 28.dp,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        FileThumbnail(
+                            item = item,
+                            fallbackIcon = headerIcon,
+                            fallbackTint = headerTint,
+                            sizePx = 160,
+                            encryptedPreviewFingerprint = null,
+                            fallbackIconSize = 28.dp,
+                        )
+                    }
                 }
                 Spacer(Modifier.size(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         item.fileName,
                         style = TgTypography.Display.titleMedium,
@@ -134,12 +142,11 @@ fun FileDetailsSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        stringResource(
+                    MidnightStatusPill(
+                        text = stringResource(
                             if (isDownloaded) R.string.details_downloaded else R.string.details_not_downloaded,
                         ),
-                        style = TgTypography.Display.bodySmall,
-                        color = if (isDownloaded) {
+                        tint = if (isDownloaded) {
                             MaterialTheme.colorScheme.tertiary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -147,6 +154,10 @@ fun FileDetailsSheet(
                     )
                 }
             }
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
 
             // Quick-Action Row (primary 1-tap actions immediately visible above metadata)
             Row(
@@ -218,33 +229,40 @@ fun FileDetailsSheet(
 
             Spacer(Modifier.height(4.dp))
 
-            EditorialKeyValueRow(
-                label = stringResource(R.string.details_size),
-                value = item.fileSize.toHumanSize(),
-            )
-            EditorialKeyValueRow(
-                label = stringResource(R.string.details_type),
-                value = item.mimeType ?: stringResource(R.string.details_type_unknown),
-            )
-            EditorialKeyValueRow(
-                label = stringResource(R.string.details_date),
-                value = item.date.toLocalShort(),
-            )
-            EditorialKeyValueRow(
-                label = stringResource(R.string.details_message_id),
-                value = item.messageId.toString(),
-            )
-            if (item.remoteId.isNotEmpty()) {
-                EditorialKeyValueRow(
-                    label = stringResource(R.string.details_remote_id),
-                    value = item.remoteId.take(16) + "…",
-                )
-            }
-            if (item.virtualPath.isNotBlank()) {
-                EditorialKeyValueRow(
-                    label = stringResource(R.string.details_virtual_folder),
-                    value = item.virtualPath,
-                )
+            GlassPanel(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EditorialKeyValueRow(
+                        label = stringResource(R.string.details_size),
+                        value = item.fileSize.toHumanSize(),
+                    )
+                    EditorialKeyValueRow(
+                        label = stringResource(R.string.details_type),
+                        value = item.mimeType ?: stringResource(R.string.details_type_unknown),
+                    )
+                    EditorialKeyValueRow(
+                        label = stringResource(R.string.details_date),
+                        value = item.date.toLocalShort(),
+                    )
+                    EditorialKeyValueRow(
+                        label = stringResource(R.string.details_message_id),
+                        value = item.messageId.toString(),
+                    )
+                    if (item.remoteId.isNotEmpty()) {
+                        EditorialKeyValueRow(
+                            label = stringResource(R.string.details_remote_id),
+                            value = item.remoteId.take(16) + "…",
+                        )
+                    }
+                    if (item.virtualPath.isNotBlank()) {
+                        EditorialKeyValueRow(
+                            label = stringResource(R.string.details_virtual_folder),
+                            value = item.virtualPath,
+                        )
+                    }
+                }
             }
 
             if (onSaveNote != null) {
@@ -260,18 +278,14 @@ fun FileDetailsSheet(
                     shape = TgShapes.Large,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.details_note_save),
                     onClick = {
                         onSaveNote(noteDraft)
                         onDismiss()
                     },
-                    shape = TgShapes.Large,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.details_note_save))
-                }
+                    modifier = Modifier.align(Alignment.End),
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -394,8 +408,8 @@ private fun QuickActionTile(
 ) {
     Surface(
         shape = TgShapes.Large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         modifier = modifier
             .heightIn(min = 64.dp)
             .clip(TgShapes.Large)
@@ -429,8 +443,8 @@ private fun ActionRow(
 ) {
     Surface(
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
@@ -443,15 +457,13 @@ private fun ActionRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(TgShapes.Medium)
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
+            AuroraIconTile(
+                icon = icon,
+                tint = tint,
+                size = 38.dp,
+                iconSize = 20.dp,
+                shape = TgShapes.Medium,
+            )
             Text(
                 label,
                 style = TgTypography.Display.bodyMedium,

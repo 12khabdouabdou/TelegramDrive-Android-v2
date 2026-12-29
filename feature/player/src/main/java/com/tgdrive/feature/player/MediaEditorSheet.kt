@@ -2,9 +2,11 @@ package com.tgdrive.feature.player
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,13 +30,15 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -42,12 +46,14 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,12 +79,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.designsystem.components.AuroraSegmentedTabs
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +116,7 @@ fun PhotoEditorSheet(
     var selectedFilter by remember { mutableStateOf(PhotoFilterPreset.ORIGINAL) }
     var brushRedaction by remember { mutableStateOf(false) }
     var brushEnabled by remember { mutableStateOf(false) }
+    var selectedToolTab by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var exportError by remember { mutableStateOf(false) }
     val strokes = remember { mutableStateListOf<EditorStroke>() }
@@ -134,28 +148,21 @@ fun PhotoEditorSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.editor_photo_title),
-                    style = TgTypography.Display.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row {
+            MidnightSheetHeader(
+                title = stringResource(R.string.editor_photo_title),
+                subtitle = originalName,
+                icon = Icons.Filled.Edit,
+                trailing = {
                     if (strokes.isNotEmpty()) {
                         IconButton(
                             onClick = { strokes.removeAt(strokes.lastIndex) },
@@ -178,15 +185,16 @@ fun PhotoEditorSheet(
                             contentDescription = stringResource(R.string.player_back),
                         )
                     }
-                }
-            }
+                },
+            )
 
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(270.dp)
-                    .clip(TgShapes.Large)
-                    .background(Color.Black),
+                    .clip(TgShapes.XLarge)
+                    .background(Color.Black)
+                    .border(BorderStroke(1.dp, TgGlass.cinemaBorderBrush), TgShapes.XLarge),
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = previewBitmap
@@ -292,90 +300,186 @@ fun PhotoEditorSheet(
                 }
             }
 
-            // Aspect + Brush toggles
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    null to stringResource(R.string.editor_aspect_free),
-                    1f to "1:1",
-                    4f / 3f to "4:3",
-                    16f / 9f to "16:9",
-                ).forEach { (ratio, label) ->
-                    EditorialPillChip(
-                        selected = aspectRatio == ratio && !brushEnabled,
-                        onClick = {
-                            aspectRatio = ratio
-                            brushEnabled = false
-                        },
-                        enabled = !saving,
-                        leadingIcon = { Icon(Icons.Filled.Crop, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = label,
-                    )
-                }
-                EditorialPillChip(
-                    selected = brushEnabled && !brushRedaction,
-                    onClick = {
-                        brushEnabled = !(brushEnabled && !brushRedaction)
-                        brushRedaction = false
-                    },
-                    enabled = !saving,
-                    leadingIcon = { Icon(Icons.Filled.Brush, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = stringResource(R.string.editor_brush_draw),
-                )
-                EditorialPillChip(
-                    selected = brushEnabled && brushRedaction,
-                    onClick = {
-                        brushEnabled = !(brushEnabled && brushRedaction)
-                        brushRedaction = true
-                    },
-                    enabled = !saving,
-                    label = stringResource(R.string.editor_brush_redact),
-                )
-            }
+            AuroraSegmentedTabs(
+                labels = listOf(
+                    stringResource(R.string.editor_tab_crop),
+                    stringResource(R.string.editor_tab_filters),
+                    stringResource(R.string.editor_tab_draw),
+                ),
+                selectedIndex = selectedToolTab,
+                onSelect = { tab ->
+                    selectedToolTab = tab
+                    brushEnabled = tab == 2
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-            // Filter strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PhotoFilterPreset.entries.forEach { preset ->
-                    EditorialPillChip(
-                        selected = selectedFilter == preset,
-                        onClick = { selectedFilter = preset },
-                        enabled = !saving,
-                        label = stringResource(preset.labelResId),
-                    )
+            GlassPanel {
+                when (selectedToolTab) {
+                    0 -> {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    null to stringResource(R.string.editor_aspect_free),
+                                    1f to "1:1",
+                                    4f / 3f to "4:3",
+                                    16f / 9f to "16:9",
+                                ).forEach { (ratio, label) ->
+                                    EditorialPillChip(
+                                        selected = aspectRatio == ratio,
+                                        onClick = { aspectRatio = ratio },
+                                        enabled = !saving,
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Crop,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        label = label,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.editor_straighten_label),
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%+.1f°", straightenDeg),
+                                        style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (kotlin.math.abs(straightenDeg) > 0.1f) {
+                                        TextButton(
+                                            onClick = { straightenDeg = 0f },
+                                            enabled = !saving,
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Text(stringResource(R.string.editor_reset))
+                                        }
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = straightenDeg,
+                                onValueChange = { straightenDeg = it },
+                                valueRange = -15f..15f,
+                                enabled = !saving,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.editor_crop_margin_label),
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "${(cropMargin * 45).toInt()}%",
+                                    style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Slider(
+                                value = cropMargin,
+                                onValueChange = { cropMargin = it },
+                                valueRange = 0f..0.75f,
+                                enabled = !saving,
+                            )
+                        }
+                    }
+                    1 -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PhotoFilterPreset.entries.forEach { preset ->
+                                EditorialPillChip(
+                                    selected = selectedFilter == preset,
+                                    onClick = { selectedFilter = preset },
+                                    enabled = !saving,
+                                    label = stringResource(preset.labelResId),
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    EditorialPillChip(
+                                        selected = !brushRedaction,
+                                        onClick = {
+                                            brushEnabled = true
+                                            brushRedaction = false
+                                        },
+                                        enabled = !saving,
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Brush,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        label = stringResource(R.string.editor_brush_draw),
+                                    )
+                                    EditorialPillChip(
+                                        selected = brushRedaction,
+                                        onClick = {
+                                            brushEnabled = true
+                                            brushRedaction = true
+                                        },
+                                        enabled = !saving,
+                                        label = stringResource(R.string.editor_brush_redact),
+                                    )
+                                }
+                                if (strokes.isNotEmpty()) {
+                                    MidnightStatusPill(
+                                        text = stringResource(R.string.editor_strokes_count, strokes.size),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.editor_draw_hint),
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
-            }
-
-            Column {
-                Text(
-                    stringResource(
-                        R.string.editor_straighten_crop,
-                        straightenDeg,
-                        (cropMargin * 45).toInt(),
-                    ),
-                    style = TgTypography.Caption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = straightenDeg,
-                    onValueChange = { straightenDeg = it },
-                    valueRange = -15f..15f,
-                    enabled = !saving,
-                )
-                Slider(
-                    value = cropMargin,
-                    onValueChange = { cropMargin = it },
-                    valueRange = 0f..0.75f,
-                    enabled = !saving,
-                )
             }
 
             if (exportError) {
@@ -389,13 +493,14 @@ fun PhotoEditorSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
                     enabled = !saving && previewBitmap != null,
                     shape = TgShapes.Large,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 52.dp),
                     onClick = {
                         saving = true
                         exportError = false
@@ -427,17 +532,17 @@ fun PhotoEditorSheet(
                     if (saving) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Filled.SaveAlt, contentDescription = null)
+                        Icon(Icons.Filled.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.editor_save_copy))
                     }
                 }
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.editor_upload_copy),
+                    leadingIcon = Icons.Filled.CloudUpload,
+                    loading = saving,
                     enabled = !saving && previewBitmap != null,
-                    shape = TgShapes.Large,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         saving = true
                         exportError = false
@@ -464,20 +569,9 @@ fun PhotoEditorSheet(
                             }
                         }
                     },
-                ) {
-                    if (saving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.editor_upload_copy))
-                    }
-                }
+                )
             }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -525,7 +619,7 @@ fun VideoEditorSheet(
         onDismissRequest = { if (!exporting) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -535,28 +629,23 @@ fun VideoEditorSheet(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.editor_video_title),
-                    style = TgTypography.Display.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    enabled = !exporting,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.player_back),
-                    )
-                }
-            }
+            MidnightSheetHeader(
+                title = stringResource(R.string.editor_video_title),
+                subtitle = originalName,
+                icon = Icons.Filled.ContentCut,
+                trailing = {
+                    IconButton(
+                        onClick = onDismiss,
+                        enabled = !exporting,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.player_back),
+                        )
+                    }
+                },
+            )
 
             if (durationLoaded && durationMs <= 0L) {
                 Text(
@@ -569,46 +658,102 @@ fun VideoEditorSheet(
             val totalSec = (durationMs / 1000.0).coerceAtLeast(1.0)
             val startMs = (range.start * durationMs).roundToLong()
             val endMs = (range.endInclusive * durationMs).roundToLong()
-            Text(
-                text = stringResource(
-                    R.string.editor_video_trim_range,
-                    startMs / 1000.0,
-                    endMs / 1000.0,
-                    totalSec,
-                ),
-                style = TgTypography.Mono,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            RangeSlider(
-                value = range,
-                onValueChange = { next ->
-                    if (next.endInclusive - next.start >= 0.05f) range = next
-                },
-                enabled = durationMs > 0L && !exporting,
-            )
+            val clipSec = ((endMs - startMs).coerceAtLeast(0L) / 1000.0)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.editor_video_mute_audio), style = TgTypography.Display.bodyMedium)
-                Switch(checked = muteAudio, onCheckedChange = { muteAudio = it }, enabled = !exporting)
+            GlassPanel {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.editor_video_trim_range,
+                                startMs / 1000.0,
+                                endMs / 1000.0,
+                                totalSec,
+                            ),
+                            style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MidnightStatusPill(
+                            text = String.format(Locale.US, "%.1fs", clipSec),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    RangeSlider(
+                        value = range,
+                        onValueChange = { next ->
+                            if (next.endInclusive - next.start >= 0.05f) range = next
+                        },
+                        enabled = durationMs > 0L && !exporting,
+                    )
+                }
+            }
+
+            GlassPanel {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_video_mute_audio),
+                        style = TgTypography.Display.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = muteAudio,
+                        onCheckedChange = { muteAudio = it },
+                        enabled = !exporting,
+                    )
+                }
             }
 
             if (exporting) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        stringResource(R.string.editor_video_exporting),
-                        style = TgTypography.Display.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                GlassPanel {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                stringResource(R.string.editor_video_exporting),
+                                style = TgTypography.Display.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(TgShapes.Pill),
+                        )
+                    }
                 }
             }
 
@@ -623,13 +768,14 @@ fun VideoEditorSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
                     enabled = !exporting && durationMs > 0L,
                     shape = TgShapes.Large,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 52.dp),
                     onClick = {
                         exporting = true
                         exportError = false
@@ -650,12 +796,12 @@ fun VideoEditorSheet(
                 ) {
                     Text(stringResource(R.string.editor_save_copy))
                 }
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.editor_upload_copy),
+                    leadingIcon = Icons.Filled.CloudUpload,
+                    loading = exporting,
                     enabled = !exporting && durationMs > 0L,
-                    shape = TgShapes.Large,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         exporting = true
                         exportError = false
@@ -672,10 +818,9 @@ fun VideoEditorSheet(
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.editor_upload_copy))
-                }
+                )
             }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }

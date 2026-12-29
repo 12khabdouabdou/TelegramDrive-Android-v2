@@ -16,11 +16,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +48,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.security.EncryptedFileFormat
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -75,16 +78,17 @@ fun DecryptFileDialog(
     AlertDialog(
         onDismissRequest = { if (!inProgress) onDismiss() },
         shape = TgShapes.XXLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.LockOpen,
-                    contentDescription = null,
+                AuroraIconTile(
+                    icon = Icons.Filled.Lock,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    shape = TgShapes.Medium,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.decrypt_dialog_title),
                     style = TgTypography.Display.titleMedium,
@@ -240,20 +244,17 @@ fun DecryptFileDialog(
                     ) {
                         Text(stringResource(R.string.decrypt_action_save), maxLines = 1)
                     }
-                    Button(
+                    MidnightGradientButton(
+                        text = stringResource(R.string.decrypt_action_open),
                         enabled = canSubmit,
-                        shape = TgShapes.Large,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
+                        loading = inProgress,
                         onClick = {
                             val trimmed = passphrase.takeIf { it.isNotBlank() }?.trim()
                             val shouldSave = saveAsPassVault && trimmed != null && trimmed.length >= 8
                             onDecryptAndOpen(trimmed, shouldSave)
                         },
-                    ) {
-                        Text(stringResource(R.string.decrypt_action_open), maxLines = 1)
-                    }
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

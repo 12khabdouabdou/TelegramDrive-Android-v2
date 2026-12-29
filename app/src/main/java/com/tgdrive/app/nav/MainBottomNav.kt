@@ -95,6 +95,10 @@ import com.tgdrive.core.ui.UploadSecuritySection
 import com.tgdrive.core.ui.ZipCompressionModeRow
 import com.tgdrive.core.ui.rememberUploadSecurityState
 import com.tgdrive.core.zip.ZipCompressionMode
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.delay
@@ -732,7 +736,7 @@ internal fun ShareUploadSheet(
         onDismissRequest = { if (!inProgress) onDismiss() },
         sheetState = sheetState,
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -743,15 +747,13 @@ internal fun ShareUploadSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                if (count == 1) {
+            MidnightSheetHeader(
+                title = if (count == 1) {
                     stringResource(R.string.share_upload_title_one)
                 } else {
                     stringResource(R.string.share_upload_title_many, count)
                 },
-                style = TgTypography.Display.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                icon = Icons.Filled.CloudUpload,
             )
             Text(
                 stringResource(R.string.share_pick_destination),
@@ -769,35 +771,42 @@ internal fun ShareUploadSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Column(modifier = Modifier.selectableGroup()) {
-                    folders.forEach { folder ->
-                        val selected = selectedChatId == folder.chatId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Large)
-                                .selectable(
+                GlassPanel(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .selectableGroup()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        folders.forEach { folder ->
+                            val selected = selectedChatId == folder.chatId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(TgShapes.Large)
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = !inProgress,
+                                        role = Role.RadioButton,
+                                        onClick = { selectedChatId = folder.chatId },
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
                                     selected = selected,
                                     enabled = !inProgress,
-                                    role = Role.RadioButton,
-                                    onClick = { selectedChatId = folder.chatId },
+                                    onClick = null,
                                 )
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                enabled = !inProgress,
-                                onClick = null,
-                            )
-                            Text(
-                                text = folder.title,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
+                                Text(
+                                    text = folder.title,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -893,17 +902,13 @@ internal fun ShareUploadSheet(
                     Text(stringResource(R.string.cancel))
                 }
                 Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = ::submit,
+                MidnightGradientButton(
+                    text = stringResource(R.string.share_upload_action),
                     enabled = !inProgress,
-                    shape = TgShapes.Large,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.share_upload_action),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                    loading = inProgress,
+                    leadingIcon = Icons.Filled.CloudUpload,
+                    onClick = ::submit,
+                )
             }
         }
     }

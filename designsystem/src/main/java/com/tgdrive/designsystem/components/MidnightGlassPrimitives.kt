@@ -8,7 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,14 +19,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,6 +78,21 @@ object TgGlass {
             TgColors.GlassPanelElevatedDark
         } else {
             TgColors.GlassPanelElevatedLight
+        }
+
+    val cinemaSurfaceColor: Color = Color(0xC8090F1E)
+
+    val cinemaSurfaceElevatedColor: Color = Color(0xDE0E172A)
+
+    val cinemaBorderBrush: Brush = Brush.verticalGradient(
+        listOf(Color(0x3DFFFFFF), Color(0x1494A3B8)),
+    )
+
+    val sheetContainerColor: Color
+        @Composable get() = if (LocalDarkTheme.current) {
+            TgColors.SurfaceContainer
+        } else {
+            TgColors.LightSurfaceContainer
         }
 
     val borderBrush: Brush
@@ -373,6 +398,7 @@ fun AuroraProgressRing(
     size: Dp = 64.dp,
     strokeWidth: Dp = 6.dp,
     trackColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     val primary = MaterialTheme.colorScheme.primary
@@ -417,7 +443,7 @@ fun AuroraProgressRing(
             text = centerLabel,
             style = TgTypography.Display.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -590,3 +616,406 @@ fun AuroraFloatingActionButton(
         )
     }
 }
+
+/**
+ * Circular frosted dark-glass icon button for full-bleed black media canvases
+ * (VideoPlayerScreen, ImagePlayerScreen, VaultGalleryScreen, ImageViewer, MemoryStoryViewer).
+ */
+@Composable
+fun MidnightCinemaIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    active: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val borderBrush = if (active) {
+        Brush.verticalGradient(
+            listOf(TgColors.Primary.copy(alpha = 0.85f), TgColors.Secondary.copy(alpha = 0.55f)),
+        )
+    } else {
+        TgGlass.cinemaBorderBrush
+    }
+    val containerColor = if (active) {
+        TgColors.Primary.copy(alpha = 0.24f)
+    } else {
+        TgGlass.cinemaSurfaceColor
+    }
+    val effectiveTint = if (enabled) tint else tint.copy(alpha = 0.4f)
+
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.size(48.dp),
+    ) {
+        Surface(
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            color = containerColor,
+            border = BorderStroke(1.dp, borderBrush),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = effectiveTint,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Frosted dark-glass capsule pill for counters, speed chips, lock hints, and status badges
+ * over full-bleed black media canvases.
+ */
+@Composable
+fun MidnightCinemaPill(
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    accentColor: Color = TgColors.Primary,
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val bgColor = if (active) {
+        accentColor.copy(alpha = 0.22f)
+    } else {
+        TgGlass.cinemaSurfaceColor
+    }
+    val borderBrush = if (active) {
+        Brush.verticalGradient(
+            listOf(accentColor.copy(alpha = 0.80f), accentColor.copy(alpha = 0.38f)),
+        )
+    } else {
+        TgGlass.cinemaBorderBrush
+    }
+
+    val shape = TgShapes.Pill
+    val baseMod = modifier.then(
+        if (onClick != null) {
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick)
+        } else {
+            Modifier
+        },
+    )
+
+    Surface(
+        modifier = baseMod,
+        shape = shape,
+        color = bgColor,
+        border = BorderStroke(1.dp, borderBrush),
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = 12.dp,
+                vertical = if (onClick != null) 10.dp else 6.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Unified frosted Midnight Glass top bar for document, text, HTML, and archive viewers.
+ */
+@Composable
+fun MidnightViewerTopBar(
+    title: String,
+    onBack: () -> Unit,
+    backContentDescription: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onTitleClick: (() -> Unit)? = null,
+    badge: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = TgGlass.elevatedSurfaceColor,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = backContentDescription,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .then(
+                            if (onTitleClick != null) {
+                                Modifier
+                                    .clip(TgShapes.Medium)
+                                    .clickable(role = Role.Button, onClick = onTitleClick)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = title,
+                        style = TgTypography.Display.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (badge != null || !subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (badge != null) {
+                                badge()
+                            }
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = TgTypography.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                actions()
+            }
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+/**
+ * Centered frosted Midnight Glass state card for loading, download progress,
+ * paused, failed, empty, and error states across viewers and players.
+ */
+@Composable
+fun MidnightGlassStateCard(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    progress: Float? = null,
+    indeterminate: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+    isDarkCinema: Boolean = false,
+) {
+    val containerColor = if (isDarkCinema) {
+        TgGlass.cinemaSurfaceElevatedColor
+    } else {
+        TgGlass.surfaceColor
+    }
+    val borderBrush = if (isDarkCinema) {
+        TgGlass.cinemaBorderBrush
+    } else {
+        TgGlass.borderBrush
+    }
+    val titleColor = if (isDarkCinema) {
+        TgColors.TextPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subtitleColor = if (isDarkCinema) {
+        TgColors.TextMuted
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(min = 240.dp, max = 380.dp)
+            .fillMaxWidth(),
+        shape = TgShapes.XXLarge,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderBrush),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                progress != null -> {
+                    val clamped = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                    Box(contentAlignment = Alignment.Center) {
+                        AuroraProgressRing(
+                            progress = clamped,
+                            centerLabel = "${(clamped * 100).toInt()}%",
+                            size = 76.dp,
+                            strokeWidth = 6.dp,
+                            trackColor = if (isDarkCinema) {
+                                Color.White.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+                            },
+                            labelColor = titleColor,
+                        )
+                    }
+                }
+                indeterminate -> {
+                    Box(contentAlignment = Alignment.Center) {
+                        AuroraIconTile(
+                            icon = icon,
+                            tint = tint,
+                            size = 56.dp,
+                            iconSize = 26.dp,
+                            shape = TgShapes.XLarge,
+                        )
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(68.dp),
+                            strokeWidth = 2.5.dp,
+                            color = tint,
+                        )
+                    }
+                }
+                else -> {
+                    AuroraIconTile(
+                        icon = icon,
+                        tint = tint,
+                        size = 56.dp,
+                        iconSize = 26.dp,
+                        shape = TgShapes.XLarge,
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = TgTypography.Display.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = titleColor,
+                textAlign = TextAlign.Center,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = TgTypography.Display.bodySmall,
+                    color = subtitleColor,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (progress != null) {
+                AuroraGradientProgressBar(
+                    progress = progress,
+                    height = 6.dp,
+                    modifier = Modifier.fillMaxWidth(0.88f),
+                )
+            }
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(2.dp))
+                MidnightGradientButton(
+                    text = actionLabel,
+                    onClick = onAction,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                OutlinedButton(
+                    onClick = onSecondaryAction,
+                    shape = TgShapes.Large,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = secondaryActionLabel,
+                        color = if (isDarkCinema) TgColors.TextPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unified Midnight Glass header for modal bottom sheets.
+ */
+@Composable
+fun MidnightSheetHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (icon != null) {
+                AuroraIconTile(
+                    icon = icon,
+                    tint = iconTint,
+                    size = 42.dp,
+                    iconSize = 20.dp,
+                    shape = TgShapes.Large,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = TgTypography.Display.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            trailing()
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        )
+    }
+}
+

@@ -2,24 +2,22 @@ package com.tgdrive.feature.player
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
@@ -42,20 +39,18 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,9 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -95,6 +88,12 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.ui.SecureWindowEffect
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGlassStateCard
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.MidnightViewerTopBar
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -314,186 +313,259 @@ fun TextViewerScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = navPad)) },
     ) { _ ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             var showOverflowMenu by remember { mutableStateOf(false) }
             val resolvedHeaderTitle = initialTitle?.takeIf { it.isNotBlank() }
                 ?: cachedEntry?.fileName
                 ?: downloadItem?.fileName
                 ?: localPath?.let { File(it).name }
                 ?: "Document"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        if (hasUnsavedEdits) {
-                            discardShouldLeave = true
-                            showDiscardEditDialog = true
-                        } else {
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.player_back),
-                        tint = MaterialTheme.colorScheme.onBackground,
+            val modeLabel = when {
+                editMode -> stringResource(R.string.player_text_editing)
+                isMarkdown && markdownMode -> stringResource(R.string.player_text_markdown)
+                isJson && jsonPrettyMode -> "JSON"
+                else -> stringResource(R.string.player_text_plain)
+            }
+            val modeTint = when {
+                editMode -> MaterialTheme.colorScheme.tertiary
+                isMarkdown && markdownMode -> MaterialTheme.colorScheme.primary
+                isJson && jsonPrettyMode -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            MidnightViewerTopBar(
+                title = resolvedHeaderTitle,
+                onBack = {
+                    if (hasUnsavedEdits) {
+                        discardShouldLeave = true
+                        showDiscardEditDialog = true
+                    } else {
+                        onBack()
+                    }
+                },
+                backContentDescription = stringResource(R.string.player_back),
+                badge = {
+                    MidnightStatusPill(
+                        text = modeLabel,
+                        tint = modeTint,
                     )
-                }
-                Text(
-                    text = resolvedHeaderTitle,
-                    style = TgTypography.Display.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp),
-                )
-                IconButton(
-                    onClick = {
-                        showSearch = !showSearch
-                        if (!showSearch) query = ""
-                    },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.player_text_search_hint),
-                        tint = if (showSearch) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onBackground
-                        },
-                    )
-                }
-                if (content != null && !content!!.truncated) {
+                },
+                actions = {
                     IconButton(
                         onClick = {
-                            if (!editMode) {
-                                editDraft = content!!.fullText
-                                editMode = true
-                            } else if (hasUnsavedEdits) {
-                                discardShouldLeave = false
-                                showDiscardEditDialog = true
-                            } else {
-                                editMode = false
-                            }
+                            showSearch = !showSearch
+                            if (!showSearch) query = ""
                         },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = stringResource(R.string.player_text_edit),
-                            tint = if (editMode) {
+                            imageVector = if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = stringResource(R.string.player_text_search_hint),
+                            tint = if (showSearch) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.onBackground
+                                MaterialTheme.colorScheme.onSurface
                             },
                         )
                     }
-                }
-                if (content != null || localPath != null) {
-                    Box {
+                    if (content != null && !content!!.truncated) {
                         IconButton(
-                            onClick = { showOverflowMenu = true },
+                            onClick = {
+                                if (!editMode) {
+                                    editDraft = content!!.fullText
+                                    editMode = true
+                                } else if (hasUnsavedEdits) {
+                                    discardShouldLeave = false
+                                    showDiscardEditDialog = true
+                                } else {
+                                    editMode = false
+                                }
+                            },
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.MoreVert,
-                                contentDescription = stringResource(R.string.player_more_actions),
-                                tint = MaterialTheme.colorScheme.onBackground,
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = stringResource(R.string.player_text_edit),
+                                tint = if (editMode) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                             )
                         }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            if (content != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_text_smaller)) },
-                                    leadingIcon = {
-                                        Text(
-                                            text = "A-",
-                                            style = TgTypography.Caption,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    },
-                                    onClick = {
-                                        fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(11f)
-                                        showOverflowMenu = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_text_larger)) },
-                                    leadingIcon = {
-                                        Text(
-                                            text = "A+",
-                                            style = TgTypography.Caption,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    },
-                                    onClick = {
-                                        fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f)
-                                        showOverflowMenu = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_text_copy)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.ContentCopy,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        val copyText = if (editMode) editDraft else content!!.fullText
-                                        clipboard.setText(AnnotatedString(copyText))
-                                        scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
-                                    },
+                    }
+                    if (content != null || localPath != null) {
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.player_more_actions),
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            if (content != null && localPath != null) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                            if (localPath != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_text_share)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Share,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        val file = File(localPath!!)
-                                        if (file.exists()) {
-                                            runCatching {
-                                                val auth = "${ctx.packageName}.fileprovider"
-                                                val uri = FileProvider.getUriForFile(ctx, auth, file)
-                                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = cachedEntry?.mimeType ?: "text/plain"
-                                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = TgGlass.elevatedSurfaceColor,
+                            ) {
+                                if (content != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_text_smaller)) },
+                                        leadingIcon = {
+                                            Text(
+                                                text = "A-",
+                                                style = TgTypography.Caption,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        },
+                                        onClick = {
+                                            fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(11f)
+                                            showOverflowMenu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_text_larger)) },
+                                        leadingIcon = {
+                                            Text(
+                                                text = "A+",
+                                                style = TgTypography.Caption,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        },
+                                        onClick = {
+                                            fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f)
+                                            showOverflowMenu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_text_copy)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.ContentCopy,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val copyText = if (editMode) editDraft else content!!.fullText
+                                            clipboard.setText(AnnotatedString(copyText))
+                                            scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+                                        },
+                                    )
+                                }
+                                if (content != null && localPath != null) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                    )
+                                }
+                                if (localPath != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_text_share)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Share,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val file = File(localPath!!)
+                                            if (file.exists()) {
+                                                runCatching {
+                                                    val auth = "${ctx.packageName}.fileprovider"
+                                                    val uri = FileProvider.getUriForFile(ctx, auth, file)
+                                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = cachedEntry?.mimeType ?: "text/plain"
+                                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    ctx.startActivity(
+                                                        Intent.createChooser(intent, resolvedHeaderTitle),
+                                                    )
                                                 }
-                                                ctx.startActivity(
-                                                    Intent.createChooser(intent, resolvedHeaderTitle),
-                                                )
                                             }
-                                        }
-                                    },
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+
+            if (showSearch) {
+                GlassPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text(stringResource(R.string.player_text_search_hint)) },
+                            singleLine = true,
+                            shape = TgShapes.Large,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (query.isNotEmpty()) {
+                            MidnightStatusPill(
+                                text = if (matchIndices.isNotEmpty()) {
+                                    stringResource(
+                                        R.string.player_text_match_position,
+                                        activeMatchCursor + 1,
+                                        matchIndices.size,
+                                    )
+                                } else {
+                                    stringResource(R.string.player_text_matches, 0)
+                                },
+                                tint = if (matchIndices.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            IconButton(
+                                enabled = matchIndices.size > 1,
+                                modifier = Modifier.size(48.dp),
+                                onClick = {
+                                    val prev = (activeMatchCursor - 1 + matchIndices.size) %
+                                        matchIndices.size
+                                    activeMatchCursor = prev
+                                    scope.launch {
+                                        listState.animateScrollToItem(matchIndices[prev])
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowUp,
+                                    contentDescription = stringResource(R.string.player_pdf_prev_match),
+                                )
+                            }
+                            IconButton(
+                                enabled = matchIndices.size > 1,
+                                modifier = Modifier.size(48.dp),
+                                onClick = {
+                                    val next = (activeMatchCursor + 1) % matchIndices.size
+                                    activeMatchCursor = next
+                                    scope.launch {
+                                        listState.animateScrollToItem(matchIndices[next])
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.player_pdf_next_match),
                                 )
                             }
                         }
@@ -501,177 +573,105 @@ fun TextViewerScreen(
                 }
             }
 
-            if (showSearch) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.player_text_search_hint)) },
-                    singleLine = true,
-                    shape = TgShapes.Large,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(end = 4.dp),
-                            ) {
-                                Text(
-                                    text = if (matchIndices.isNotEmpty()) {
-                                        stringResource(
-                                            R.string.player_text_match_position,
-                                            activeMatchCursor + 1,
-                                            matchIndices.size,
-                                        )
-                                    } else {
-                                        stringResource(R.string.player_text_matches, 0)
-                                    },
-                                    style = TgTypography.Caption.copy(
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(end = 4.dp),
-                                )
-                                IconButton(
-                                    enabled = matchIndices.size > 1,
-                                    modifier = Modifier.size(48.dp),
-                                    onClick = {
-                                        val prev = (activeMatchCursor - 1 + matchIndices.size) %
-                                            matchIndices.size
-                                        activeMatchCursor = prev
-                                        scope.launch {
-                                            listState.animateScrollToItem(matchIndices[prev])
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Filled.KeyboardArrowUp,
-                                        contentDescription = stringResource(R.string.player_pdf_prev_match),
-                                    )
-                                }
-                                IconButton(
-                                    enabled = matchIndices.size > 1,
-                                    modifier = Modifier.size(48.dp),
-                                    onClick = {
-                                        val next = (activeMatchCursor + 1) % matchIndices.size
-                                        activeMatchCursor = next
-                                        scope.launch {
-                                            listState.animateScrollToItem(matchIndices[next])
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Filled.KeyboardArrowDown,
-                                        contentDescription = stringResource(R.string.player_pdf_next_match),
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
             if (content != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = TgGlass.surfaceColor.copy(alpha = 0.72f),
                 ) {
-                    if (!editMode) {
-                        EditorialPillChip(
-                            selected = showLineNumbers,
-                            onClick = { showLineNumbers = !showLineNumbers },
-                            label = stringResource(R.string.player_text_line_numbers),
-                        )
-                        EditorialPillChip(
-                            selected = wrapLines,
-                            onClick = { wrapLines = !wrapLines },
-                            label = stringResource(R.string.player_text_wrap),
-                        )
-                        if (isMarkdown) {
-                            EditorialPillChip(
-                                selected = markdownMode,
-                                onClick = { markdownMode = !markdownMode },
-                                label = stringResource(R.string.player_text_markdown),
-                            )
-                        }
-                        if (isJson) {
-                            EditorialPillChip(
-                                selected = jsonPrettyMode,
-                                onClick = { jsonPrettyMode = !jsonPrettyMode },
-                                label = stringResource(R.string.player_text_json_pretty),
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            shape = TgShapes.Large,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            onClick = {
-                                scope.launch {
-                                    val ok = vm.saveEditedTextToDownloads(resolvedTitle, editDraft)
-                                    snackbarHostState.showSnackbar(if (ok) savedMsg else saveFailMsg)
-                                }
-                            },
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                Icons.Filled.SaveAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text(stringResource(R.string.player_text_save_copy))
-                        }
-                        val targetChatId = cachedEntry?.chatId ?: chatId
-                        if (targetChatId != 0L) {
-                            Button(
-                                shape = TgShapes.Large,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                onClick = {
-                                    vm.reuploadEditedText(
-                                        chatId = targetChatId,
-                                        fileName = resolvedTitle,
-                                        text = editDraft,
-                                        virtualPath = cachedEntry?.virtualPath.orEmpty(),
-                                        mimeType = cachedEntry?.mimeType,
-                                        encryptWithPassVault = isEncryptedSource,
-                                    )
-                                    val updatedText = editDraft
-                                    content = content?.let { cur ->
-                                        cur.copy(
-                                            lines = updatedText.split('\n'),
-                                            fullText = updatedText,
-                                        )
-                                    }
-                                    editMode = false
-                                    scope.launch { snackbarHostState.showSnackbar(uploadQueuedMsg) }
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Filled.CloudUpload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                            if (!editMode) {
+                                EditorialPillChip(
+                                    selected = showLineNumbers,
+                                    onClick = { showLineNumbers = !showLineNumbers },
+                                    label = stringResource(R.string.player_text_line_numbers),
                                 )
-                                Spacer(Modifier.size(6.dp))
-                                Text(stringResource(R.string.player_text_reupload))
+                                EditorialPillChip(
+                                    selected = wrapLines,
+                                    onClick = { wrapLines = !wrapLines },
+                                    label = stringResource(R.string.player_text_wrap),
+                                )
+                                if (isMarkdown) {
+                                    EditorialPillChip(
+                                        selected = markdownMode,
+                                        onClick = { markdownMode = !markdownMode },
+                                        label = stringResource(R.string.player_text_markdown),
+                                    )
+                                }
+                                if (isJson) {
+                                    EditorialPillChip(
+                                        selected = jsonPrettyMode,
+                                        onClick = { jsonPrettyMode = !jsonPrettyMode },
+                                        label = stringResource(R.string.player_text_json_pretty),
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    shape = TgShapes.Large,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = vm.saveEditedTextToDownloads(resolvedTitle, editDraft)
+                                            snackbarHostState.showSnackbar(if (ok) savedMsg else saveFailMsg)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Filled.SaveAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(stringResource(R.string.player_text_save_copy))
+                                }
+                                val targetChatId = cachedEntry?.chatId ?: chatId
+                                if (targetChatId != 0L) {
+                                    MidnightGradientButton(
+                                        text = stringResource(R.string.player_text_reupload),
+                                        leadingIcon = Icons.Filled.CloudUpload,
+                                        onClick = {
+                                            vm.reuploadEditedText(
+                                                chatId = targetChatId,
+                                                fileName = resolvedTitle,
+                                                text = editDraft,
+                                                virtualPath = cachedEntry?.virtualPath.orEmpty(),
+                                                mimeType = cachedEntry?.mimeType,
+                                                encryptWithPassVault = isEncryptedSource,
+                                            )
+                                            val updatedText = editDraft
+                                            content = content?.let { cur ->
+                                                cur.copy(
+                                                    lines = updatedText.split('\n'),
+                                                    fullText = updatedText,
+                                                )
+                                            }
+                                            editMode = false
+                                            scope.launch { snackbarHostState.showSnackbar(uploadQueuedMsg) }
+                                        },
+                                    )
+                                }
+                            }
+                            if (content!!.truncated) {
+                                MidnightStatusPill(
+                                    text = stringResource(
+                                        R.string.player_text_truncated,
+                                        MAX_INLINE_TEXT_BYTES / 1024,
+                                        content!!.totalFileBytes.toHumanSize(),
+                                    ),
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                )
                             }
                         }
-                    }
-                    if (content!!.truncated) {
-                        Text(
-                            text = stringResource(
-                                R.string.player_text_truncated,
-                                MAX_INLINE_TEXT_BYTES / 1024,
-                                content!!.totalFileBytes.toHumanSize(),
-                            ),
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         )
                     }
                 }
@@ -681,59 +681,78 @@ fun TextViewerScreen(
                 val loaded = content
                 when {
                     loaded != null && editMode -> {
-                        OutlinedTextField(
-                            value = editDraft,
-                            onValueChange = { editDraft = it },
-                            shape = TgShapes.Large,
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = fontSizeSp.sp,
-                                lineHeight = (fontSizeSp + 6f).sp,
-                            ),
+                        GlassPanel(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .imePadding()
                                 .padding(
                                     start = 12.dp,
                                     end = 12.dp,
-                                    top = 6.dp,
+                                    top = 8.dp,
                                     bottom = navPad + 12.dp,
                                 ),
-                        )
+                                ) {
+                            OutlinedTextField(
+                                value = editDraft,
+                                onValueChange = { editDraft = it },
+                                shape = TgShapes.XLarge,
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = fontSizeSp.sp,
+                                    lineHeight = (fontSizeSp + 6f).sp,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                            )
+                        }
                     }
                     loaded != null && isMarkdown && markdownMode -> {
                         if (markdownParagraphs.isEmpty() && loaded.fullText.isNotEmpty()) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
+                            MidnightGlassStateCard(
+                                icon = Icons.Filled.Description,
+                                title = stringResource(R.string.player_text_loading),
+                                indeterminate = true,
                                 modifier = Modifier.align(Alignment.Center),
                             )
                         } else {
                             val matchBg = MaterialTheme.colorScheme.tertiaryContainer
                             val activeBg = MaterialTheme.colorScheme.primaryContainer
-                            SelectionContainer {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            GlassPanel(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        start = 12.dp,
+                                        end = 12.dp,
                                         top = 8.dp,
-                                        bottom = navPad + 24.dp,
+                                        bottom = navPad + 12.dp,
                                     ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    itemsIndexed(markdownParagraphs, key = { idx, _ -> "md_$idx" }) { idx, para ->
-                                        val styledPara = remember(para, trimmedQuery, activeMatchItemIdx == idx) {
-                                            applyQueryHighlight(
-                                                source = para,
-                                                query = trimmedQuery,
-                                                highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
+                                        ) {
+                                SelectionContainer {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                        contentPadding = PaddingValues(
+                                            top = 12.dp,
+                                            bottom = 20.dp,
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        itemsIndexed(markdownParagraphs, key = { idx, _ -> "md_$idx" }) { idx, para ->
+                                            val styledPara = remember(para, trimmedQuery, activeMatchItemIdx == idx) {
+                                                applyQueryHighlight(
+                                                    source = para,
+                                                    query = trimmedQuery,
+                                                    highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
+                                                )
+                                            }
+                                            Text(
+                                                text = styledPara,
+                                                fontSize = fontSizeSp.sp,
+                                                lineHeight = (fontSizeSp + 7f).sp,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
-                                        Text(
-                                            text = styledPara,
-                                            fontSize = fontSizeSp.sp,
-                                            lineHeight = (fontSizeSp + 7f).sp,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                        )
                                     }
                                 }
                             }
@@ -741,8 +760,10 @@ fun TextViewerScreen(
                     }
                     loaded != null && isJson && jsonPrettyMode -> {
                         if (prettyJsonLines.isEmpty() && loaded.fullText.isNotEmpty()) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
+                            MidnightGlassStateCard(
+                                icon = Icons.Filled.Description,
+                                title = stringResource(R.string.player_text_loading),
+                                indeterminate = true,
                                 modifier = Modifier.align(Alignment.Center),
                             )
                         } else {
@@ -754,43 +775,54 @@ fun TextViewerScreen(
                             } else {
                                 Modifier.fillMaxSize().horizontalScroll(hScroll).padding(horizontal = 14.dp)
                             }
-                            SelectionContainer {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = jsonModifier,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            GlassPanel(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        start = 12.dp,
+                                        end = 12.dp,
                                         top = 8.dp,
-                                        bottom = navPad + 24.dp,
+                                        bottom = navPad + 12.dp,
                                     ),
-                                ) {
-                                    itemsIndexed(prettyJsonLines, key = { idx, _ -> "json_$idx" }) { idx, line ->
-                                        val styledLine = remember(line, trimmedQuery, activeMatchItemIdx == idx) {
-                                            applyQueryHighlight(
-                                                source = line,
-                                                query = trimmedQuery,
-                                                highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
-                                            )
-                                        }
-                                        Row(modifier = Modifier.padding(vertical = 1.dp)) {
-                                            if (showLineNumbers) {
-                                                Text(
-                                                    text = (idx + 1).toString().padStart(4, ' '),
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
-                                                    color = MaterialTheme.colorScheme
-                                                        .onSurfaceVariant
-                                                        .copy(alpha = 0.6f),
-                                                    modifier = Modifier.padding(end = 10.dp),
+                                        ) {
+                                SelectionContainer {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = jsonModifier,
+                                        contentPadding = PaddingValues(
+                                            top = 12.dp,
+                                            bottom = 20.dp,
+                                        ),
+                                    ) {
+                                        itemsIndexed(prettyJsonLines, key = { idx, _ -> "json_$idx" }) { idx, line ->
+                                            val styledLine = remember(line, trimmedQuery, activeMatchItemIdx == idx) {
+                                                applyQueryHighlight(
+                                                    source = line,
+                                                    query = trimmedQuery,
+                                                    highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
                                                 )
                                             }
-                                            Text(
-                                                text = styledLine,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = fontSizeSp.sp,
-                                                lineHeight = (fontSizeSp + 6f).sp,
-                                                softWrap = wrapLines,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                            )
+                                            Row(modifier = Modifier.padding(vertical = 1.dp)) {
+                                                if (showLineNumbers) {
+                                                    Text(
+                                                        text = (idx + 1).toString().padStart(4, ' '),
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
+                                                        color = MaterialTheme.colorScheme
+                                                            .onSurfaceVariant
+                                                            .copy(alpha = 0.6f),
+                                                        modifier = Modifier.padding(end = 10.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = styledLine,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = fontSizeSp.sp,
+                                                    lineHeight = (fontSizeSp + 6f).sp,
+                                                    softWrap = wrapLines,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -806,155 +838,106 @@ fun TextViewerScreen(
                         } else {
                             Modifier.fillMaxSize().horizontalScroll(hScroll).padding(horizontal = 14.dp)
                         }
-                        SelectionContainer {
-                            LazyColumn(
-                                state = listState,
-                                modifier = listModifier,
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        GlassPanel(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    start = 12.dp,
+                                    end = 12.dp,
                                     top = 8.dp,
-                                    bottom = navPad + 24.dp,
+                                    bottom = navPad + 12.dp,
                                 ),
-                            ) {
-                                itemsIndexed(loaded.lines, key = { idx, _ -> "raw_$idx" }) { idx, lineText ->
-                                    val styledLine = remember(lineText, trimmedQuery, activeMatchItemIdx == idx) {
-                                        applyQueryHighlight(
-                                            source = AnnotatedString(lineText),
-                                            query = trimmedQuery,
-                                            highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.padding(vertical = 1.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        if (showLineNumbers) {
-                                            Text(
-                                                text = (idx + 1).toString().padStart(4, ' '),
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                modifier = Modifier.padding(end = 10.dp),
+                                ) {
+                            SelectionContainer {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = listModifier,
+                                    contentPadding = PaddingValues(
+                                        top = 12.dp,
+                                        bottom = 20.dp,
+                                    ),
+                                ) {
+                                    itemsIndexed(loaded.lines, key = { idx, _ -> "raw_$idx" }) { idx, lineText ->
+                                        val styledLine = remember(lineText, trimmedQuery, activeMatchItemIdx == idx) {
+                                            applyQueryHighlight(
+                                                source = AnnotatedString(lineText),
+                                                query = trimmedQuery,
+                                                highlightColor = if (activeMatchItemIdx == idx) activeBg else matchBg,
                                             )
                                         }
-                                        Text(
-                                            text = styledLine,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = fontSizeSp.sp,
-                                            lineHeight = (fontSizeSp + 6f).sp,
-                                            softWrap = wrapLines,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 1.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            if (showLineNumbers) {
+                                                Text(
+                                                    text = (idx + 1).toString().padStart(4, ' '),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = (fontSizeSp - 1f).coerceAtLeast(10f).sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                    modifier = Modifier.padding(end = 10.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = styledLine,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = fontSizeSp.sp,
+                                                lineHeight = (fontSizeSp + 6f).sp,
+                                                softWrap = wrapLines,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     readError != null -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(
-                                Icons.Filled.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = readError ?: stringResource(R.string.player_text_error),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = stringResource(R.string.player_text_error),
+                            subtitle = readError,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     }
                     isPaused -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(
-                                Icons.Filled.Pause,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = stringResource(R.string.player_download_paused),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
-                                shape = TgShapes.Large,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(stringResource(R.string.player_download_resume))
-                            }
-                        }
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Pause,
+                            title = stringResource(R.string.player_download_paused),
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            actionLabel = stringResource(R.string.player_download_resume),
+                            onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     }
                     isFailed -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(
-                                Icons.Filled.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = downloadItem?.errorMessage ?: stringResource(R.string.player_download_failed),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
-                                shape = TgShapes.Large,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(stringResource(R.string.player_retry))
-                            }
-                        }
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = stringResource(R.string.player_download_failed),
+                            subtitle = downloadItem?.errorMessage,
+                            tint = MaterialTheme.colorScheme.error,
+                            actionLabel = stringResource(R.string.player_retry),
+                            onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     }
                     isDownloading -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Description,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = stringResource(
-                                    R.string.player_downloading_pct,
-                                    (downloadProgress * 100).toInt(),
-                                ),
-                                style = TgTypography.Tabular,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            LinearProgressIndicator(
-                                progress = { downloadProgress },
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                strokeCap = StrokeCap.Round,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.7f)
-                                    .height(6.dp)
-                                    .clip(TgShapes.Pill),
-                            )
-                        }
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Description,
+                            title = stringResource(
+                                R.string.player_downloading_pct,
+                                (downloadProgress * 100).toInt(),
+                            ),
+                            progress = downloadProgress,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     }
                     else -> {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Description,
+                            title = stringResource(R.string.player_text_loading),
+                            indeterminate = true,
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }
@@ -967,7 +950,7 @@ fun TextViewerScreen(
         AlertDialog(
             onDismissRequest = { showDiscardEditDialog = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = { Text(stringResource(R.string.player_text_discard_title)) },
             text = { Text(stringResource(R.string.player_text_discard_message)) },
             confirmButton = {

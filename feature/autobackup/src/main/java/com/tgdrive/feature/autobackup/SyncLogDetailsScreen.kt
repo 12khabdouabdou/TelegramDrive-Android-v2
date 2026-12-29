@@ -1,7 +1,6 @@
 package com.tgdrive.feature.autobackup
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -54,6 +52,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.SyncLogEntity
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialCard
 import com.tgdrive.designsystem.editorial.SectionLabel
 import com.tgdrive.designsystem.theme.TgShapes
@@ -207,21 +209,20 @@ private fun SyncLogDetails(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Surface(
-            shape = TgShapes.XLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, statusTint.copy(alpha = 0.35f)),
+        TintedGlassPanel(
+            tint = statusTint,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier.padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = statusIcon,
-                    contentDescription = null,
+                AuroraIconTile(
+                    icon = statusIcon,
                     tint = statusTint,
-                    modifier = Modifier.size(32.dp),
+                    size = 48.dp,
+                    iconSize = 24.dp,
+                    shape = TgShapes.Large,
                 )
                 Column(modifier = Modifier.padding(start = 14.dp)) {
                     Text(
@@ -326,7 +327,7 @@ private fun SyncLogDetails(
         if (failedDetails.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(text = stringResource(R.string.backup_failed_files_title))
-                EditorialCard {
+                GlassPanel {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -349,17 +350,14 @@ private fun SyncLogDetails(
                             }
                         }
                         if (retryablePaths.isNotEmpty()) {
-                            Button(
+                            MidnightGradientButton(
+                                text = stringResource(R.string.backup_retry_failed_action, retryablePaths.size),
+                                leadingIcon = Icons.Filled.Refresh,
                                 onClick = { onRetryPaths(retryablePaths) },
-                                shape = TgShapes.Large,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                                    .heightIn(min = 48.dp),
-                            ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = null)
-                                Text(" " + stringResource(R.string.backup_retry_failed_action, retryablePaths.size))
-                            }
+                                    .padding(top = 4.dp),
+                            )
                         }
                     }
                 }

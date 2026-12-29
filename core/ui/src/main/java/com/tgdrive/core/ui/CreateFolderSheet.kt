@@ -22,9 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +45,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 
@@ -86,7 +87,7 @@ fun CreateFolderSheet(
         },
         sheetState = sheetState,
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -97,10 +98,9 @@ fun CreateFolderSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.folders_new_title),
-                style = TgTypography.Display.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            MidnightSheetHeader(
+                title = stringResource(R.string.folders_new_title),
+                icon = Icons.Filled.CreateNewFolder,
             )
             OutlinedTextField(
                 value = state.title,
@@ -187,26 +187,13 @@ fun CreateFolderSheet(
                     shape = TgShapes.Large,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.folders_cancel)) }
-                Button(
-                    onClick = vm::create,
+                MidnightGradientButton(
+                    text = stringResource(R.string.folders_create),
                     enabled = !state.loading && state.title.isNotBlank(),
-                    shape = TgShapes.Large,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    if (state.loading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Text(stringResource(R.string.folders_create))
-                    }
-                }
+                    loading = state.loading,
+                    onClick = vm::create,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhotoSizeSelectSmall
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +62,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +104,7 @@ internal fun LibraryHygieneSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         val currentSummary = summary
         if (currentSummary == null) {
@@ -120,46 +126,26 @@ internal fun LibraryHygieneSheet(
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        Icons.Filled.CleaningServices,
-                        contentDescription = null,
+            MidnightSheetHeader(
+                title = stringResource(R.string.hygiene_title),
+                icon = Icons.Filled.CleaningServices,
+                modifier = Modifier.padding(horizontal = 20.dp),
+                trailing = {
+                    MidnightStatusPill(
+                        text = stringResource(
+                            R.string.hygiene_reclaimable,
+                            currentSummary.totalReclaimableBytes.toHumanSize(),
+                        ),
                         tint = MaterialTheme.colorScheme.primary,
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.hygiene_title),
-                            style = TgTypography.Display.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.hygiene_reclaimable,
-                                currentSummary.totalReclaimableBytes.toHumanSize(),
-                            ),
-                            style = TgTypography.Tabular,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.hygiene_close))
                     }
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.hygiene_close))
-                }
-            }
+                },
+            )
 
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
@@ -167,10 +153,8 @@ internal fun LibraryHygieneSheet(
                 modifier = Modifier.weight(1f, fill = false),
             ) {
                 item(key = "free_up_banner") {
-                    Surface(
-                        shape = TgShapes.XLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    TintedGlassPanel(
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(TgShapes.XLarge)
@@ -183,10 +167,11 @@ internal fun LibraryHygieneSheet(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                Icons.Filled.PhoneAndroid,
-                                contentDescription = null,
+                            AuroraIconTile(
+                                icon = Icons.Filled.PhoneAndroid,
                                 tint = MaterialTheme.colorScheme.primary,
+                                size = 40.dp,
+                                iconSize = 20.dp,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -205,10 +190,8 @@ internal fun LibraryHygieneSheet(
                 }
 
                 item(key = "smart_rules_banner") {
-                    Surface(
-                        shape = TgShapes.XLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    TintedGlassPanel(
+                        tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(TgShapes.XLarge)
@@ -221,10 +204,11 @@ internal fun LibraryHygieneSheet(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                            AuroraIconTile(
+                                icon = Icons.Filled.AutoAwesome,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                size = 40.dp,
+                                iconSize = 20.dp,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -345,31 +329,31 @@ internal fun LibraryHygieneSheet(
                 }
             }
 
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 16.dp),
+                shape = TgShapes.XXLarge,
+                color = TgGlass.elevatedSurfaceColor,
+                border = BorderStroke(1.dp, TgGlass.borderBrush),
             ) {
-                TextButton(
-                    onClick = {
-                        onDismiss()
-                        onScanSimilar()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.hygiene_find_similar))
-                }
-                Button(
-                    enabled = selectedKeys.isNotEmpty(),
-                    onClick = { showTrashConfirm = true },
-                    shape = TgShapes.Large,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onScanSimilar()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.hygiene_find_similar))
+                    }
+                    MidnightGradientButton(
                         text = if (selectedKeys.isEmpty()) {
                             stringResource(R.string.hygiene_move_to_trash)
                         } else {
@@ -379,8 +363,9 @@ internal fun LibraryHygieneSheet(
                                 selectedBytes.toHumanSize(),
                             )
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        leadingIcon = Icons.Filled.DeleteOutline,
+                        enabled = selectedKeys.isNotEmpty(),
+                        onClick = { showTrashConfirm = true },
                     )
                 }
             }
@@ -391,7 +376,7 @@ internal fun LibraryHygieneSheet(
         AlertDialog(
             onDismissRequest = { showTrashConfirm = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = { Text(stringResource(R.string.hygiene_trash_confirm_title, selectedKeys.size)) },
             text = {
                 Text(
@@ -445,10 +430,7 @@ private fun HygieneCategorySection(
     val visibleKeys = remember(visibleItems) { visibleItems.map { it.chatId to it.messageId } }
     val allVisibleSelected = visibleKeys.isNotEmpty() && visibleKeys.all { it in selectedKeys }
 
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    GlassPanel(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

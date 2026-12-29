@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,13 +48,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -77,7 +72,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -102,6 +96,16 @@ import com.tgdrive.core.ui.InlineVideoSource
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.SwipeDismissGalleryPager
 import com.tgdrive.core.ui.ZoomableImagePage
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightCinemaIconButton
+import com.tgdrive.designsystem.components.MidnightCinemaPill
+import com.tgdrive.designsystem.components.MidnightGlassStateCard
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
+import com.tgdrive.designsystem.theme.TgColors
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import kotlinx.coroutines.launch
@@ -287,39 +291,25 @@ fun ImagePlayerScreen(
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .padding(end = 16.dp, bottom = 92.dp),
+                                    .navigationBarsPadding()
+                                    .padding(end = 16.dp, bottom = 104.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                IconButton(
+                                MidnightCinemaIconButton(
+                                    icon = if (inlineVideoMuted) {
+                                        Icons.AutoMirrored.Filled.VolumeOff
+                                    } else {
+                                        Icons.AutoMirrored.Filled.VolumeUp
+                                    },
+                                    contentDescription = stringResource(R.string.player_toggle_audio),
+                                    active = !inlineVideoMuted,
                                     onClick = { inlineVideoMuted = !inlineVideoMuted },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.58f)),
-                                ) {
-                                    Icon(
-                                        imageVector = if (inlineVideoMuted) {
-                                            Icons.AutoMirrored.Filled.VolumeOff
-                                        } else {
-                                            Icons.AutoMirrored.Filled.VolumeUp
-                                        },
-                                        contentDescription = stringResource(R.string.player_toggle_audio),
-                                        tint = Color.White,
-                                    )
-                                }
-                                IconButton(
+                                )
+                                MidnightCinemaIconButton(
+                                    icon = Icons.Filled.Fullscreen,
+                                    contentDescription = stringResource(R.string.player_video_play),
                                     onClick = { onOpenVideo(ref.chatId, ref.messageId) },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.58f)),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Fullscreen,
-                                        contentDescription = stringResource(R.string.player_video_play),
-                                        tint = Color.White,
-                                    )
-                                }
+                                )
                             }
                         }
                     }
@@ -336,55 +326,28 @@ fun ImagePlayerScreen(
                     )
                 }
                 isPaused -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Pause,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp),
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Pause,
+                            title = stringResource(R.string.player_download_paused),
+                            tint = TgColors.Primary,
+                            isDarkCinema = true,
+                            actionLabel = stringResource(R.string.player_download_resume),
+                            onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
                         )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.player_download_paused),
-                            color = Color.White,
-                            style = TgTypography.Display.bodyMedium,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
-                            shape = TgShapes.Large,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.player_download_resume))
-                        }
                     }
                 }
                 isFailed -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(48.dp),
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = stringResource(R.string.player_download_failed),
+                            subtitle = downloadItem?.errorMessage,
+                            tint = TgColors.Error,
+                            isDarkCinema = true,
+                            actionLabel = stringResource(R.string.player_retry),
+                            onAction = { downloadItem?.let { vm.downloadManager.enqueue(it) } },
                         )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = downloadItem?.errorMessage ?: stringResource(R.string.player_download_failed),
-                            color = Color.White,
-                            style = TgTypography.Display.bodyMedium,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { downloadItem?.let { vm.downloadManager.enqueue(it) } }) {
-                            Text(stringResource(R.string.player_retry))
-                        }
                     }
                 }
                 isDownloading || ref.entity != null -> {
@@ -410,67 +373,25 @@ fun ImagePlayerScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.72f),
-                            shape = TgShapes.XLarge,
-                            modifier = Modifier.padding(24.dp),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (previewPath == null) {
-                                    Icon(
-                                        Icons.Filled.Image,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(40.dp),
-                                    )
-                                }
-                                CircularProgressIndicator(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.player_downloading_pct,
-                                        (downloadProgress * 100).toInt(),
-                                    ),
-                                    style = TgTypography.Tabular,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                LinearProgressIndicator(
-                                    progress = { downloadProgress },
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = Color.White.copy(alpha = 0.25f),
-                                    strokeCap = StrokeCap.Round,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.55f)
-                                        .height(6.dp)
-                                        .clip(TgShapes.Pill),
-                                )
-                            }
-                        }
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Image,
+                            title = ref.entity?.fileName ?: stringResource(R.string.player_downloading),
+                            subtitle = stringResource(
+                                R.string.player_downloading_pct,
+                                (downloadProgress * 100).toInt(),
+                            ),
+                            progress = downloadProgress,
+                            isDarkCinema = true,
+                        )
                     }
                 }
                 else -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Image,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(48.dp),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.player_image_error),
-                            color = Color.White.copy(alpha = 0.85f),
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        MidnightGlassStateCard(
+                            icon = Icons.Filled.Image,
+                            title = stringResource(R.string.player_image_error),
+                            tint = TgColors.TextMuted,
+                            isDarkCinema = true,
                         )
                     }
                 }
@@ -489,89 +410,77 @@ fun ImagePlayerScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
                         ),
                     )
                     .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                MidnightCinemaIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.player_back),
                     onClick = onBack,
+                )
+                Column(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.player_back),
-                        tint = Color.White,
-                    )
-                }
-                if (activeRef.entity?.fileName != null) {
-                    Text(
-                        text = activeRef.entity.fileName,
-                        color = Color.White,
-                        style = TgTypography.Display.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    activeRef.entity?.fileName?.let { name ->
+                        Text(
+                            text = name,
+                            color = Color.White,
+                            style = TgTypography.Display.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    activeRef.entity?.takeIf { it.fileSize > 0L }?.let { meta ->
+                        Text(
+                            text = meta.fileSize.toHumanSize(),
+                            color = TgColors.TextMuted,
+                            style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                    }
                 }
                 val activeIsVideo = activeRef.entity?.let {
                     classifyFile(it.mimeType, it.fileName) == FileBucket.VIDEOS
                 } ?: false
                 if (activePath != null) {
-                    IconButton(
+                    MidnightCinemaIconButton(
+                        icon = Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.player_edit_media),
                         onClick = { showEditorSheet = true },
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    ) {
-                        Icon(
-                            Icons.Filled.Edit,
-                            contentDescription = stringResource(R.string.player_edit_media),
-                            tint = Color.White,
-                        )
-                    }
+                    )
                 }
                 if (!activeIsVideo && activePath != null) {
-                    IconButton(
+                    MidnightCinemaIconButton(
+                        icon = Icons.Filled.RotateRight,
+                        contentDescription = stringResource(R.string.player_image_rotate),
                         onClick = {
                             val key = activeRef.chatId to activeRef.messageId
                             val next = (rotations[key] ?: 0f) + 90f
                             rotations = rotations + (key to next)
                         },
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                    ) {
-                        Icon(
-                            Icons.Filled.RotateRight,
-                            contentDescription = stringResource(R.string.player_image_rotate),
-                            tint = Color.White,
-                        )
-                    }
+                    )
                 }
                 if (pages.size > 1) {
-                    Text(
-                        text = stringResource(R.string.player_image_counter, pagerState.currentPage + 1, pages.size),
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.padding(end = 10.dp),
-                    )
+                    MidnightCinemaPill(modifier = Modifier.padding(start = 2.dp, end = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.player_image_counter, pagerState.currentPage + 1, pages.size),
+                            color = Color.White,
+                            style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom Google-Photos-style Quick Action Bar
+        // Bottom Floating Midnight Glass Quick Action Dock
         val entity = activeRef.entity
         if (entity != null) {
             AnimatedVisibility(
@@ -580,153 +489,158 @@ fun ImagePlayerScreen(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                Row(
+                Surface(
+                    shape = TgShapes.XXLarge,
+                    color = TgGlass.cinemaSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.cinemaBorderBrush),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
-                            ),
-                        )
                         .navigationBarsPadding()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ViewerActionItem(
-                        icon = Icons.Filled.Share,
-                        label = stringResource(R.string.player_action_share),
-                        enabled = activePath != null || entity.remoteId.isNotBlank(),
-                        onClick = {
-                            scope.launch {
-                                val local = activePath ?: vm.ensureAndAwaitLocalPath(entity) ?: return@launch
-                                com.tgdrive.core.download.ShareCopyHelper.shareFiles(
-                                    uiContext = context,
-                                    files = listOf(File(local) to entity.mimeType),
-                                    chooserTitle = shareChooserTitle,
-                                )
-                            }
-                        },
-                    )
-                    ViewerActionItem(
-                        icon = if (entity.isPinnedOffline) Icons.Filled.OfflinePin else Icons.Outlined.OfflinePin,
-                        label = stringResource(
-                            if (entity.isPinnedOffline) R.string.player_action_pinned else R.string.player_action_pin_offline,
-                        ),
-                        tint = if (entity.isPinnedOffline) MaterialTheme.colorScheme.tertiary else Color.White,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch {
-                                val nextPinned = vm.togglePinOffline(entity)
-                                siblings = siblings.map { ref ->
-                                    if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
-                                        ref.copy(entity = ref.entity.copy(isPinnedOffline = nextPinned))
-                                    } else {
-                                        ref
-                                    }
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ViewerActionItem(
+                            icon = Icons.Filled.Share,
+                            label = stringResource(R.string.player_action_share),
+                            enabled = activePath != null || entity.remoteId.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    val local = activePath ?: vm.ensureAndAwaitLocalPath(entity) ?: return@launch
+                                    com.tgdrive.core.download.ShareCopyHelper.shareFiles(
+                                        uiContext = context,
+                                        files = listOf(File(local) to entity.mimeType),
+                                        chooserTitle = shareChooserTitle,
+                                    )
                                 }
-                            }
-                        },
-                    )
-                    ViewerActionItem(
-                        icon = if (entity.isStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                        label = stringResource(
-                            if (entity.isStarred) R.string.player_action_starred else R.string.player_action_star,
-                        ),
-                        tint = if (entity.isStarred) MaterialTheme.colorScheme.primary else Color.White,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch {
-                                val nextStar = vm.toggleStar(entity)
-                                siblings = siblings.map { ref ->
-                                    if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
-                                        ref.copy(entity = ref.entity.copy(isStarred = nextStar))
-                                    } else {
-                                        ref
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    ViewerActionItem(
-                        icon = Icons.Filled.Info,
-                        label = stringResource(R.string.player_action_info),
-                        onClick = { showExifSheet = true },
-                    )
-                    val vaultHiddenToast = stringResource(
-                        if (entity.isLocked) R.string.player_vault_unhidden_toast else R.string.player_vault_hidden_toast,
-                    )
-                    ViewerActionItem(
-                        icon = if (entity.isLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                        label = stringResource(
-                            if (entity.isLocked) R.string.player_action_unhide else R.string.player_action_vault,
-                        ),
-                        tint = if (entity.isLocked) MaterialTheme.colorScheme.tertiary else Color.White,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch {
-                                val nextLocked = vm.toggleVaultLock(entity)
-                                if (nextLocked) {
-                                    val remaining = siblings.filterNot {
-                                        it.chatId == entity.chatId && it.messageId == entity.messageId
-                                    }
-                                    if (remaining.isEmpty()) {
-                                        onBack()
-                                        return@launch
-                                    }
-                                    siblings = remaining
-                                } else {
+                            },
+                        )
+                        ViewerActionItem(
+                            icon = if (entity.isPinnedOffline) Icons.Filled.OfflinePin else Icons.Outlined.OfflinePin,
+                            label = stringResource(
+                                if (entity.isPinnedOffline) R.string.player_action_pinned else R.string.player_action_pin_offline,
+                            ),
+                            tint = if (entity.isPinnedOffline) TgColors.Tertiary else Color.White,
+                            active = entity.isPinnedOffline,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    val nextPinned = vm.togglePinOffline(entity)
                                     siblings = siblings.map { ref ->
                                         if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
-                                            ref.copy(entity = ref.entity.copy(isLocked = false))
+                                            ref.copy(entity = ref.entity.copy(isPinnedOffline = nextPinned))
                                         } else {
                                             ref
                                         }
                                     }
                                 }
-                                snackbarHostState.showSnackbar(vaultHiddenToast)
-                            }
-                        },
-                    )
-                    ViewerActionItem(
-                        icon = Icons.Filled.DeleteOutline,
-                        label = stringResource(R.string.player_action_trash),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch {
-                                val removedIdx = siblings.indexOfFirst {
-                                    it.chatId == entity.chatId && it.messageId == entity.messageId
-                                }.coerceAtLeast(0)
-                                val removedRef = GalleryItemRef(entity.chatId, entity.messageId, entity)
-                                vm.moveToTrash(entity)
-                                val remaining = siblings.filterNot {
-                                    it.chatId == entity.chatId && it.messageId == entity.messageId
-                                }
-                                if (remaining.isNotEmpty()) {
-                                    siblings = remaining
-                                }
-                                val res = snackbarHostState.showSnackbar(
-                                    message = trashedMsg,
-                                    actionLabel = undoTrashLabel,
-                                    duration = SnackbarDuration.Short,
-                                )
-                                if (res == SnackbarResult.ActionPerformed) {
-                                    vm.restoreFromTrash(entity)
-                                    if (remaining.isNotEmpty()) {
-                                        val restoredList = remaining.toMutableList().apply {
-                                            add(removedIdx.coerceIn(0, size), removedRef)
+                            },
+                        )
+                        ViewerActionItem(
+                            icon = if (entity.isStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            label = stringResource(
+                                if (entity.isStarred) R.string.player_action_starred else R.string.player_action_star,
+                            ),
+                            tint = if (entity.isStarred) TgColors.Primary else Color.White,
+                            active = entity.isStarred,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    val nextStar = vm.toggleStar(entity)
+                                    siblings = siblings.map { ref ->
+                                        if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
+                                            ref.copy(entity = ref.entity.copy(isStarred = nextStar))
+                                        } else {
+                                            ref
                                         }
-                                        siblings = restoredList
-                                        pagerState.scrollToPage(removedIdx.coerceIn(0, restoredList.lastIndex))
                                     }
-                                } else if (remaining.isEmpty()) {
-                                    onBack()
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                        ViewerActionItem(
+                            icon = Icons.Filled.Info,
+                            label = stringResource(R.string.player_action_info),
+                            onClick = { showExifSheet = true },
+                        )
+                        val vaultHiddenToast = stringResource(
+                            if (entity.isLocked) R.string.player_vault_unhidden_toast else R.string.player_vault_hidden_toast,
+                        )
+                        ViewerActionItem(
+                            icon = if (entity.isLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                            label = stringResource(
+                                if (entity.isLocked) R.string.player_action_unhide else R.string.player_action_vault,
+                            ),
+                            tint = if (entity.isLocked) TgColors.Tertiary else Color.White,
+                            active = entity.isLocked,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    val nextLocked = vm.toggleVaultLock(entity)
+                                    if (nextLocked) {
+                                        val remaining = siblings.filterNot {
+                                            it.chatId == entity.chatId && it.messageId == entity.messageId
+                                        }
+                                        if (remaining.isEmpty()) {
+                                            onBack()
+                                            return@launch
+                                        }
+                                        siblings = remaining
+                                    } else {
+                                        siblings = siblings.map { ref ->
+                                            if (ref.chatId == entity.chatId && ref.messageId == entity.messageId && ref.entity != null) {
+                                                ref.copy(entity = ref.entity.copy(isLocked = false))
+                                            } else {
+                                                ref
+                                            }
+                                        }
+                                    }
+                                    snackbarHostState.showSnackbar(vaultHiddenToast)
+                                }
+                            },
+                        )
+                        ViewerActionItem(
+                            icon = Icons.Filled.DeleteOutline,
+                            label = stringResource(R.string.player_action_trash),
+                            tint = TgColors.Error,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch {
+                                    val removedIdx = siblings.indexOfFirst {
+                                        it.chatId == entity.chatId && it.messageId == entity.messageId
+                                    }.coerceAtLeast(0)
+                                    val removedRef = GalleryItemRef(entity.chatId, entity.messageId, entity)
+                                    vm.moveToTrash(entity)
+                                    val remaining = siblings.filterNot {
+                                        it.chatId == entity.chatId && it.messageId == entity.messageId
+                                    }
+                                    if (remaining.isNotEmpty()) {
+                                        siblings = remaining
+                                    }
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = trashedMsg,
+                                        actionLabel = undoTrashLabel,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        vm.restoreFromTrash(entity)
+                                        if (remaining.isNotEmpty()) {
+                                            val restoredList = remaining.toMutableList().apply {
+                                                add(removedIdx.coerceIn(0, size), removedRef)
+                                            }
+                                            siblings = restoredList
+                                            pagerState.scrollToPage(removedIdx.coerceIn(0, restoredList.lastIndex))
+                                        }
+                                    } else if (remaining.isEmpty()) {
+                                        onBack()
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -736,7 +650,7 @@ fun ImagePlayerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 84.dp),
+                .padding(bottom = 96.dp),
         )
     }
 
@@ -799,7 +713,7 @@ fun ImagePlayerScreen(
             onDismissRequest = { showExifSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = TgShapes.BottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = TgGlass.sheetContainerColor,
         ) {
             val info = exifInfo
             Column(
@@ -808,46 +722,56 @@ fun ImagePlayerScreen(
                     .verticalScroll(rememberScrollState())
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.player_exif_title),
-                    style = TgTypography.Display.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
+                MidnightSheetHeader(
+                    title = stringResource(R.string.player_exif_title),
+                    subtitle = info?.fileName ?: currentEntity?.fileName,
+                    icon = Icons.Filled.Info,
                 )
                 if (info != null) {
-                    Text(
-                        text = info.fileName,
-                        style = TgTypography.Display.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    if (info.fileSize > 0L) {
-                        ExifMetaRow(stringResource(R.string.player_exif_size), info.fileSize.toHumanSize())
+                    val tiles = buildList {
+                        if (info.fileSize > 0L) {
+                            add(stringResource(R.string.player_exif_size) to info.fileSize.toHumanSize())
+                        }
+                        if (info.width > 0 && info.height > 0) {
+                            add(stringResource(R.string.player_exif_resolution) to "${info.width} × ${info.height}")
+                        }
+                        info.dateTaken?.let { add(stringResource(R.string.player_exif_date) to it) }
+                        info.camera?.let { add(stringResource(R.string.player_exif_camera) to it) }
+                        info.exposure?.let { add(stringResource(R.string.player_exif_details) to it) }
                     }
-                    if (info.width > 0 && info.height > 0) {
-                        ExifMetaRow(
-                            stringResource(R.string.player_exif_resolution),
-                            "${info.width} × ${info.height}",
-                        )
+                    if (tiles.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            tiles.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { (label, value) ->
+                                        ExifBentoCard(
+                                            label = label,
+                                            value = value,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
                     }
-                    info.dateTaken?.let { ExifMetaRow(stringResource(R.string.player_exif_date), it) }
-                    info.camera?.let { ExifMetaRow(stringResource(R.string.player_exif_camera), it) }
-                    info.exposure?.let { ExifMetaRow(stringResource(R.string.player_exif_details), it) }
                     info.location?.let { locStr ->
                         val lat = info.latitude
                         val lng = info.longitude
                         if (lat != null && lng != null) {
-                            Row(
+                            TintedGlassPanel(
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(TgShapes.Medium)
+                                    .clip(TgShapes.XLarge)
                                     .clickable {
                                         runCatching {
                                             val uri = Uri.parse(
@@ -858,85 +782,97 @@ fun ImagePlayerScreen(
                                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                             )
                                         }
-                                    }
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    },
                             ) {
-                                Text(
-                                    text = stringResource(R.string.player_exif_location),
-                                    style = TgTypography.Display.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text(
-                                        text = locStr,
-                                        style = TgTypography.Mono,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Icon(
-                                        Icons.Filled.Map,
-                                        contentDescription = null,
+                                    AuroraIconTile(
+                                        icon = Icons.Filled.Map,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp),
+                                        size = 40.dp,
+                                        iconSize = 20.dp,
                                     )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.player_exif_location),
+                                            style = TgTypography.Caption,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = locStr,
+                                            style = TgTypography.Mono,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         } else {
-                            ExifMetaRow(stringResource(R.string.player_exif_location), locStr)
+                            ExifBentoCard(
+                                label = stringResource(R.string.player_exif_location),
+                                value = locStr,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
                 if (currentEntity != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    OutlinedTextField(
-                        value = noteDraft,
-                        onValueChange = { noteDraft = it },
-                        label = { Text(stringResource(R.string.player_exif_note_label)) },
-                        placeholder = { Text(stringResource(R.string.player_exif_note_hint)) },
-                        maxLines = 3,
-                        shape = TgShapes.Large,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        shape = TgShapes.Large,
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .heightIn(min = 48.dp),
-                        onClick = {
-                            scope.launch {
-                                val saved = vm.updateUserNote(
-                                    currentEntity.chatId,
-                                    currentEntity.messageId,
-                                    noteDraft,
-                                )
-                                siblings = siblings.map { ref ->
-                                    if (ref.chatId == currentEntity.chatId &&
-                                        ref.messageId == currentEntity.messageId &&
-                                        ref.entity != null
-                                    ) {
-                                        ref.copy(
-                                            entity = ref.entity.copy(
-                                                userNote = saved.ifEmpty { null },
-                                            ),
+                    GlassPanel {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = noteDraft,
+                                onValueChange = { noteDraft = it },
+                                label = { Text(stringResource(R.string.player_exif_note_label)) },
+                                placeholder = { Text(stringResource(R.string.player_exif_note_hint)) },
+                                maxLines = 3,
+                                shape = TgShapes.Large,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            MidnightGradientButton(
+                                text = stringResource(R.string.player_exif_note_save),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    scope.launch {
+                                        val saved = vm.updateUserNote(
+                                            currentEntity.chatId,
+                                            currentEntity.messageId,
+                                            noteDraft,
                                         )
-                                    } else {
-                                        ref
+                                        siblings = siblings.map { ref ->
+                                            if (ref.chatId == currentEntity.chatId &&
+                                                ref.messageId == currentEntity.messageId &&
+                                                ref.entity != null
+                                            ) {
+                                                ref.copy(
+                                                    entity = ref.entity.copy(
+                                                        userNote = saved.ifEmpty { null },
+                                                    ),
+                                                )
+                                            } else {
+                                                ref
+                                            }
+                                        }
+                                        showExifSheet = false
+                                        scope.launch { snackbarHostState.showSnackbar(noteSavedMsg) }
                                     }
-                                }
-                                showExifSheet = false
-                                scope.launch { snackbarHostState.showSnackbar(noteSavedMsg) }
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.player_exif_note_save))
+                                },
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
             }
         }
     }
@@ -948,13 +884,21 @@ private fun ViewerActionItem(
     label: String,
     tint: Color = Color.White,
     enabled: Boolean = true,
+    active: Boolean = false,
     onClick: () -> Unit,
 ) {
     val effectiveTint = if (enabled) tint else tint.copy(alpha = 0.4f)
     Column(
         modifier = Modifier
             .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
-            .clip(TgShapes.Large)
+            .clip(TgShapes.XLarge)
+            .then(
+                if (active) {
+                    Modifier.background(tint.copy(alpha = 0.16f))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -964,36 +908,44 @@ private fun ViewerActionItem(
             imageVector = icon,
             contentDescription = label,
             tint = effectiveTint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
         Text(
             text = label,
             style = TgTypography.Caption,
             color = effectiveTint,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }
 }
 
 @Composable
-private fun ExifMetaRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = TgTypography.Display.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = TgTypography.Mono,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun ExifBentoCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    GlassPanel(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = TgTypography.Caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

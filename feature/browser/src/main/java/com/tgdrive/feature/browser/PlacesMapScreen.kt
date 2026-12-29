@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import java.io.File
@@ -363,9 +364,9 @@ internal fun PlacesSlippyMapView(
                             color = if (isMergedGroup) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                TgGlass.elevatedSurfaceColor
                             },
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(1.dp, TgGlass.borderBrush),
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .offset { IntOffset(cx - pinHalfPx, cy - pinHalfPx) }
@@ -438,8 +439,8 @@ internal fun PlacesSlippyMapView(
             ) {
                 Surface(
                     shape = TgShapes.Pill,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                     shadowElevation = 2.dp,
                     modifier = Modifier.weight(1f, fill = false),
                 ) {
@@ -473,8 +474,8 @@ internal fun PlacesSlippyMapView(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = TgGlass.elevatedSurfaceColor,
+                        border = BorderStroke(1.dp, TgGlass.borderBrush),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -500,8 +501,8 @@ internal fun PlacesSlippyMapView(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = TgGlass.elevatedSurfaceColor,
+                        border = BorderStroke(1.dp, TgGlass.borderBrush),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -517,8 +518,8 @@ internal fun PlacesSlippyMapView(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = TgGlass.elevatedSurfaceColor,
+                        border = BorderStroke(1.dp, TgGlass.borderBrush),
                         shadowElevation = 2.dp,
                     ) {
                         IconButton(
@@ -537,8 +538,8 @@ internal fun PlacesSlippyMapView(
             if (!allowExternalMapTiles) {
                 Surface(
                     shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                     shadowElevation = 3.dp,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -567,8 +568,8 @@ internal fun PlacesSlippyMapView(
             } else {
                 Surface(
                     shape = TgShapes.Medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 10.dp, bottom = 10.dp),
@@ -591,8 +592,8 @@ internal fun PlacesSlippyMapView(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                     shadowElevation = 3.dp,
                 ) {
                     IconButton(
@@ -604,8 +605,8 @@ internal fun PlacesSlippyMapView(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = TgGlass.elevatedSurfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                     shadowElevation = 3.dp,
                 ) {
                     IconButton(
@@ -621,8 +622,8 @@ internal fun PlacesSlippyMapView(
         // Live Viewport Sheet
         Surface(
             shape = TgShapes.BottomSheet,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = TgGlass.elevatedSurfaceColor,
+            border = BorderStroke(1.dp, TgGlass.borderBrush),
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {

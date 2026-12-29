@@ -1,7 +1,6 @@
 package com.tgdrive.feature.autobackup
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -47,6 +47,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.db.entity.SyncLogEntity
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -167,8 +170,8 @@ private fun SyncLogRow(
 
     Surface(
         shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = TgGlass.surfaceColor,
+        border = BorderStroke(1.dp, TgGlass.borderBrush),
         modifier = Modifier
             .fillMaxWidth()
             .clip(TgShapes.XLarge)
@@ -180,20 +183,12 @@ private fun SyncLogRow(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TgShapes.Large)
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = statusIcon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            AuroraIconTile(
+                icon = statusIcon,
+                tint = tint,
+                size = 42.dp,
+                iconSize = 20.dp,
+            )
 
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Row(
@@ -209,19 +204,10 @@ private fun SyncLogRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Surface(
-                        shape = TgShapes.Small,
-                        color = tint.copy(alpha = 0.14f),
-                    ) {
-                        Text(
-                            text = statusLabel,
-                            style = TgTypography.Caption,
-                            color = tint,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
+                    MidnightStatusPill(
+                        text = statusLabel,
+                        tint = tint,
+                    )
                 }
                 val baseSummary = stringResource(
                     R.string.backup_status_count,

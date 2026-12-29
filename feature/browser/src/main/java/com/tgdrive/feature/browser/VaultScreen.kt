@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -57,14 +59,12 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -87,7 +87,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -123,6 +122,12 @@ import com.tgdrive.core.ui.DecryptFileDialog
 import com.tgdrive.core.ui.ImageViewer
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.ui.fileTypeVisual
+import com.tgdrive.designsystem.components.AuroraGradientProgressBar
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -328,7 +333,7 @@ fun VaultScreen(
                                 DropdownMenu(
                                     expanded = showSelectionMenu,
                                     onDismissRequest = { showSelectionMenu = false },
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    containerColor = TgGlass.elevatedSurfaceColor,
                                 ) {
                                     if (hasLocked) {
                                         DropdownMenuItem(
@@ -392,7 +397,7 @@ fun VaultScreen(
                                 DropdownMenu(
                                     expanded = showSortMenu,
                                     onDismissRequest = { showSortMenu = false },
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    containerColor = TgGlass.elevatedSurfaceColor,
                                 ) {
                                     listOf(
                                         FileSort.DATE_DESC to R.string.browser_sort_date_desc,
@@ -451,7 +456,7 @@ fun VaultScreen(
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
                                     onDismissRequest = { showOverflowMenu = false },
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    containerColor = TgGlass.elevatedSurfaceColor,
                                 ) {
                                     if (galleryImages.isNotEmpty()) {
                                         DropdownMenuItem(
@@ -527,23 +532,30 @@ fun VaultScreen(
                 .padding(padding)
         ) {
             state.batchProgress?.let { (done, total) ->
-                Column(
+                TintedGlassPanel(
+                    tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.browser_batch_decrypt_progress, done, total),
-                        style = TgTypography.Tabular,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    LinearProgressIndicator(
-                        progress = { if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f },
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier.fillMaxWidth().clip(TgShapes.Small),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.browser_batch_decrypt_progress, done, total),
+                            style = TgTypography.Tabular,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        AuroraGradientProgressBar(
+                            progress = if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f,
+                            height = 6.dp,
+                            solidTint = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                 }
             }
 
@@ -594,6 +606,62 @@ fun VaultScreen(
                             progress = state.aiIndexingProgress,
                             onIndexClick = vm::indexVaultAi,
                         )
+                    }
+                    val ramGalleryImages = remember(state.filteredItems) {
+                        state.filteredItems.filter {
+                            classifyFile(
+                                it.mimeType,
+                                BackupCrypto.stripEncryptedExtension(it.fileName),
+                            ) == FileBucket.IMAGES
+                        }
+                    }
+                    if (ramGalleryImages.isNotEmpty() && !selectionMode && searchQuery.isBlank()) {
+                        TintedGlassPanel(
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .clip(TgShapes.XLarge)
+                                .clickable { showRamGallery = true },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                AuroraIconTile(
+                                    icon = Icons.Filled.Image,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.vault_gallery_quick_title),
+                                        style = TgTypography.Display.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.vault_gallery_quick_desc, ramGalleryImages.size),
+                                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                        }
                     }
                     OutlinedTextField(
                         value = searchQuery,
@@ -795,7 +863,7 @@ fun VaultScreen(
         AlertDialog(
             onDismissRequest = { if (!state.passphraseBusy) showPassphraseDialog = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(R.string.vault_passphrase_dialog_title),
@@ -867,10 +935,21 @@ fun VaultScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (state.passphraseBusy) {
-                        LinearProgressIndicator(
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            AuroraGradientProgressBar(
+                                progress = 0.35f,
+                                height = 4.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     errMsg?.let { msg ->
                         Text(msg, style = TgTypography.Caption, color = MaterialTheme.colorScheme.error)
@@ -878,8 +957,10 @@ fun VaultScreen(
                 }
             },
             confirmButton = {
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.vault_passphrase_save),
                     enabled = !state.passphraseBusy,
+                    loading = state.passphraseBusy,
                     onClick = {
                         val trimmed = passInput.trim()
                         when {
@@ -903,11 +984,7 @@ fun VaultScreen(
                             }
                         }
                     },
-                    shape = TgShapes.Large,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.vault_passphrase_save))
-                }
+                )
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -999,7 +1076,7 @@ fun VaultScreen(
             AlertDialog(
                 onDismissRequest = { showVaultLockDialog = false },
                 shape = TgShapes.XXLarge,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor = TgGlass.sheetContainerColor,
                 title = {
                     Text(
                         stringResource(R.string.vault_lock_settings),
@@ -1052,7 +1129,8 @@ fun VaultScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
+                    MidnightGradientButton(
+                        text = stringResource(R.string.access_lock_save),
                         onClick = {
                             if (enableVaultLock && !state.hasAccessPassword && !(state.accessLockBiometricEnabled && state.biometricAvailable)) {
                                 showPasswordEditor = true
@@ -1065,11 +1143,7 @@ fun VaultScreen(
                                 showVaultLockDialog = false
                             }
                         },
-                        shape = TgShapes.Large,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.access_lock_save))
-                    }
+                    )
                 },
                 dismissButton = {
                     TextButton(
@@ -1087,7 +1161,7 @@ fun VaultScreen(
         AlertDialog(
             onDismissRequest = { showDeleteSelectedConfirm = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(R.string.vault_delete_selected_confirm_title, state.selectedIds.size),
@@ -1187,11 +1261,12 @@ private fun VaultGridCard(
 
     Surface(
         shape = TgShapes.XLarge,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else TgGlass.surfaceColor,
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, TgGlass.borderBrush)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .clip(TgShapes.XLarge)
@@ -1350,12 +1425,13 @@ private fun VaultListRow(
         color = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            TgGlass.surfaceColor
         },
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, TgGlass.borderBrush)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .clip(TgShapes.XLarge)
@@ -1439,10 +1515,7 @@ private fun VaultAiIndexBanner(
     progress: Pair<Int, Int>?,
     onIndexClick: () -> Unit,
 ) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1450,16 +1523,20 @@ private fun VaultAiIndexBanner(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    contentDescription = null,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AuroraIconTile(
+                    icon = Icons.Filled.AutoAwesome,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    shape = TgShapes.Medium,
                 )
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (progress != null) {
                         stringResource(R.string.vault_index_ai_progress, progress.first, progress.second)
@@ -1480,12 +1557,9 @@ private fun VaultAiIndexBanner(
                 }
             }
             if (progress != null && progress.second > 0) {
-                LinearProgressIndicator(
-                    progress = { progress.first.toFloat() / progress.second.toFloat() },
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
+                AuroraGradientProgressBar(
+                    progress = progress.first.toFloat() / progress.second.toFloat(),
+                    height = 5.dp,
                 )
             }
         }
@@ -1496,38 +1570,46 @@ private fun VaultAiIndexBanner(
 private fun VaultNoPassphraseBanner(
     onConfigureClick: () -> Unit,
 ) {
-    Surface(
-        shape = TgShapes.XLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    TintedGlassPanel(
+        tint = MaterialTheme.colorScheme.tertiary,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.vault_no_passphrase_title),
-                style = TgTypography.Display.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = stringResource(R.string.vault_no_passphrase_desc),
-                style = TgTypography.Display.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = onConfigureClick,
-                shape = TgShapes.Large,
-                modifier = Modifier.heightIn(min = 48.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.vault_enter_passphrase_action))
+                AuroraIconTile(
+                    icon = Icons.Filled.LockOpen,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.vault_no_passphrase_title),
+                        style = TgTypography.Display.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = stringResource(R.string.vault_no_passphrase_desc),
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+            MidnightGradientButton(
+                text = stringResource(R.string.vault_enter_passphrase_action),
+                leadingIcon = Icons.Filled.LockOpen,
+                onClick = onConfigureClick,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

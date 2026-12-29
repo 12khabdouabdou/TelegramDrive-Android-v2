@@ -16,20 +16,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -37,15 +35,12 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,12 +64,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.ui.SecureWindowEffect
+import com.tgdrive.designsystem.components.AuroraGradientProgressBar
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.MidnightGlassStateCard
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.MidnightViewerTopBar
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import com.tgdrive.feature.player.R
@@ -167,155 +168,136 @@ fun HtmlViewerScreen(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = {
-                            val wv = webViewRef
-                            if (wv != null && wv.canGoBack()) {
-                                wv.goBack()
-                            } else {
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.player_back),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                        Text(
-                            text = displayTitle,
-                            style = TgTypography.Display.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                MidnightViewerTopBar(
+                    title = displayTitle,
+                    onBack = {
+                        val wv = webViewRef
+                        if (wv != null && wv.canGoBack()) {
+                            wv.goBack()
+                        } else {
+                            onBack()
+                        }
+                    },
+                    backContentDescription = stringResource(R.string.player_back),
+                    badge = {
+                        MidnightStatusPill(
                             text = subtitleText,
-                            style = TgTypography.Caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (state.entryUrl != null) {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    when (val target = vm.resolveSourceTarget()) {
-                                        is HtmlSourceViewTarget.ChannelFile ->
-                                            onOpenChannelSource(target.chatId, target.messageId)
-                                        is HtmlSourceViewTarget.LocalFile ->
-                                            onOpenLocalSource(target.localPath, target.title)
-                                        null -> Unit
-                                    }
-                                }
+                            tint = if (state.allowExternalNetwork) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.tertiary
                             },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Code,
-                                contentDescription = stringResource(R.string.player_html_view_source),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(
-                            onClick = { vm.triggerReload() },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.player_html_reload),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        Box {
+                            icon = if (state.allowExternalNetwork) {
+                                Icons.Filled.Language
+                            } else {
+                                Icons.Filled.Shield
+                            },
+                        )
+                    },
+                    actions = {
+                        if (state.entryUrl != null) {
                             IconButton(
-                                onClick = { showOverflowMenu = true },
+                                onClick = {
+                                    scope.launch {
+                                        when (val target = vm.resolveSourceTarget()) {
+                                            is HtmlSourceViewTarget.ChannelFile ->
+                                                onOpenChannelSource(target.chatId, target.messageId)
+                                            is HtmlSourceViewTarget.LocalFile ->
+                                                onOpenLocalSource(target.localPath, target.title)
+                                            null -> Unit
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
-                                    Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.player_html_more),
+                                    Icons.Filled.Code,
+                                    contentDescription = stringResource(R.string.player_html_view_source),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
+                            IconButton(
+                                onClick = { vm.triggerReload() },
+                                modifier = Modifier.size(48.dp),
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_html_allow_external)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Language, contentDescription = null)
-                                    },
-                                    trailingIcon = if (state.allowExternalNetwork) {
-                                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.toggleExternalNetwork()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_html_enable_js)) },
-                                    trailingIcon = if (state.javaScriptEnabled) {
-                                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        vm.toggleJavaScript()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.player_html_view_source)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Code, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        scope.launch {
-                                            when (val target = vm.resolveSourceTarget()) {
-                                                is HtmlSourceViewTarget.ChannelFile ->
-                                                    onOpenChannelSource(target.chatId, target.messageId)
-                                                is HtmlSourceViewTarget.LocalFile ->
-                                                    onOpenLocalSource(target.localPath, target.title)
-                                                null -> Unit
-                                            }
-                                        }
-                                    },
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = stringResource(R.string.player_html_reload),
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
+                            Box {
+                                IconButton(
+                                    onClick = { showOverflowMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.player_html_more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_html_allow_external)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Language, contentDescription = null)
+                                        },
+                                        trailingIcon = if (state.allowExternalNetwork) {
+                                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            vm.toggleExternalNetwork()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_html_enable_js)) },
+                                        trailingIcon = if (state.javaScriptEnabled) {
+                                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            vm.toggleJavaScript()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_html_view_source)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Code, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            scope.launch {
+                                                when (val target = vm.resolveSourceTarget()) {
+                                                    is HtmlSourceViewTarget.ChannelFile ->
+                                                        onOpenChannelSource(target.chatId, target.messageId)
+                                                    is HtmlSourceViewTarget.LocalFile ->
+                                                        onOpenLocalSource(target.localPath, target.title)
+                                                    null -> Unit
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                )
                 if (pageProgress in 1..99) {
-                    LinearProgressIndicator(
-                        progress = { pageProgress / 100f },
-                        modifier = Modifier.fillMaxWidth().height(2.dp),
-                        color = MaterialTheme.colorScheme.primary,
+                    AuroraGradientProgressBar(
+                        progress = pageProgress / 100f,
+                        height = 2.5.dp,
                     )
-                } else {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         },
@@ -330,34 +312,18 @@ fun HtmlViewerScreen(
             val url = state.entryUrl
             when {
                 state.loading -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.player_html_loading),
-                            style = TgTypography.Display.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.Language,
+                        title = stringResource(R.string.player_html_loading),
+                        indeterminate = true,
+                    )
                 }
                 state.error != null -> {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            Icons.Filled.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(44.dp),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.error.orEmpty(),
-                            style = TgTypography.Display.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    MidnightGlassStateCard(
+                        icon = Icons.Filled.ErrorOutline,
+                        title = state.error.orEmpty(),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
                 url != null -> {
                     TelegramHtmlWebView(
@@ -387,10 +353,24 @@ fun HtmlViewerScreen(
     if (state.needsZipPassword) {
         AlertDialog(
             onDismissRequest = onBack,
-            icon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-            title = { Text(stringResource(R.string.player_html_zip_password_title)) },
+            shape = TgShapes.XXLarge,
+            containerColor = TgGlass.sheetContainerColor,
+            icon = {
+                AuroraIconTile(
+                    icon = Icons.Filled.Lock,
+                    tint = MaterialTheme.colorScheme.primary,
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                )
+            },
+            title = {
+                Text(
+                    stringResource(R.string.player_html_zip_password_title),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.player_html_zip_password_desc),
                         style = TgTypography.Display.bodySmall,
@@ -424,15 +404,30 @@ fun HtmlViewerScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    MidnightGradientButton(
+                        text = stringResource(R.string.player_html_unlock),
+                        leadingIcon = Icons.Filled.Lock,
+                        enabled = zipPasswordInput.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val pwd = zipPasswordInput
+                            zipPasswordInput = ""
+                            vm.submitZipPassword(pwd)
+                        },
+                    )
                 }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onBack) {
+                    TextButton(
+                        onClick = onBack,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.player_html_cancel))
                     }
                     if (state.hasSavedPassphrase) {
                         TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 zipPasswordInput = ""
                                 vm.unlockZipWithSavedPassphrase()
@@ -443,18 +438,7 @@ fun HtmlViewerScreen(
                     }
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val pwd = zipPasswordInput
-                        zipPasswordInput = ""
-                        vm.submitZipPassword(pwd)
-                    },
-                    enabled = zipPasswordInput.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.player_html_unlock))
-                }
-            },
+            confirmButton = {},
         )
     }
 }

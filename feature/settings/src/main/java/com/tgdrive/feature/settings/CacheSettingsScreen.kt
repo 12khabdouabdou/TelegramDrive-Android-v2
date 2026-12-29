@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.CalloutCard
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -100,7 +102,7 @@ fun CacheSettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(R.string.settings_cache_clear_confirm_title),
@@ -156,7 +158,7 @@ fun CacheSettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearPinsDialog = false },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(R.string.settings_cache_pins_clear_confirm_title),
@@ -248,7 +250,12 @@ fun CacheSettingsScreen(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp),
+                    modifier = Modifier.weight(1f).padding(start = 6.dp, end = 8.dp),
+                )
+                val totalCachedBytes = breakdown.tdlibBytes + breakdown.appCacheBytes + breakdown.thumbBytes
+                MidnightStatusPill(
+                    text = if (measuring) measuringLabel else totalCachedBytes.toHumanSize(),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
 

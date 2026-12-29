@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.CrashLogStore
+import com.tgdrive.designsystem.components.MidnightStatusPill
 import com.tgdrive.designsystem.editorial.EditorialCard
 import com.tgdrive.designsystem.editorial.EditorialKeyValueRow
 import com.tgdrive.designsystem.theme.TgShapes
@@ -140,11 +141,10 @@ fun AboutScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(top = 16.dp),
                     )
-                    Text(
+                    MidnightStatusPill(
                         text = stringResource(R.string.settings_version, versionName),
-                        style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                     Text(
                         text = stringResource(R.string.settings_about_tagline),

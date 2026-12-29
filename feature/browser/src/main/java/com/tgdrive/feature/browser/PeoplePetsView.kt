@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tgdrive.core.db.entity.FileCacheEntity
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
@@ -92,47 +95,62 @@ internal fun PeoplePetsGridView(
     var mergeConfirmPair by remember { mutableStateOf<Pair<PeopleClusterUi, PeopleClusterUi>?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = TgGlass.surfaceColor.copy(alpha = 0.72f),
         ) {
-            Text(
-                text = if (mergeSourceId == null) {
-                    stringResource(R.string.people_header_count, clusters.size)
-                } else {
-                    stringResource(R.string.people_merge_hint)
-                },
-                style = TgTypography.Display.labelLarge.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (mergeSourceId != null) {
-                TextButton(
-                    onClick = { mergeSourceId = null },
-                    modifier = Modifier.heightIn(min = 48.dp),
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.people_cancel_merge))
-                }
-            } else {
-                TextButton(
-                    onClick = onScanFacesNow,
-                    enabled = !scanningFaces,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    if (scanningFaces) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.people_scanning_faces))
+                    Text(
+                        text = if (mergeSourceId == null) {
+                            stringResource(R.string.people_header_count, clusters.size)
+                        } else {
+                            stringResource(R.string.people_merge_hint)
+                        },
+                        style = TgTypography.Display.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = if (mergeSourceId != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (mergeSourceId != null) {
+                        TextButton(
+                            onClick = { mergeSourceId = null },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.people_cancel_merge))
+                        }
                     } else {
-                        Text(stringResource(R.string.people_scan_faces))
+                        TextButton(
+                            onClick = onScanFacesNow,
+                            enabled = !scanningFaces,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            if (scanningFaces) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.people_scanning_faces))
+                            } else {
+                                Text(stringResource(R.string.people_scan_faces))
+                            }
+                        }
                     }
                 }
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
             }
         }
 
@@ -190,16 +208,12 @@ internal fun PeoplePetsGridView(
                                     .clip(CircleShape)
                                     .then(
                                         if (isMergeSource) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            Modifier.border(2.5.dp, TgGlass.primaryGradientBrush, CircleShape)
                                         } else {
-                                            Modifier.border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.outlineVariant,
-                                                CircleShape,
-                                            )
+                                            Modifier.border(1.5.dp, TgGlass.borderBrush, CircleShape)
                                         },
                                     )
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    .background(TgGlass.surfaceColor),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (tf != null) {
@@ -236,8 +250,8 @@ internal fun PeoplePetsGridView(
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        color = TgGlass.elevatedSurfaceColor,
+                                        border = BorderStroke(1.dp, TgGlass.borderBrush),
                                         modifier = Modifier.size(28.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -253,7 +267,7 @@ internal fun PeoplePetsGridView(
                                 DropdownMenu(
                                     expanded = menuOpen,
                                     onDismissRequest = { menuOpen = false },
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    containerColor = TgGlass.elevatedSurfaceColor,
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.people_action_rename)) },
@@ -301,7 +315,7 @@ internal fun PeoplePetsGridView(
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = { Text(stringResource(R.string.people_rename_title)) },
             text = {
                 OutlinedTextField(
@@ -323,16 +337,14 @@ internal fun PeoplePetsGridView(
                 )
             },
             confirmButton = {
-                TextButton(
+                MidnightGradientButton(
+                    text = stringResource(R.string.people_save),
                     enabled = draft.trim().isNotEmpty(),
                     onClick = {
                         onRenameCluster(target.clusterId, draft.trim())
                         renameTarget = null
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.people_save))
-                }
+                )
             },
             dismissButton = {
                 TextButton(
@@ -349,7 +361,7 @@ internal fun PeoplePetsGridView(
         AlertDialog(
             onDismissRequest = { mergeConfirmPair = null },
             shape = TgShapes.XXLarge,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = TgGlass.sheetContainerColor,
             title = {
                 Text(
                     stringResource(
@@ -370,16 +382,14 @@ internal fun PeoplePetsGridView(
                 )
             },
             confirmButton = {
-                TextButton(
+                MidnightGradientButton(
+                    text = stringResource(R.string.people_action_merge),
                     onClick = {
                         onMergeClusters(source.clusterId, target.clusterId, target.displayName)
                         mergeSourceId = null
                         mergeConfirmPair = null
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.people_action_merge))
-                }
+                )
             },
             dismissButton = {
                 TextButton(

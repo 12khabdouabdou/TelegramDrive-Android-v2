@@ -717,4 +717,7 @@
     <string name="home_cat_files_count">%1$d files</string>
     <string name="trash_restore_all">Restore all</string>
     <string name="browser_brand_name">TelegramDrive</string>
+    <string name="vault_ram_only_badge">RAM-only · Secure</string>
+    <string name="vault_gallery_quick_title">RAM-only Vault Gallery</string>
+    <string name="vault_gallery_quick_desc">Browse %1$d encrypted photo(s) strictly in memory</string>
 </resources>

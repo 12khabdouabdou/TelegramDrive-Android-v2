@@ -33,17 +33,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -73,6 +70,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.db.entity.SmartRuleEntity
 import com.tgdrive.core.download.SmartRulesEngine
+import com.tgdrive.designsystem.components.AuroraFloatingActionButton
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightGradientButton
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.editorial.EditorialPillChip
 import com.tgdrive.designsystem.theme.TgShapes
@@ -117,16 +122,14 @@ fun SmartRulesScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            AuroraFloatingActionButton(
+                icon = Icons.Filled.Add,
+                contentDescription = stringResource(R.string.smart_rules_add),
                 onClick = {
                     editingRule = null
                     showEditorSheet = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.smart_rules_add))
-            }
+            )
         },
     ) { padding ->
         LazyColumn(
@@ -137,10 +140,8 @@ fun SmartRulesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Surface(
-                    shape = TgShapes.XLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                TintedGlassPanel(
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -149,12 +150,13 @@ fun SmartRulesScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
+                            AuroraIconTile(
+                                icon = Icons.Filled.AutoAwesome,
                                 tint = MaterialTheme.colorScheme.primary,
+                                size = 40.dp,
+                                iconSize = 20.dp,
                             )
                             Text(
                                 text = stringResource(R.string.smart_rules_inbox_title),
@@ -168,28 +170,23 @@ fun SmartRulesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (!inboxStatus.isNullOrBlank()) {
-                            Text(
+                            MidnightStatusPill(
                                 text = inboxStatus.orEmpty(),
-                                style = TgTypography.Tabular,
-                                color = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        OutlinedButton(
-                            onClick = vm::runSavedMessagesInbox,
+                        MidnightGradientButton(
+                            text = if (scanning) {
+                                stringResource(R.string.smart_rules_scanning)
+                            } else {
+                                stringResource(R.string.smart_rules_scan_now)
+                            },
                             enabled = !scanning,
-                            shape = TgShapes.Large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                if (scanning) {
-                                    stringResource(R.string.smart_rules_scanning)
-                                } else {
-                                    stringResource(R.string.smart_rules_scan_now)
-                                },
-                            )
-                        }
+                            loading = scanning,
+                            leadingIcon = Icons.Filled.AutoAwesome,
+                            onClick = vm::runSavedMessagesInbox,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -217,10 +214,7 @@ fun SmartRulesScreen(
                 }
                 val isRunning = runningRuleId == rule.id
                 var menuOpen by remember(rule.id) { mutableStateOf(false) }
-                Surface(
-                    shape = TgShapes.XLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                GlassPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(TgShapes.XLarge)
@@ -284,7 +278,7 @@ fun SmartRulesScreen(
                             DropdownMenu(
                                 expanded = menuOpen,
                                 onDismissRequest = { menuOpen = false },
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                containerColor = TgGlass.elevatedSurfaceColor,
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.smart_rules_run_now)) },
@@ -424,7 +418,7 @@ private fun SmartRuleEditorSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = TgShapes.BottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = TgGlass.sheetContainerColor,
     ) {
         Column(
             modifier = Modifier
@@ -435,12 +429,11 @@ private fun SmartRuleEditorSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(
+            MidnightSheetHeader(
+                title = stringResource(
                     if (editingRule != null) R.string.smart_rules_edit_title else R.string.smart_rules_new_title,
                 ),
-                style = TgTypography.Display.titleLarge,
-                fontWeight = FontWeight.Bold,
+                icon = Icons.Filled.AutoAwesome,
             )
             OutlinedTextField(
                 value = name,
@@ -479,10 +472,8 @@ private fun SmartRuleEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             preview?.let { snap ->
-                Surface(
-                    shape = TgShapes.Large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                TintedGlassPanel(
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -581,14 +572,11 @@ private fun SmartRuleEditorSheet(
                 }
                 Spacer(Modifier.size(8.dp))
                 val defaultRuleName = stringResource(R.string.smart_rules_default_name, pattern)
-                Button(
+                MidnightGradientButton(
+                    text = stringResource(R.string.smart_rules_save),
                     enabled = canSave,
                     onClick = { onSave(name.ifBlank { defaultRuleName }, pattern, action, target) },
-                    shape = TgShapes.Large,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.smart_rules_save))
-                }
+                )
             }
             Spacer(Modifier.height(4.dp))
         }

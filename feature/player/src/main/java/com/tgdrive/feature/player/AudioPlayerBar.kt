@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -42,7 +45,6 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,12 +65,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -76,7 +82,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.audio.AudioQueueLogic
+import com.tgdrive.designsystem.components.AuroraIconTile
+import com.tgdrive.designsystem.components.GlassPanel
+import com.tgdrive.designsystem.components.MidnightSheetHeader
+import com.tgdrive.designsystem.components.MidnightStatusPill
+import com.tgdrive.designsystem.components.TgGlass
+import com.tgdrive.designsystem.components.TintedGlassPanel
 import com.tgdrive.designsystem.editorial.EditorialPillChip
+import com.tgdrive.designsystem.theme.LocalDarkTheme
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -242,20 +255,13 @@ fun MiniAudioPlayerBar(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(TgShapes.Large)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
+                    AuroraIconTile(
+                        icon = Icons.Filled.MusicNote,
+                        tint = MaterialTheme.colorScheme.primary,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        shape = TgShapes.Large,
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -446,90 +452,164 @@ fun MiniAudioPlayerBar(
     }
 
     if (showExpandedSheet && isVisible) {
+        val isDark = LocalDarkTheme.current
+        val primary = MaterialTheme.colorScheme.primary
+        val secondary = MaterialTheme.colorScheme.secondary
+        val activeSleepLabel = AudioQueueLogic.formatSleepTimerLabel(
+            state.sleepTimerRemainingMs,
+            state.sleepTimerEndOfTrack,
+        )
         ModalBottomSheet(
             onDismissRequest = { showExpandedSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = TgShapes.BottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = TgGlass.sheetContainerColor,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                MidnightSheetHeader(
+                    title = stringResource(R.string.player_audio_now_playing),
+                    subtitle = if (hasQueue) "${state.currentIndex + 1} / ${state.queue.size}" else null,
+                    icon = Icons.Filled.MusicNote,
+                    trailing = {
+                        if (activeSleepLabel != null) {
+                            MidnightStatusPill(
+                                text = activeSleepLabel,
+                                tint = primary,
+                                icon = Icons.Filled.Bedtime,
+                            )
+                        }
+                        IconButton(
+                            onClick = { showExpandedSheet = false },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.player_audio_collapse),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+
+                // Luminous Midnight Glass Artwork Stage
+                Box(
+                    modifier = Modifier.size(168.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (hasQueue) {
-                            "${state.currentIndex + 1} / ${state.queue.size}"
-                        } else {
-                            stringResource(R.string.player_audio_now_playing)
-                        },
-                        style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    IconButton(
-                        onClick = { showExpandedSheet = false },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    primary.copy(alpha = if (isDark) 0.34f else 0.22f),
+                                    secondary.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                    Color.Transparent,
+                                ),
+                                center = center,
+                                radius = size.minDimension * 0.52f,
+                            ),
+                            radius = size.minDimension * 0.52f,
+                            center = center,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(132.dp)
+                            .shadow(
+                                elevation = 18.dp,
+                                shape = TgShapes.XXLarge,
+                                ambientColor = primary.copy(alpha = 0.35f),
+                                spotColor = secondary.copy(alpha = 0.35f),
+                            )
+                            .clip(TgShapes.XXLarge)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        TgGlass.elevatedSurfaceColor,
+                                        primary.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                    ),
+                                ),
+                            )
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(primary.copy(alpha = 0.78f), secondary.copy(alpha = 0.65f)),
+                                ),
+                                shape = TgShapes.XXLarge,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Filled.KeyboardArrowDown,
-                            contentDescription = stringResource(R.string.player_audio_collapse),
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(58.dp),
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(TgShapes.XXLarge)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(52.dp),
-                    )
-                }
+
                 Text(
                     text = state.title ?: "",
-                    style = TgTypography.Display.titleMedium,
+                    style = TgTypography.Display.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Slider(
-                        value = seekFraction.coerceIn(0f, 1f),
-                        onValueChange = {
-                            isSeeking = true
-                            seekFraction = it
-                        },
-                        onValueChangeFinished = {
-                            val target = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
-                            controller.seekTo(target)
-                            positionMs = target
-                            isSeeking = false
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+
+                GlassPanel {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
-                        val curMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
-                        Text(formatAudioMs(curMs), style = TgTypography.Mono)
-                        Text(formatAudioMs(durationMs), style = TgTypography.Mono)
+                        Slider(
+                            value = seekFraction.coerceIn(0f, 1f),
+                            onValueChange = {
+                                isSeeking = true
+                                seekFraction = it
+                            },
+                            onValueChangeFinished = {
+                                val target = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
+                                controller.seekTo(target)
+                                positionMs = target
+                                isSeeking = false
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = primary,
+                                activeTrackColor = primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val curMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
+                            Text(
+                                text = formatAudioMs(curMs),
+                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = formatAudioMs(durationMs),
+                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -543,6 +623,8 @@ fun MiniAudioPlayerBar(
                             Icon(
                                 Icons.Filled.SkipPrevious,
                                 contentDescription = stringResource(R.string.player_audio_prev),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
                     }
@@ -553,25 +635,33 @@ fun MiniAudioPlayerBar(
                         Icon(
                             Icons.Filled.Replay10,
                             contentDescription = stringResource(R.string.player_audio_seek_back_10),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
-                    Surface(
-                        shape = TgShapes.XLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    ) {
-                        IconButton(
-                            onClick = { controller.togglePlayPause() },
-                            modifier = Modifier.size(56.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (state.isPlaying) R.string.player_audio_pause else R.string.player_audio_play,
-                                ),
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(30.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = CircleShape,
+                                ambientColor = primary.copy(alpha = 0.45f),
+                                spotColor = secondary.copy(alpha = 0.45f),
                             )
-                        }
+                            .clip(CircleShape)
+                            .background(TgGlass.primaryGradientBrush)
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                            .clickable(role = Role.Button) { controller.togglePlayPause() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (state.isPlaying) R.string.player_audio_pause else R.string.player_audio_play,
+                            ),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(32.dp),
+                        )
                     }
                     IconButton(
                         onClick = { seekBy(10_000) },
@@ -580,6 +670,8 @@ fun MiniAudioPlayerBar(
                         Icon(
                             Icons.Filled.Forward10,
                             contentDescription = stringResource(R.string.player_audio_seek_forward_10),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                     if (hasQueue) {
@@ -590,46 +682,64 @@ fun MiniAudioPlayerBar(
                             Icon(
                                 Icons.Filled.SkipNext,
                                 contentDescription = stringResource(R.string.player_audio_next),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
+
+                Surface(
+                    shape = TgShapes.Pill,
+                    color = TgGlass.surfaceColor,
+                    border = BorderStroke(1.dp, TgGlass.borderBrush),
                 ) {
-                    AudioSpeedChip(
-                        speed = state.playbackSpeed,
-                        onClick = { controller.cyclePlaybackSpeed() },
-                    )
-                    if (hasQueue) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AudioSpeedChip(
+                            speed = state.playbackSpeed,
+                            onClick = { controller.cyclePlaybackSpeed() },
+                        )
+                        if (hasQueue) {
+                            IconButton(
+                                onClick = { controller.toggleRepeatAll() },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Repeat,
+                                    contentDescription = stringResource(R.string.player_audio_repeat),
+                                    tint = if (state.repeatAll) {
+                                        primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
                         IconButton(
-                            onClick = { controller.toggleRepeatAll() },
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            onClick = {
+                                showExpandedSheet = false
+                                showQueueSheet = true
+                            },
                         ) {
                             Icon(
-                                Icons.Filled.Repeat,
-                                contentDescription = stringResource(R.string.player_audio_repeat),
-                                tint = if (state.repeatAll) {
-                                    MaterialTheme.colorScheme.primary
+                                imageVector = if (activeSleepLabel != null) {
+                                    Icons.Filled.Bedtime
+                                } else {
+                                    Icons.AutoMirrored.Filled.QueueMusic
+                                },
+                                contentDescription = stringResource(R.string.player_audio_queue_title),
+                                tint = if (activeSleepLabel != null) {
+                                    primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
                         }
-                    }
-                    IconButton(
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        onClick = {
-                            showExpandedSheet = false
-                            showQueueSheet = true
-                        },
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = stringResource(R.string.player_audio_queue_title),
-                        )
                     }
                 }
             }
@@ -641,140 +751,148 @@ fun MiniAudioPlayerBar(
             onDismissRequest = { showQueueSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = TgShapes.BottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = TgGlass.sheetContainerColor,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val activeSleepLabel = AudioQueueLogic.formatSleepTimerLabel(
                     state.sleepTimerRemainingMs,
                     state.sleepTimerEndOfTrack,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.player_audio_sleep_timer),
-                        style = TgTypography.Display.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (activeSleepLabel != null) {
-                        Text(
-                            text = activeSleepLabel,
-                            style = TgTypography.Mono,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val offSelected = state.sleepTimerRemainingMs == 0L && !state.sleepTimerEndOfTrack
-                    EditorialPillChip(
-                        selected = offSelected,
-                        onClick = { controller.cancelSleepTimer() },
-                        label = stringResource(R.string.player_audio_sleep_off),
-                    )
-                    EditorialPillChip(
-                        selected = state.sleepTimerEndOfTrack,
-                        onClick = { controller.setSleepTimerEndOfTrack() },
-                        label = stringResource(R.string.player_audio_sleep_end_track),
-                    )
-                    for ((mins, strId) in listOf(
-                        15 to R.string.player_audio_sleep_15m,
-                        30 to R.string.player_audio_sleep_30m,
-                        60 to R.string.player_audio_sleep_60m,
-                    )) {
-                        val selectedMins = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L)
-                            .toInt() == mins &&
-                            !state.sleepTimerEndOfTrack && state.sleepTimerRemainingMs > 0L
-                        EditorialPillChip(
-                            selected = selectedMins,
-                            onClick = { controller.setSleepTimerMinutes(mins) },
-                            label = stringResource(strId),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = { seekBy(-10_000) },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Replay10,
-                            contentDescription = stringResource(R.string.player_audio_seek_back_10),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(
-                        onClick = { seekBy(10_000) },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Forward10,
-                            contentDescription = stringResource(R.string.player_audio_seek_forward_10),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    text = "${stringResource(R.string.player_audio_queue_title)} (${state.queue.size})",
-                    style = TgTypography.Display.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                MidnightSheetHeader(
+                    title = "${stringResource(R.string.player_audio_queue_title)} (${state.queue.size})",
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    trailing = {
+                        if (activeSleepLabel != null) {
+                            MidnightStatusPill(
+                                text = activeSleepLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                icon = Icons.Filled.Bedtime,
+                            )
+                        }
+                    },
                 )
+
+                GlassPanel {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Bedtime,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_audio_sleep_timer),
+                                    style = TgTypography.Display.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { seekBy(-10_000) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Replay10,
+                                        contentDescription = stringResource(R.string.player_audio_seek_back_10),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { seekBy(10_000) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Forward10,
+                                        contentDescription = stringResource(R.string.player_audio_seek_forward_10),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val offSelected = state.sleepTimerRemainingMs == 0L && !state.sleepTimerEndOfTrack
+                            EditorialPillChip(
+                                selected = offSelected,
+                                onClick = { controller.cancelSleepTimer() },
+                                label = stringResource(R.string.player_audio_sleep_off),
+                            )
+                            EditorialPillChip(
+                                selected = state.sleepTimerEndOfTrack,
+                                onClick = { controller.setSleepTimerEndOfTrack() },
+                                label = stringResource(R.string.player_audio_sleep_end_track),
+                            )
+                            for ((mins, strId) in listOf(
+                                15 to R.string.player_audio_sleep_15m,
+                                30 to R.string.player_audio_sleep_30m,
+                                60 to R.string.player_audio_sleep_60m,
+                            )) {
+                                val selectedMins = ((state.sleepTimerRemainingMs + 59_999L) / 60_000L)
+                                    .toInt() == mins &&
+                                    !state.sleepTimerEndOfTrack && state.sleepTimerRemainingMs > 0L
+                                EditorialPillChip(
+                                    selected = selectedMins,
+                                    onClick = { controller.setSleepTimerMinutes(mins) },
+                                    label = stringResource(strId),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(state.queue.size) { idx ->
                         val track = state.queue[idx]
                         val isCurrent = idx == state.currentIndex
-                        Surface(
-                            shape = TgShapes.Large,
-                            color = if (isCurrent) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isCurrent) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                },
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(TgShapes.Large)
-                                .clickable { controller.playQueueIndex(idx) },
-                        ) {
+                        val rowContent: @Composable () -> Unit = {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clickable { controller.playQueueIndex(idx) }
                                     .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                AuroraIconTile(
+                                    icon = if (isCurrent && state.isPlaying) Icons.Filled.Pause else Icons.Filled.MusicNote,
+                                    tint = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    shape = TgShapes.Medium,
+                                )
                                 Text(
                                     text = "${idx + 1}. ${track.title}",
                                     style = TgTypography.Display.bodyMedium.copy(
@@ -802,6 +920,18 @@ fun MiniAudioPlayerBar(
                                     )
                                 }
                             }
+                        }
+                        if (isCurrent) {
+                            TintedGlassPanel(
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth().clip(TgShapes.XLarge),
+                                content = rowContent,
+                            )
+                        } else {
+                            GlassPanel(
+                                modifier = Modifier.fillMaxWidth().clip(TgShapes.XLarge),
+                                content = rowContent,
+                            )
                         }
                     }
                 }
