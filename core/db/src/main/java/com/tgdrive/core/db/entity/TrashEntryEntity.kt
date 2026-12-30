@@ -7,7 +7,7 @@ import androidx.room.Index
 @Entity(
     tableName = "trash_entries",
     primaryKeys = ["message_id", "chat_id"],
-    indices = [Index("deleted_at")],
+    indices = [Index("deleted_at"), Index("chat_id")],
 )
 data class TrashEntryEntity(
     @ColumnInfo(name = "message_id") val messageId: Long,

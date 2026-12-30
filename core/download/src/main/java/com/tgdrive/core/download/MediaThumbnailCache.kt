@@ -29,11 +29,12 @@ import com.tgdrive.core.telegram.TelegramClient
 import com.tgdrive.core.zip.ZipUploader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -56,6 +57,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -90,6 +92,7 @@ class MediaThumbnailCache @Inject constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
     }
     private val encryptedThumbPathCache = ConcurrentHashMap<Pair<Long, Long>, String>()
+    private val verifiedThumbPaths = ConcurrentHashMap<String, Boolean>()
 
     private val pendingEncryptedThumbUploads = ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
     private val encryptedThumbUploadQueue = Channel<Pair<Long, Long>>(Channel.UNLIMITED)
@@ -222,6 +225,7 @@ class MediaThumbnailCache @Inject constructor(
             }.getOrDefault(0)
             if (evicted > 0) {
                 encryptedThumbPathCache.clear()
+                verifiedThumbPaths.clear()
             }
         }
     }
@@ -256,6 +260,7 @@ class MediaThumbnailCache @Inject constructor(
             }
             if (saved != null) {
                 failedAtMs.remove(chatId to messageId)
+                boundedPut(verifiedThumbPaths, saved, true)
                 runCatching { fileCacheDao.updateThumbnailPath(chatId, messageId, saved) }
                 _thumbnailReady.tryEmit(chatId to messageId)
             }
@@ -271,8 +276,13 @@ class MediaThumbnailCache @Inject constructor(
 
     fun isValidThumbnailPath(path: String?): Boolean {
         if (path.isNullOrBlank()) return false
+        if (verifiedThumbPaths[path] == true) return true
         val f = File(path)
-        return f.isFile && f.length() > 0L
+        val valid = f.isFile && f.length() > 0L
+        if (valid) {
+            boundedPut(verifiedThumbPaths, path, true)
+        }
+        return valid
     }
 
     fun needsThumbnailUpgrade(path: String?): Boolean =
@@ -303,6 +313,7 @@ class MediaThumbnailCache @Inject constructor(
         val saved = writeThumbnailJpeg(chatId, messageId, rawBmp)
         if (saved != null) {
             failedAtMs.remove(chatId to messageId)
+            boundedPut(verifiedThumbPaths, saved, true)
             runCatching { fileCacheDao.updateThumbnailPath(chatId, messageId, saved) }
             _thumbnailReady.tryEmit(chatId to messageId)
         }
@@ -320,13 +331,17 @@ class MediaThumbnailCache @Inject constructor(
         }
         val f = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
         val resolved = f.takeIf { it.isFile && it.length() > 0L }?.also(::touchIfStale)?.absolutePath
-        encryptedThumbPathCache[key] = resolved ?: ""
+        boundedPut(encryptedThumbPathCache, key, resolved ?: "")
+        if (resolved != null) {
+            boundedPut(verifiedThumbPaths, resolved, true)
+        }
         return resolved
     }
 
     fun deleteThumbnail(chatId: Long, messageId: Long) {
-        encryptedThumbPathCache[chatId to messageId] = ""
+        boundedPut(encryptedThumbPathCache, chatId to messageId, "")
         val encFile = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
+        verifiedThumbPaths.remove(encFile.absolutePath)
         runCatching { decryptedThumbCache.remove(encFile.absolutePath) }
         if (encFile.exists()) {
             runCatching { encFile.delete() }
@@ -334,7 +349,10 @@ class MediaThumbnailCache @Inject constructor(
         runCatching {
             thumbsDir.listFiles { _, name ->
                 name.startsWith("${chatId}_${messageId}.") || name.startsWith("${chatId}_${messageId}_")
-            }?.forEach { f -> runCatching { f.delete() } }
+            }?.forEach { f ->
+                verifiedThumbPaths.remove(f.absolutePath)
+                runCatching { f.delete() }
+            }
         }
     }
 
@@ -471,32 +489,33 @@ class MediaThumbnailCache @Inject constructor(
         encBackfillInFlight[key]?.let { existing ->
             return existing.await()
         }
-        val deferred = CompletableDeferred<String?>()
-        val race = encBackfillInFlight.putIfAbsent(key, deferred)
-        if (race != null) {
-            return race.await()
-        }
-        return try {
-            val resolved = withContext(dispatchers.io) {
-                backfillEncryptedThumbFromContent(entity, innerName, bucket)
+        val taskRef = AtomicReference<Deferred<String?>?>()
+        val task = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val resolved = backfillEncryptedThumbFromContent(entity, innerName, bucket)
+                if (resolved == null) {
+                    boundedPutFailure(encBackfillFailedAtMs, key, System.currentTimeMillis())
+                } else {
+                    encBackfillFailedAtMs.remove(key)
+                }
+                resolved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                boundedPutFailure(encBackfillFailedAtMs, key, System.currentTimeMillis())
+                null
+            } finally {
+                taskRef.get()?.let { encBackfillInFlight.remove(key, it) }
             }
-            if (resolved == null) {
-                encBackfillFailedAtMs[key] = System.currentTimeMillis()
-            } else {
-                encBackfillFailedAtMs.remove(key)
-            }
-            deferred.complete(resolved)
-            resolved
-        } catch (e: CancellationException) {
-            deferred.cancel(e)
-            throw e
-        } catch (t: Throwable) {
-            encBackfillFailedAtMs[key] = System.currentTimeMillis()
-            deferred.complete(null)
-            null
-        } finally {
-            encBackfillInFlight.remove(key, deferred)
         }
+        taskRef.set(task)
+        val active = encBackfillInFlight.putIfAbsent(key, task) ?: task
+        if (active === task) {
+            task.start()
+        } else {
+            task.cancel()
+        }
+        return active.await()
     }
 
     private suspend fun backfillEncryptedThumbFromContent(
@@ -601,37 +620,40 @@ class MediaThumbnailCache @Inject constructor(
         encInFlight[key]?.let { existing ->
             return@withContext existing.await()
         }
-        val deferred = CompletableDeferred<String?>()
-        val race = encInFlight.putIfAbsent(key, deferred)
-        if (race != null) {
-            return@withContext race.await()
-        }
-        try {
-            val path = fastThumbSemaphore.withPermit {
-                val bytes = withTimeoutOrNull(15_000L) {
-                    cloudSyncManager.restoreEncryptedThumbBytes(chatId, messageId)
-                } ?: return@withPermit null
-                saveEncryptedThumbnailBytes(chatId, messageId, bytes)
+        val taskRef = AtomicReference<Deferred<String?>?>()
+        val task = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val path = fastThumbSemaphore.withPermit {
+                    val bytes = withTimeoutOrNull(15_000L) {
+                        cloudSyncManager.restoreEncryptedThumbBytes(chatId, messageId)
+                    } ?: return@withPermit null
+                    saveEncryptedThumbnailBytes(chatId, messageId, bytes)
+                }
+                if (path != null) {
+                    encFailedAtMs.remove(key)
+                    enqueueDbThumbUpdate(chatId, messageId, path)
+                    _thumbnailReady.tryEmit(key)
+                } else {
+                    boundedPutFailure(encFailedAtMs, key, System.currentTimeMillis())
+                }
+                path
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                boundedPutFailure(encFailedAtMs, key, System.currentTimeMillis())
+                null
+            } finally {
+                taskRef.get()?.let { encInFlight.remove(key, it) }
             }
-            if (path != null) {
-                encFailedAtMs.remove(key)
-                enqueueDbThumbUpdate(chatId, messageId, path)
-                _thumbnailReady.tryEmit(key)
-            } else {
-                encFailedAtMs[key] = System.currentTimeMillis()
-            }
-            deferred.complete(path)
-            path
-        } catch (e: CancellationException) {
-            deferred.cancel(e)
-            throw e
-        } catch (_: Throwable) {
-            encFailedAtMs[key] = System.currentTimeMillis()
-            deferred.complete(null)
-            null
-        } finally {
-            encInFlight.remove(key, deferred)
         }
+        taskRef.set(task)
+        val active = encInFlight.putIfAbsent(key, task) ?: task
+        if (active === task) {
+            task.start()
+        } else {
+            task.cancel()
+        }
+        active.await()
     }
 
     private fun decodeZipPreviewCollage(zipPath: String, password: String?): Bitmap? {
@@ -677,7 +699,8 @@ class MediaThumbnailCache @Inject constructor(
         return runCatching {
             val out = File(encryptedThumbsDir, "${chatId}_${messageId}$ENCRYPTED_THUMB_EXT")
             out.writeBytes(encryptedBytes)
-            encryptedThumbPathCache[chatId to messageId] = out.absolutePath
+            boundedPut(encryptedThumbPathCache, chatId to messageId, out.absolutePath)
+            boundedPut(verifiedThumbPaths, out.absolutePath, true)
             maybeEvictDiskCache()
             out.absolutePath
         }.getOrNull()
@@ -726,32 +749,35 @@ class MediaThumbnailCache @Inject constructor(
             return existing.await()
         }
 
-        val deferred = CompletableDeferred<String?>()
-        val race = inFlight.putIfAbsent(key, deferred)
-        if (race != null) {
-            return race.await()
-        }
-
-        return try {
-            val resolved = resolveThumbnailInternal(entity)
-            if (resolved == null) {
-                failedAtMs[key] = System.currentTimeMillis()
-            } else {
-                failedAtMs.remove(key)
-                _thumbnailReady.tryEmit(key)
+        val taskRef = AtomicReference<Deferred<String?>?>()
+        val task = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val resolved = resolveThumbnailInternal(entity)
+                if (resolved == null) {
+                    boundedPutFailure(failedAtMs, key, System.currentTimeMillis())
+                } else {
+                    failedAtMs.remove(key)
+                    boundedPut(verifiedThumbPaths, resolved, true)
+                    _thumbnailReady.tryEmit(key)
+                }
+                resolved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                boundedPutFailure(failedAtMs, key, System.currentTimeMillis())
+                null
+            } finally {
+                taskRef.get()?.let { inFlight.remove(key, it) }
             }
-            deferred.complete(resolved)
-            resolved
-        } catch (e: CancellationException) {
-            deferred.cancel(e)
-            throw e
-        } catch (t: Throwable) {
-            failedAtMs[key] = System.currentTimeMillis()
-            deferred.complete(null)
-            null
-        } finally {
-            inFlight.remove(key, deferred)
         }
+        taskRef.set(task)
+        val active = inFlight.putIfAbsent(key, task) ?: task
+        if (active === task) {
+            task.start()
+        } else {
+            task.cancel()
+        }
+        return active.await()
     }
 
     private suspend fun resolveThumbnailInternal(entity: FileCacheEntity): String? = withContext(dispatchers.io) {
@@ -1240,7 +1266,25 @@ class MediaThumbnailCache @Inject constructor(
         private const val LRU_TOUCH_INTERVAL_MS = 3_600_000L
         private const val DECRYPTED_MEM_CACHE_BYTES = 8 * 1024 * 1024
         private const val MAX_CACHED_SINGLE_THUMB_BYTES = 2 * 1024 * 1024
+        private const val MAX_AUX_CACHE_ENTRIES = 2_000
         private val PDF_RENDER_LOCK = Any()
+
+        private fun <K, V> boundedPut(map: ConcurrentHashMap<K, V>, key: K, value: V) {
+            if (map.size >= MAX_AUX_CACHE_ENTRIES && !map.containsKey(key)) {
+                map.clear()
+            }
+            map[key] = value
+        }
+
+        private fun <K> boundedPutFailure(map: ConcurrentHashMap<K, Long>, key: K, nowMs: Long) {
+            if (map.size >= MAX_AUX_CACHE_ENTRIES && !map.containsKey(key)) {
+                map.entries.removeIf { nowMs - it.value >= FAIL_COOLDOWN_MS }
+                if (map.size >= MAX_AUX_CACHE_ENTRIES) {
+                    map.clear()
+                }
+            }
+            map[key] = nowMs
+        }
 
         internal fun evictOldestFilesToCap(
             dirs: List<File>,

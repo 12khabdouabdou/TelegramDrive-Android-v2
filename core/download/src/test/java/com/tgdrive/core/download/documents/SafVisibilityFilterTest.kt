@@ -92,4 +92,12 @@ class SafVisibilityFilterTest {
         assertThat(policy.isDraftPathContained(draftsRoot, goodDraft)).isTrue()
         assertThat(policy.isDraftPathContained(draftsRoot, traversalDraft)).isFalse()
     }
+
+    @Test
+    fun `buildSafFtsQuery strips metacharacters and builds prefix tokens`() {
+        val provider = TelegramDocumentsProvider()
+        assertThat(provider.buildSafFtsQuery("   ")).isNull()
+        assertThat(provider.buildSafFtsQuery("\"*^():")).isNull()
+        assertThat(provider.buildSafFtsQuery("invoice \"2026\"-tax")).isEqualTo("invoice* 2026* tax*")
+    }
 }

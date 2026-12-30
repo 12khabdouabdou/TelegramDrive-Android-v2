@@ -491,6 +491,12 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_trash_entries_chat_id ON trash_entries(chat_id)")
+        }
+    }
+
     internal fun installColumnScopedFileCacheFtsTriggers(db: SupportSQLiteDatabase) {
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_BEFORE_UPDATE`")
         db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_file_cache_fts_AFTER_UPDATE`")
@@ -520,6 +526,7 @@ object DatabaseModule {
         MIGRATION_10_11,
         MIGRATION_11_12,
         MIGRATION_12_13,
+        MIGRATION_13_14,
     )
 
     internal val OPTIMIZATION_CALLBACK = object : RoomDatabase.Callback() {

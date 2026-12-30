@@ -766,4 +766,93 @@ class TgDriveDatabaseTest {
         assertThat(folderRows).hasSize(1)
         assertThat(folderRows.single().telegramMessageId).isEqualTo(20L)
     }
+
+    @Test
+    fun `migration 13 to 14 creates index_trash_entries_chat_id`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val rawDb = android.database.sqlite.SQLiteDatabase.create(null)
+        try {
+            rawDb.execSQL(
+                "CREATE TABLE trash_entries (" +
+                    "message_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, file_name TEXT NOT NULL, " +
+                    "file_size INTEGER NOT NULL, mime_type TEXT, thumbnail_path TEXT, " +
+                    "remote_id TEXT NOT NULL, original_date INTEGER NOT NULL, " +
+                    "is_starred INTEGER NOT NULL, deleted_at INTEGER NOT NULL, " +
+                    "PRIMARY KEY(message_id, chat_id))",
+            )
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+                .create(
+                    androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                        .name("mig_13_14_test.db")
+                        .callback(
+                            object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(13) {
+                                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                                    db.execSQL(
+                                        "CREATE TABLE trash_entries (" +
+                                            "message_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, file_name TEXT NOT NULL, " +
+                                            "file_size INTEGER NOT NULL, mime_type TEXT, thumbnail_path TEXT, " +
+                                            "remote_id TEXT NOT NULL, original_date INTEGER NOT NULL, " +
+                                            "is_starred INTEGER NOT NULL, deleted_at INTEGER NOT NULL, " +
+                                            "PRIMARY KEY(message_id, chat_id))",
+                                    )
+                                }
+
+                                override fun onUpgrade(
+                                    db: androidx.sqlite.db.SupportSQLiteDatabase,
+                                    oldVersion: Int,
+                                    newVersion: Int,
+                                ) = Unit
+                            },
+                        )
+                        .build(),
+                )
+            val writable = supportDb.writableDatabase
+            try {
+                com.tgdrive.core.db.di.DatabaseModule.MIGRATION_13_14.migrate(writable)
+                val indexes = mutableListOf<String>()
+                writable.query("PRAGMA index_list('trash_entries')").use { c ->
+                    val nameIdx = c.getColumnIndexOrThrow("name")
+                    while (c.moveToNext()) {
+                        indexes += c.getString(nameIdx)
+                    }
+                }
+                assertThat(indexes).contains("index_trash_entries_chat_id")
+            } finally {
+                supportDb.close()
+                ctx.deleteDatabase("mig_13_14_test.db")
+            }
+        } finally {
+            rawDb.close()
+        }
+    }
+
+    @Test
+    fun `FaceClusterDao replaceForMedia atomically replaces rows and SyncedFileDao deleteByMessageIdsChunked handles over 500 ids`() =
+        runTest {
+            db.faceClusterDao().insertAll(
+                listOf(FaceClusterEntity(clusterId = "old", clusterName = "Old", chatId = 10L, messageId = 5L, embeddingCsv = "0.1")),
+            )
+            db.faceClusterDao().replaceForMedia(
+                chatId = 10L,
+                messageId = 5L,
+                entities = listOf(FaceClusterEntity(clusterId = "new", clusterName = "New", chatId = 10L, messageId = 5L, embeddingCsv = "0.2")),
+            )
+            val replaced = db.faceClusterDao().getForMedia(10L, 5L)
+            assertThat(replaced.map { it.clusterId }).containsExactly("new")
+
+            val rows = (1L..550L).map { id ->
+                SyncedFileEntity(
+                    localPath = "/dcim/f_$id.jpg",
+                    telegramMessageId = id,
+                    sha256 = null,
+                    size = 10L,
+                    syncedAt = id,
+                    folderId = null,
+                )
+            }
+            db.syncedFileDao().upsertAll(rows)
+            val deleted = db.syncedFileDao().deleteByMessageIdsChunked((1L..550L).toList())
+            assertThat(deleted).isEqualTo(550)
+            assertThat(db.syncedFileDao().getAll()).isEmpty()
+        }
 }

@@ -417,6 +417,15 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         return cursor
     }
 
+    internal fun buildSafFtsQuery(raw: String): String? {
+        val tokens = raw.trim()
+            .split(Regex("""[^\p{L}\p{N}_]+"""))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        return tokens.joinToString(" ") { "$it*" }
+    }
+
     override fun querySearchDocuments(
         rootId: String,
         query: String,
@@ -435,7 +444,14 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 val folders = ep.folderDao().getAll()
                 val foldersByChat = folders.associateBy { it.channelId }
                 val vaultChatIds = folders.filter { it.isVault }.mapTo(HashSet()) { it.channelId }
-                val matches = ep.fileCacheDao().getAll().asSequence()
+                val ftsQuery = buildSafFtsQuery(query)
+                val candidates = if (ftsQuery != null) {
+                    runCatching { ep.fileCacheDao().searchFts(ftsQuery, 250) }
+                        .getOrElse { ep.fileCacheDao().getAll() }
+                } else {
+                    ep.fileCacheDao().getAll()
+                }
+                val matches = candidates.asSequence()
                     .filter { !SafVisibilityFilter.isHiddenFile(it, trashedIds, vaultChatIds, lockedChatIds) }
                     .filter {
                         it.fileName.lowercase(Locale.US).contains(q) ||

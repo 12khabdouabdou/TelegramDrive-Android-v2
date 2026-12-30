@@ -298,6 +298,8 @@ class VideoPlayerViewModel @Inject constructor(
                 mimeType = "image/jpeg",
             )
             if (saved != null) outName else null
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.w("VideoPlayerViewModel: saveCroppedCopy failed", t)
             null

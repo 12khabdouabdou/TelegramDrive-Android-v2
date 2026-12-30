@@ -92,6 +92,8 @@ class FolderScanner @Inject constructor(
                 permissionLost = true,
                 scanError = "Folder permission lost",
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.w("FolderScanner: fromTreeUri threw for $folderUri", t)
             return@withContext FolderScanResult(
@@ -154,6 +156,8 @@ class FolderScanner @Inject constructor(
                         }
                     }
                     return@withPermit true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
                     Log.w("FolderScanner: cursor query failed at depth $depth", t)
                     synchronized(scanLock) {
@@ -270,6 +274,8 @@ class FolderScanner @Inject constructor(
                     scanError = "Folder permission lost"
                 }
                 return
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 Log.w("FolderScanner: listFiles failed at depth $depth", t)
                 if (depth == 0) scanError = t.message ?: "Scan failed"
@@ -316,6 +322,8 @@ class FolderScanner @Inject constructor(
                             ),
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     errorCount++
                 }

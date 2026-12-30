@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.tgdrive.core.db.entity.FaceClusterEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -32,6 +33,14 @@ interface FaceClusterDao {
 
     @Query("DELETE FROM face_clusters WHERE chat_id = :chatId AND message_id = :messageId")
     suspend fun deleteForMedia(chatId: Long, messageId: Long)
+
+    @Transaction
+    suspend fun replaceForMedia(chatId: Long, messageId: Long, entities: List<FaceClusterEntity>) {
+        deleteForMedia(chatId, messageId)
+        if (entities.isNotEmpty()) {
+            insertAll(entities)
+        }
+    }
 
     @Query("DELETE FROM face_clusters")
     suspend fun clear()

@@ -162,7 +162,8 @@ class HomeViewModel
         val zipPreviewLoading: StateFlow<Boolean> = _zipPreviewLoading.asStateFlow()
         private var zipInspectJob: Job? = null
         private val refreshFoldersMutex = Mutex()
-        private val warmedThumbKeys = HashSet<Pair<Long, Long>>()
+        private var dashboardRefreshJob: Job? = null
+        private val warmedThumbKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
 
         private val decryptFlow = DecryptFlowCoordinator(
             scope = viewModelScope,
@@ -342,7 +343,8 @@ class HomeViewModel
         }
 
         fun refreshDashboard() {
-            viewModelScope.launch(dispatchers.io) {
+            dashboardRefreshJob?.cancel()
+            dashboardRefreshJob = viewModelScope.launch(dispatchers.io) {
                 try {
                     val aggregates = fileCacheDao.perChatAggregates()
                     val folderSizes = aggregates.associate { it.chatId to it.totalBytes }
@@ -391,6 +393,9 @@ class HomeViewModel
                         offlineFiles = offline,
                     )
 
+                    if (warmedThumbKeys.size > 1_000) {
+                        warmedThumbKeys.clear()
+                    }
                     val toWarm = (starred + recent)
                         .distinctBy { it.chatId to it.messageId }
                         .filter { mediaThumbnailCache.needsThumbnailUpgrade(it.thumbnailPath) }

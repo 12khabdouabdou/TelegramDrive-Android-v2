@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -139,7 +140,7 @@ class GlobalSearchViewModel
         private val _hasSavedBackupPassphrase = MutableStateFlow(false)
         val hasSavedBackupPassphrase: StateFlow<Boolean> = _hasSavedBackupPassphrase.asStateFlow()
 
-        private val _passphraseFingerprint = MutableStateFlow(backupCrypto.passphraseFingerprint())
+        private val _passphraseFingerprint = MutableStateFlow<String?>(null)
         val passphraseFingerprint: StateFlow<String?> = _passphraseFingerprint.asStateFlow()
 
         private val _snackbar = MutableStateFlow<String?>(null)
@@ -176,7 +177,8 @@ class GlobalSearchViewModel
 
         private var searchJob: Job? = null
         private var audioWaitJob: Job? = null
-        private val attemptedThumbKeys = HashSet<Pair<Long, Long>>()
+        private val snapshotMutex = kotlinx.coroutines.sync.Mutex()
+        private val attemptedThumbKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
 
         init {
             viewModelScope.launch(dispatchers.io) {
@@ -191,6 +193,9 @@ class GlobalSearchViewModel
                     _hasSavedBackupPassphrase.value = runCatching {
                         backupCrypto.hasVaultPassphrase()
                     }.getOrDefault(false)
+                    _passphraseFingerprint.value = runCatching {
+                        backupCrypto.passphraseFingerprint()
+                    }.getOrNull()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {}
@@ -239,7 +244,7 @@ class GlobalSearchViewModel
             }
         }
 
-        private suspend fun refreshLocalSnapshot() {
+        private suspend fun refreshLocalSnapshot() = snapshotMutex.withLock {
             val trashedKeys = runCatching {
                 trashEntryDao.getAll().mapTo(HashSet()) { it.chatId to it.messageId }
             }.getOrDefault(emptySet())
@@ -532,6 +537,9 @@ class GlobalSearchViewModel
         }
 
         private fun warmSearchThumbnails(hits: List<SmartSearchHit>) {
+            if (attemptedThumbKeys.size > 2_000) {
+                attemptedThumbKeys.clear()
+            }
             val candidates = hits
                 .filterIsInstance<SmartSearchHit.CloudFileHit>()
                 .map { it.entity }

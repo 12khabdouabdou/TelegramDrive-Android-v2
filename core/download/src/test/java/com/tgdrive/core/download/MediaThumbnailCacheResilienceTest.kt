@@ -223,4 +223,42 @@ class MediaThumbnailCacheResilienceTest {
             assertThat(File(resolved).readBytes()).isEqualTo(byteArrayOf(11, 22, 33))
             coVerify(exactly = 0) { telegramClient.downloadFile("rem_enc_450", any()) }
         }
+
+    @Test
+    fun `cancelling one caller of ensureThumbnail does not cancel sibling caller`() =
+        runTest {
+            val cache = newCache(testScheduler)
+            val validThumb = File(tempDir, "shared_777.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+            val entity =
+                FileCacheEntity(
+                    messageId = 777L,
+                    chatId = 10L,
+                    fileName = "shared.jpg",
+                    fileSize = 2048L,
+                    mimeType = "image/jpeg",
+                    thumbnailPath = null,
+                    remoteId = "rem_777",
+                    date = 1_000L,
+                )
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<String?>()
+            coEvery { telegramClient.requestMessageThumbnail(10L, 777L) } coAnswers {
+                started.complete(Unit)
+                gate.await()
+            }
+
+            val callerA = async { cache.ensureThumbnail(entity) }
+            val callerB = async { cache.ensureThumbnail(entity) }
+            started.await()
+            runCurrent()
+
+            callerA.cancel()
+            runCurrent()
+            assertThat(callerA.isCancelled).isTrue()
+            assertThat(callerB.isActive).isTrue()
+
+            gate.complete(validThumb.absolutePath)
+            assertThat(callerB.await()).isEqualTo(validThumb.absolutePath)
+            coVerify(exactly = 1) { telegramClient.requestMessageThumbnail(10L, 777L) }
+        }
 }

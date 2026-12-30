@@ -228,228 +228,151 @@ class AutoBackupViewModel @Inject constructor(
         }
     }
 
-    fun toggleEnabled(enabled: Boolean) {
+    private fun launchSafe(tag: String, block: suspend () -> Unit) {
         viewModelScope.launch(dispatchers.io) {
             try {
-                preferences.update {
-                    if (enabled) it.copy(backupEnabled = true)
-                    else it.copy(backupEnabled = false, backupPaused = false)
-                }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: toggleEnabled failed", t) }
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("AutoBackup: $tag failed", t)
+            }
         }
     }
 
-    fun setPaused(paused: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.copy(backupPaused = paused) }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: setPaused failed", t) }
+    fun toggleEnabled(enabled: Boolean) = launchSafe("toggleEnabled") {
+        preferences.update {
+            if (enabled) it.copy(backupEnabled = true)
+            else it.copy(backupEnabled = false, backupPaused = false)
+        }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun setPaused(paused: Boolean) = launchSafe("setPaused") {
+        preferences.update { it.copy(backupPaused = paused) }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun addFolderUri(uri: String) = launchSafe("addFolderUri") {
+        preferences.update { it.copy(backupFolderUris = it.backupFolderUris + uri) }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun removeFolderUri(uri: String) = launchSafe("removeFolderUri") {
+        preferences.update {
+            it.withFolderTarget(uri, null).copy(
+                backupFolderUris = it.backupFolderUris - uri,
+                backupEncryptedFolderUris = it.backupEncryptedFolderUris - uri,
+            )
+        }
+        _pendingPreviews.update { it - uri }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun toggleFolderEncrypted(uri: String) = launchSafe("toggleFolderEncrypted") {
+        preferences.update { cur ->
+            val next = if (uri in cur.backupEncryptedFolderUris) {
+                cur.backupEncryptedFolderUris - uri
+            } else {
+                cur.backupEncryptedFolderUris + uri
+            }
+            cur.copy(backupEncryptedFolderUris = next)
         }
     }
 
-    fun addFolderUri(uri: String) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.copy(backupFolderUris = it.backupFolderUris + uri) }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: addFolderUri failed", t) }
+    fun setFolderTarget(folderUri: String, targetFolderId: Long?) = launchSafe("setFolderTarget") {
+        preferences.update { it.withFolderTarget(folderUri, targetFolderId) }
+    }
+
+    fun setTargetFolder(folderId: Long) = launchSafe("setTargetFolder") {
+        preferences.update { it.copy(backupTargetFolderId = folderId) }
+    }
+
+    fun setSchedule(schedule: BackupSchedule) = launchSafe("setSchedule") {
+        preferences.update { it.copy(backupSchedule = schedule) }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun setScheduleTime(hour: Int, minute: Int) = launchSafe("setScheduleTime") {
+        preferences.update {
+            it.copy(
+                backupScheduleHour = hour.coerceIn(0, 23),
+                backupScheduleMinute = minute.coerceIn(0, 59),
+            )
+        }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun setWifiOnly(v: Boolean) = launchSafe("setWifiOnly") {
+        preferences.update { it.copy(backupWifiOnly = v) }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun setCellularDailyLimitMb(limitMb: Int) = launchSafe("setCellularDailyLimitMb") {
+        preferences.update { it.copy(backupCellularDailyLimitMb = limitMb.coerceAtLeast(0)) }
+    }
+
+    fun setSkipVideosOnCellular(v: Boolean) = launchSafe("setSkipVideosOnCellular") {
+        preferences.update { it.copy(backupSkipVideosOnCellular = v) }
+    }
+
+    fun setChargingOnly(v: Boolean) = launchSafe("setChargingOnly") {
+        preferences.update { it.copy(backupChargingOnly = v) }
+        scheduler.rescheduleIfEnabled()
+    }
+
+    fun setMinBatteryPercent(percent: Int) = launchSafe("setMinBatteryPercent") {
+        preferences.update { it.copy(backupMinBatteryPercent = percent.coerceIn(5, 80)) }
+    }
+
+    fun setUploadOrder(order: BackupUploadOrder) = launchSafe("setUploadOrder") {
+        preferences.update { it.copy(backupUploadOrder = order) }
+    }
+
+    fun setMediaFilter(filter: BackupMediaFilter) = launchSafe("setMediaFilter") {
+        preferences.update { it.copy(backupMediaFilter = filter) }
+    }
+
+    fun setQuality(quality: BackupQuality) = launchSafe("setQuality") {
+        preferences.update { it.copy(backupQuality = quality) }
+    }
+
+    fun setOnlyNewAfterNow(enabled: Boolean) = launchSafe("setOnlyNewAfterNow") {
+        preferences.update {
+            it.copy(backupOnlyNewAfterMs = if (enabled) System.currentTimeMillis() else 0L)
         }
     }
 
-    fun removeFolderUri(uri: String) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update {
-                    it.withFolderTarget(uri, null).copy(
-                        backupFolderUris = it.backupFolderUris - uri,
-                        backupEncryptedFolderUris = it.backupEncryptedFolderUris - uri,
-                    )
-                }
-                _pendingPreviews.update { it - uri }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: removeFolderUri failed", t) }
-        }
+    fun setMaxFileSizeMb(maxMb: Int) = launchSafe("setMaxFileSizeMb") {
+        preferences.update { it.copy(backupMaxFileSizeMb = maxMb.coerceAtLeast(0)) }
     }
 
-    fun toggleFolderEncrypted(uri: String) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { cur ->
-                    val next = if (uri in cur.backupEncryptedFolderUris) {
-                        cur.backupEncryptedFolderUris - uri
-                    } else {
-                        cur.backupEncryptedFolderUris + uri
-                    }
-                    cur.copy(backupEncryptedFolderUris = next)
-                }
-            } catch (t: Throwable) { Log.w("AutoBackup: toggleFolderEncrypted failed", t) }
-        }
+    fun setAutoOrganizeByDate(v: Boolean) = launchSafe("setAutoOrganizeByDate") {
+        preferences.update { it.copy(backupAutoOrganizeByDate = v) }
     }
 
-    fun setFolderTarget(folderUri: String, targetFolderId: Long?) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.withFolderTarget(folderUri, targetFolderId) }
-            } catch (t: Throwable) { Log.w("AutoBackup: setFolderTarget failed", t) }
-        }
+    fun setStrict(v: Boolean) = launchSafe("setStrict") {
+        preferences.update { it.copy(backupStrictMode = v) }
     }
 
-    fun setTargetFolder(folderId: Long) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupTargetFolderId = folderId) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setTargetFolder failed", t) }
-        }
+    fun setDeleteAfter(v: Boolean) = launchSafe("setDeleteAfter") {
+        preferences.update { it.copy(backupDeleteAfterUpload = v) }
     }
 
-    fun setSchedule(schedule: BackupSchedule) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.copy(backupSchedule = schedule) }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: setSchedule failed", t) }
-        }
+    fun setZipFolders(v: Boolean) = launchSafe("setZipFolders") {
+        preferences.update { it.copy(backupZipFolders = v) }
     }
 
-    fun setScheduleTime(hour: Int, minute: Int) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update {
-                    it.copy(
-                        backupScheduleHour = hour.coerceIn(0, 23),
-                        backupScheduleMinute = minute.coerceIn(0, 59),
-                    )
-                }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: setScheduleTime failed", t) }
-        }
+    fun setZipIncremental(v: Boolean) = launchSafe("setZipIncremental") {
+        preferences.update { it.copy(backupZipIncremental = v) }
     }
 
-    fun setWifiOnly(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.copy(backupWifiOnly = v) }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: setWifiOnly failed", t) }
-        }
+    fun setExcludePatterns(v: String) = launchSafe("setExcludePatterns") {
+        preferences.update { it.copy(backupExcludePatterns = v) }
     }
 
-    fun setCellularDailyLimitMb(limitMb: Int) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupCellularDailyLimitMb = limitMb.coerceAtLeast(0)) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setCellularDailyLimitMb failed", t) }
-        }
-    }
-
-    fun setSkipVideosOnCellular(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupSkipVideosOnCellular = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setSkipVideosOnCellular failed", t) }
-        }
-    }
-
-    fun setChargingOnly(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update { it.copy(backupChargingOnly = v) }
-                scheduler.rescheduleIfEnabled()
-            } catch (t: Throwable) { Log.w("AutoBackup: setChargingOnly failed", t) }
-        }
-    }
-
-    fun setMinBatteryPercent(percent: Int) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupMinBatteryPercent = percent.coerceIn(5, 80)) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setMinBatteryPercent failed", t) }
-        }
-    }
-
-    fun setUploadOrder(order: BackupUploadOrder) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupUploadOrder = order) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setUploadOrder failed", t) }
-        }
-    }
-
-    fun setMediaFilter(filter: BackupMediaFilter) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupMediaFilter = filter) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setMediaFilter failed", t) }
-        }
-    }
-
-    fun setQuality(quality: BackupQuality) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupQuality = quality) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setQuality failed", t) }
-        }
-    }
-
-    fun setOnlyNewAfterNow(enabled: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                preferences.update {
-                    it.copy(backupOnlyNewAfterMs = if (enabled) System.currentTimeMillis() else 0L)
-                }
-            } catch (t: Throwable) { Log.w("AutoBackup: setOnlyNewAfterNow failed", t) }
-        }
-    }
-
-    fun setMaxFileSizeMb(maxMb: Int) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupMaxFileSizeMb = maxMb.coerceAtLeast(0)) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setMaxFileSizeMb failed", t) }
-        }
-    }
-
-    fun setAutoOrganizeByDate(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupAutoOrganizeByDate = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setAutoOrganizeByDate failed", t) }
-        }
-    }
-
-    fun setStrict(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupStrictMode = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setStrict failed", t) }
-        }
-    }
-
-    fun setDeleteAfter(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupDeleteAfterUpload = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setDeleteAfter failed", t) }
-        }
-    }
-
-    fun setZipFolders(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupZipFolders = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setZipFolders failed", t) }
-        }
-    }
-
-    fun setZipIncremental(v: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupZipIncremental = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setZipIncremental failed", t) }
-        }
-    }
-
-    fun setExcludePatterns(v: String) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupExcludePatterns = v) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setExcludePatterns failed", t) }
-        }
-    }
-
-    fun setEncryptAll(enabled: Boolean) {
-        viewModelScope.launch(dispatchers.io) {
-            try { preferences.update { it.copy(backupEncryptAll = enabled) } }
-            catch (t: Throwable) { Log.w("AutoBackup: setEncryptAll failed", t) }
-        }
+    fun setEncryptAll(enabled: Boolean) = launchSafe("setEncryptAll") {
+        preferences.update { it.copy(backupEncryptAll = enabled) }
     }
 
     suspend fun saveVaultPassphrase(
@@ -498,12 +421,8 @@ class AutoBackupViewModel @Inject constructor(
         registry.finish()
     }
 
-    fun recoverStaleRunningLogs() {
-        viewModelScope.launch(dispatchers.io) {
-            try {
-                val n = syncLogDao.markRunningAsCancelled(System.currentTimeMillis())
-                if (n > 0) Log.i("AutoBackup: recovered $n stale RUNNING sync_log row(s)")
-            } catch (t: Throwable) { Log.w("AutoBackup: recoverStaleRunningLogs failed", t) }
-        }
+    fun recoverStaleRunningLogs() = launchSafe("recoverStaleRunningLogs") {
+        val n = syncLogDao.markRunningAsCancelled(System.currentTimeMillis())
+        if (n > 0) Log.i("AutoBackup: recovered $n stale RUNNING sync_log row(s)")
     }
 }

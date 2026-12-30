@@ -48,7 +48,7 @@ import com.tgdrive.core.db.entity.ZipEntryFtsEntity
         SmartRuleEntity::class,
         PinnedSmartFolderEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class TgDriveDatabase : RoomDatabase() {

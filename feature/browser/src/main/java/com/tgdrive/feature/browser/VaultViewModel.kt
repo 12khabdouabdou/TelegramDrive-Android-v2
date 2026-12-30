@@ -137,8 +137,8 @@ class VaultViewModel @Inject constructor(
     private val _biometricRequired = MutableStateFlow(false)
     private val _isUnlocked = MutableStateFlow(false)
     private val _ready = MutableStateFlow(false)
-    private val _passphraseFingerprint = MutableStateFlow(backupCrypto.passphraseFingerprint())
-    private val _hasVaultPassphrase = MutableStateFlow(backupCrypto.hasVaultPassphrase())
+    private val _passphraseFingerprint = MutableStateFlow<String?>(null)
+    private val _hasVaultPassphrase = MutableStateFlow(false)
     private val _hasCloudVerifier = MutableStateFlow(false)
     private val _passphraseBusy = MutableStateFlow(false)
     private val _batchProgress = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -354,12 +354,14 @@ class VaultViewModel @Inject constructor(
             }
         }
         viewModelScope.launch(dispatchers.io) {
+            _hasVaultPassphrase.value = runCatching { backupCrypto.hasVaultPassphrase() }.getOrDefault(false)
+            _passphraseFingerprint.value = runCatching { backupCrypto.passphraseFingerprint() }.getOrNull()
             _hasCloudVerifier.value = runCatching { passVaultCloudVerifier.hasCloudVerifier() }.getOrDefault(false)
             refreshUnindexedAiCount()
         }
         viewModelScope.launch(dispatchers.io) {
             combine(
-                fileCacheDao.observeEncryptedVaultFiles().map { it.size }.distinctUntilChanged(),
+                fileCacheDao.observeEncryptedVaultCount().distinctUntilChanged(),
                 _isUnlocked,
                 _hasVaultPassphrase,
             ) { _, unlocked, hasPass -> unlocked && hasPass }

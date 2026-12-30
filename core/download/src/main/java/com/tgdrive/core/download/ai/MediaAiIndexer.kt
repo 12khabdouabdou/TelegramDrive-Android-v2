@@ -262,14 +262,18 @@ class MediaAiIndexer @Inject constructor(
             if (quality > 0f && !privateItem) {
                 runCatching { fileCacheDao.updateQualityScore(entity.chatId, entity.messageId, quality) }
             }
-            val rawText = runCatching { recognizer.process(input).awaitResult().text }.getOrDefault("")
+            val rawText = runCatching { recognizer.process(input).awaitResult().text }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault("")
             val ocrClean = rawText
                 .replace(WHITESPACE_REGEX, " ")
                 .trim()
                 .take(MAX_OCR_CHARS)
 
             val visualTags = if (labeler != null) {
-                val labels = runCatching { labeler.process(input).awaitResult() }.getOrDefault(emptyList())
+                val labels = runCatching { labeler.process(input).awaitResult() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrDefault(emptyList())
                 labels
                     .sortedByDescending { it.confidence }
                     .map { it.text.trim().lowercase() }
@@ -290,7 +294,7 @@ class MediaAiIndexer @Inject constructor(
                         visualTags = visualTags,
                         faceDetector = faceDetector,
                     )
-                }
+                }.onFailure { if (it is CancellationException) throw it }
             }
 
             var lat: Double? = entity.exifLat
@@ -317,7 +321,7 @@ class MediaAiIndexer @Inject constructor(
                     localSourcePath = localFull,
                     triggerKind = SmartRulesEngine.TRIGGER_NEW_MEDIA,
                 )
-            }
+            }.onFailure { if (it is CancellationException) throw it }
             if (privateItem) {
                 if (backupCrypto.hasVaultPassphrase()) {
                     cloudSyncManager.noteVaultAiIndexChanged(
@@ -354,7 +358,9 @@ class MediaAiIndexer @Inject constructor(
         visualTags: List<String>,
         faceDetector: FaceDetector,
     ) {
-        val faces = runCatching { faceDetector.process(input).awaitResult() }.getOrDefault(emptyList())
+        val faces = runCatching { faceDetector.process(input).awaitResult() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
         val existing = faceClusterDao.getAll()
         val inserted = ArrayList<FaceClusterEntity>()
         val w = bmpWidth.coerceAtLeast(1).toFloat()
@@ -427,13 +433,14 @@ class MediaAiIndexer @Inject constructor(
         }
 
         if (inserted.isNotEmpty()) {
-            faceClusterDao.deleteForMedia(entity.chatId, entity.messageId)
-            faceClusterDao.insertAll(inserted)
+            faceClusterDao.replaceForMedia(entity.chatId, entity.messageId, inserted)
         }
     }
 
     suspend fun scanLocalExifLocations(excludedChatIds: Set<Long> = emptySet()): Int = withContext(dispatchers.io) {
-        val unlocked = runCatching { fileCacheDao.getAllUnlocked() }.getOrDefault(emptyList())
+        val unlocked = runCatching { fileCacheDao.getAllUnlocked() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
         var updated = 0
         for (entity in unlocked) {
             if (entity.chatId in excludedChatIds) continue
@@ -476,7 +483,7 @@ class MediaAiIndexer @Inject constructor(
                         exifLng = lng,
                     )
                     if (foundNewCoords) updated++
-                }
+                }.onFailure { if (it is CancellationException) throw it }
             }
         }
         updated

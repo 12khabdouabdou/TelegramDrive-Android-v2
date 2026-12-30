@@ -396,6 +396,7 @@ class BackupOrchestrator @Inject constructor(
             val dupIndexByChat = mutableMapOf<Long, DuplicateDetector.ChatDuplicateIndex>()
             val toUploadByUri = LinkedHashMap<String, List<LocalFile>>()
             val toUpload = mutableListOf<LocalFile>()
+            val cachedCaptureMsByPath = HashMap<String, Long>()
             var totalSkippedCount = filesSkipped
 
             val urisByTargetPref = folderUris.groupBy { uri ->
@@ -455,6 +456,9 @@ class BackupOrchestrator @Inject constructor(
                             captureTimestampMs = captureMs,
                         )
                         preCaptureMsByPath[item.absolutePath] = captureMs
+                        if (prefs.backupAutoOrganizeByDate) {
+                            cachedCaptureMsByPath[item.absolutePath] = captureMs
+                        }
                         preNormVpathByPath[item.absolutePath] = DuplicateDetector.normalizeVpath(destVpath)
                     }
                     val liveVpathByMsgId = dupIndex.allRows.associate {
@@ -825,11 +829,12 @@ class BackupOrchestrator @Inject constructor(
 
                                     val (fileTargetChatId, fileFolderDbId) = targetByPath[file.absolutePath]
                                         ?: (defaultTargetChatId to defaultTargetPrefId.takeIf { it > 0 })
-                                    val captureMs = stagingManager.extractCaptureTimestampMs(
-                                        uriStr = file.absolutePath,
-                                        mimeType = file.mimeType,
-                                        fallbackLastModified = file.lastModified,
-                                    )
+                                    val captureMs = cachedCaptureMsByPath[file.absolutePath]
+                                        ?: stagingManager.extractCaptureTimestampMs(
+                                            uriStr = file.absolutePath,
+                                            mimeType = file.mimeType,
+                                            fallbackLastModified = file.lastModified,
+                                        )
                                     val exifCoords = stagingManager.extractExifLatLng(
                                         uriStr = file.absolutePath,
                                         mimeType = file.mimeType,

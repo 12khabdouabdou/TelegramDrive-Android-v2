@@ -90,6 +90,16 @@ interface SyncedFileDao {
     @Query("DELETE FROM synced_files WHERE telegram_message_id IN (:messageIds)")
     suspend fun deleteByMessageIds(messageIds: List<Long>): Int
 
+    @androidx.room.Transaction
+    suspend fun deleteByMessageIdsChunked(messageIds: List<Long>): Int {
+        if (messageIds.isEmpty()) return 0
+        var total = 0
+        for (chunk in messageIds.distinct().chunked(500)) {
+            total += deleteByMessageIds(chunk)
+        }
+        return total
+    }
+
     @Query("SELECT * FROM synced_files ORDER BY synced_at DESC")
     fun observeAll(): Flow<List<SyncedFileEntity>>
 

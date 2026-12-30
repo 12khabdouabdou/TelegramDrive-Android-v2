@@ -1,9 +1,11 @@
 package com.tgdrive.core.download.sync
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.datastore.AppPreferences
+import com.tgdrive.core.db.TgDriveDatabase
 import com.tgdrive.core.db.dao.AlbumDao
 import com.tgdrive.core.db.dao.FileCacheDao
 import com.tgdrive.core.db.dao.FolderDao
@@ -63,6 +65,7 @@ class CloudSyncManager private constructor(
     private val backupCrypto: BackupCrypto,
     private val dispatchers: DispatchersProvider,
     private val syncOutboxDao: SyncOutboxDao?,
+    private val database: TgDriveDatabase?,
     @Suppress("UNUSED_PARAMETER") marker: Byte,
 ) {
     @Inject
@@ -79,6 +82,7 @@ class CloudSyncManager private constructor(
         backupCrypto: BackupCrypto,
         dispatchers: DispatchersProvider,
         syncOutboxDao: SyncOutboxDao,
+        database: TgDriveDatabase,
     ) : this(
         ctx = ctx,
         telegramClient = telegramClient,
@@ -92,6 +96,7 @@ class CloudSyncManager private constructor(
         backupCrypto = backupCrypto,
         dispatchers = dispatchers,
         syncOutboxDao = syncOutboxDao,
+        database = database,
         marker = 0,
     )
 
@@ -120,8 +125,12 @@ class CloudSyncManager private constructor(
         backupCrypto = backupCrypto,
         dispatchers = dispatchers,
         syncOutboxDao = null,
+        database = null,
         marker = 0,
     )
+
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        if (database != null) database.withTransaction(block) else block()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val mutex = Mutex()
@@ -920,6 +929,7 @@ class CloudSyncManager private constructor(
             try {
                 val systemChatId = resolveSystemChatId() ?: return@withLock false
                 val prefsSnap = runCatching { preferences.data.first() }.getOrNull()
+                val preloadedFiles = fileCacheDao.getAll()
 
                 val metaPull = downloadSnapshotIfChanged(
                     systemChatId = systemChatId,
@@ -934,14 +944,14 @@ class CloudSyncManager private constructor(
                 }
                 val mergedMeta = when (metaPull) {
                     is SnapshotPull.Loaded -> {
-                        CloudSyncCodec.mergeMeta(buildLocalMetaSnapshot(), metaPull.value).also {
-                            applyMergedMeta(it)
+                        CloudSyncCodec.mergeMeta(buildLocalMetaSnapshot(preloadedFiles), metaPull.value).also {
+                            applyMergedMeta(it, preloadedFiles)
                         }
                     }
-                    else -> buildLocalMetaSnapshot()
+                    else -> buildLocalMetaSnapshot(preloadedFiles)
                 }
                 val purgedTrash = purgeExpiredTrashLocked()
-                val snapshotToUpload = if (purgedTrash) buildLocalMetaSnapshot() else mergedMeta
+                val snapshotToUpload = if (purgedTrash) buildLocalMetaSnapshot(preloadedFiles) else mergedMeta
                 val uploadedMetaId = uploadSnapshot(
                     systemChatId = systemChatId,
                     fileName = CloudSyncCodec.META_SNAPSHOT_FILE,
@@ -961,11 +971,11 @@ class CloudSyncManager private constructor(
                 }
                 val mergedSearch = when (searchPull) {
                     is SnapshotPull.Loaded -> {
-                        CloudSyncCodec.mergeSearchIndex(buildLocalSearchSnapshot(), searchPull.value).also {
-                            applyMergedSearchIndex(it)
+                        CloudSyncCodec.mergeSearchIndex(buildLocalSearchSnapshot(preloadedFiles), searchPull.value).also {
+                            applyMergedSearchIndex(it, preloadedFiles)
                         }
                     }
-                    else -> buildLocalSearchSnapshot()
+                    else -> buildLocalSearchSnapshot(preloadedFiles)
                 }
                 val uploadedSearchId = uploadSnapshot(
                     systemChatId = systemChatId,
@@ -988,11 +998,11 @@ class CloudSyncManager private constructor(
                     }
                     val mergedVault = when (vaultPull) {
                         is SnapshotPull.Loaded -> {
-                            CloudSyncCodec.mergeVaultIndex(buildLocalVaultIndexSnapshot(), vaultPull.value).also {
-                                applyMergedVaultIndex(it)
+                            CloudSyncCodec.mergeVaultIndex(buildLocalVaultIndexSnapshot(preloadedFiles), vaultPull.value).also {
+                                applyMergedVaultIndex(it, preloadedFiles)
                             }
                         }
-                        else -> buildLocalVaultIndexSnapshot()
+                        else -> buildLocalVaultIndexSnapshot(preloadedFiles)
                     }
                     val encBytes = backupCrypto.encryptVaultBlob(CloudSyncCodec.encodeVaultIndexGzip(mergedVault))
                     if (encBytes != null && encBytes.isNotEmpty()) {
@@ -1204,8 +1214,10 @@ class CloudSyncManager private constructor(
         }
     }
 
-    private suspend fun buildLocalMetaSnapshot(): CloudSyncCodec.CloudMetaSnapshot {
-        val files = fileCacheDao.getAll()
+    private suspend fun buildLocalMetaSnapshot(
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ): CloudSyncCodec.CloudMetaSnapshot {
+        val files = preloadedFiles ?: fileCacheDao.getAll()
         val filesByKey = files.associateBy { it.chatId to it.messageId }
         val stars = files.filter { it.isStarred }.map { f ->
             localStarTimestamps[f.chatId to f.messageId]
@@ -1408,7 +1420,9 @@ class CloudSyncManager private constructor(
         )
     }
 
-    private suspend fun buildLocalSearchSnapshot(): CloudSyncCodec.CloudSearchIndexSnapshot {
+    private suspend fun buildLocalSearchSnapshot(
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ): CloudSyncCodec.CloudSearchIndexSnapshot {
         val entries = zipEntryDao.getAll().map { e ->
             CloudSyncCodec.CloudZipEntryRecord(
                 chatId = e.chatId,
@@ -1422,7 +1436,7 @@ class CloudSyncManager private constructor(
             )
         }
         val aiEntries = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
-        val allFiles = fileCacheDao.getAll()
+        val allFiles = preloadedFiles ?: fileCacheDao.getAll()
         val privateKeys = allFiles
             .filter { isPrivateOrEncryptedForSync(it) }
             .mapTo(HashSet()) { it.chatId to it.messageId }
@@ -1452,226 +1466,231 @@ class CloudSyncManager private constructor(
         )
     }
 
-    private suspend fun applyMergedMeta(merged: CloudSyncCodec.CloudMetaSnapshot) {
-        val existingByKey = fileCacheDao.getAll().associateBy { it.chatId to it.messageId }
-        merged.stars.forEach { star ->
-            localStarTimestamps[star.chatId to star.messageId] = star
-            val local = existingByKey[star.chatId to star.messageId]
-            if (local != null && local.isStarred != star.isStarred) {
-                runCatching { fileCacheDao.setStarred(star.chatId, star.messageId, star.isStarred) }
+    private suspend fun applyMergedMeta(
+        merged: CloudSyncCodec.CloudMetaSnapshot,
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ) {
+        val existingByKey = (preloadedFiles ?: fileCacheDao.getAll()).associateBy { it.chatId to it.messageId }
+        runInTransaction {
+            merged.stars.forEach { star ->
+                localStarTimestamps[star.chatId to star.messageId] = star
+                val local = existingByKey[star.chatId to star.messageId]
+                if (local != null && local.isStarred != star.isStarred) {
+                    runCatching { fileCacheDao.setStarred(star.chatId, star.messageId, star.isStarred) }
+                }
             }
-        }
 
-        merged.renames.forEach { ren ->
-            localRenameTimestamps[ren.chatId to ren.messageId] = ren
-            val local = existingByKey[ren.chatId to ren.messageId]
-            if (local != null && local.fileName != ren.fileName) {
-                runCatching { fileCacheDao.updateFileName(ren.chatId, ren.messageId, ren.fileName) }
+            merged.renames.forEach { ren ->
+                localRenameTimestamps[ren.chatId to ren.messageId] = ren
+                val local = existingByKey[ren.chatId to ren.messageId]
+                if (local != null && local.fileName != ren.fileName) {
+                    runCatching { fileCacheDao.updateFileName(ren.chatId, ren.messageId, ren.fileName) }
+                }
             }
-        }
 
-        val foldersByChannel = folderDao.getAll().associateBy { it.channelId }
-        merged.folderColors.forEach { fc ->
-            localColorTimestamps[fc.channelId] = fc
-            val folder = foldersByChannel[fc.channelId]
-            if (folder != null && folder.color != fc.color) {
-                runCatching { folderDao.updateColor(folder.id, fc.color) }
+            val foldersByChannel = folderDao.getAll().associateBy { it.channelId }
+            merged.folderColors.forEach { fc ->
+                localColorTimestamps[fc.channelId] = fc
+                val folder = foldersByChannel[fc.channelId]
+                if (folder != null && folder.color != fc.color) {
+                    runCatching { folderDao.updateColor(folder.id, fc.color) }
+                }
             }
-        }
 
-        val activeTrash = mutableListOf<TrashEntryEntity>()
-        val trashedIdsByChat = HashMap<Long, MutableList<Long>>()
-        merged.trash.forEach { tr ->
-            if (tr.purged || tr.fileName.isBlank()) {
-                localTrashTombstones[tr.chatId to tr.messageId] = tr.deletedAt
-                runCatching { trashEntryDao.deleteById(tr.chatId, tr.messageId) }
-            } else {
-                activeTrash += TrashEntryEntity(
-                    messageId = tr.messageId,
-                    chatId = tr.chatId,
-                    fileName = tr.fileName,
-                    fileSize = tr.fileSize,
-                    mimeType = tr.mimeType,
-                    thumbnailPath = tr.thumbnailPath,
-                    remoteId = tr.remoteId,
-                    originalDate = tr.originalDate,
-                    isStarred = tr.isStarred,
-                    deletedAt = tr.deletedAt,
-                )
-                trashedIdsByChat.getOrPut(tr.chatId) { ArrayList() }.add(tr.messageId)
+            val activeTrash = mutableListOf<TrashEntryEntity>()
+            val trashedIdsByChat = HashMap<Long, MutableList<Long>>()
+            merged.trash.forEach { tr ->
+                if (tr.purged || tr.fileName.isBlank()) {
+                    localTrashTombstones[tr.chatId to tr.messageId] = tr.deletedAt
+                    runCatching { trashEntryDao.deleteById(tr.chatId, tr.messageId) }
+                } else {
+                    activeTrash += TrashEntryEntity(
+                        messageId = tr.messageId,
+                        chatId = tr.chatId,
+                        fileName = tr.fileName,
+                        fileSize = tr.fileSize,
+                        mimeType = tr.mimeType,
+                        thumbnailPath = tr.thumbnailPath,
+                        remoteId = tr.remoteId,
+                        originalDate = tr.originalDate,
+                        isStarred = tr.isStarred,
+                        deletedAt = tr.deletedAt,
+                    )
+                    trashedIdsByChat.getOrPut(tr.chatId) { ArrayList() }.add(tr.messageId)
+                }
             }
-        }
-        if (activeTrash.isNotEmpty()) {
-            runCatching { trashEntryDao.upsertAll(activeTrash) }
-        }
-        for ((trashChatId, ids) in trashedIdsByChat) {
-            for (chunk in ids.chunked(250)) {
-                runCatching { fileCacheDao.deleteByIds(trashChatId, chunk) }
+            if (activeTrash.isNotEmpty()) {
+                runCatching { trashEntryDao.upsertAll(activeTrash) }
             }
-        }
+            for ((trashChatId, ids) in trashedIdsByChat) {
+                for (chunk in ids.chunked(250)) {
+                    runCatching { fileCacheDao.deleteByIds(trashChatId, chunk) }
+                }
+            }
 
-        val allTrashedMsgIds = trashedIdsByChat.values.flatten().toHashSet()
-        val existingSyncedKeys = runCatching {
-            syncedFileDao.getAll().mapTo(HashSet()) { Triple(it.folderId, it.localPath, it.size) }
-        }.getOrDefault(HashSet())
-        val syncedToInsert = ArrayList<SyncedFileEntity>()
-        merged.syncedFiles.forEach { sf ->
-            if (sf.telegramMessageId in allTrashedMsgIds) return@forEach
-            val folderDbId = if (sf.channelId != null) {
-                foldersByChannel[sf.channelId]?.id ?: return@forEach
-            } else {
-                null
+            val allTrashedMsgIds = trashedIdsByChat.values.flatten().toHashSet()
+            val existingSyncedKeys = runCatching {
+                syncedFileDao.getAll().mapTo(HashSet()) { Triple(it.folderId, it.localPath, it.size) }
+            }.getOrDefault(HashSet())
+            val syncedToInsert = ArrayList<SyncedFileEntity>()
+            merged.syncedFiles.forEach { sf ->
+                if (sf.telegramMessageId in allTrashedMsgIds) return@forEach
+                val folderDbId = if (sf.channelId != null) {
+                    foldersByChannel[sf.channelId]?.id ?: return@forEach
+                } else {
+                    null
+                }
+                val key = Triple(folderDbId, sf.localPath, sf.size)
+                if (existingSyncedKeys.add(key)) {
+                    syncedToInsert.add(
+                        SyncedFileEntity(
+                            localPath = sf.localPath,
+                            telegramMessageId = sf.telegramMessageId,
+                            sha256 = sf.sha256,
+                            size = sf.size,
+                            syncedAt = sf.syncedAt,
+                            folderId = folderDbId,
+                        ),
+                    )
+                }
             }
-            val key = Triple(folderDbId, sf.localPath, sf.size)
-            if (existingSyncedKeys.add(key)) {
-                syncedToInsert.add(
-                    SyncedFileEntity(
-                        localPath = sf.localPath,
-                        telegramMessageId = sf.telegramMessageId,
-                        sha256 = sf.sha256,
-                        size = sf.size,
-                        syncedAt = sf.syncedAt,
-                        folderId = folderDbId,
-                    ),
-                )
+            if (syncedToInsert.isNotEmpty()) {
+                for (chunk in syncedToInsert.chunked(250)) {
+                    runCatching { syncedFileDao.upsertAll(chunk) }
+                }
             }
-        }
-        if (syncedToInsert.isNotEmpty()) {
-            for (chunk in syncedToInsert.chunked(250)) {
-                runCatching { syncedFileDao.upsertAll(chunk) }
-            }
-        }
 
-        val playbackUpdates = ArrayList<FileCacheDao.PlaybackPositionUpdate>()
-        merged.playbackPositions.forEach { pos ->
-            localPlaybackTimestamps[pos.chatId to pos.messageId] = pos
-            val local = existingByKey[pos.chatId to pos.messageId]
-            if (local != null && local.playbackPositionMs != pos.positionMs) {
-                playbackUpdates.add(FileCacheDao.PlaybackPositionUpdate(pos.chatId, pos.messageId, pos.positionMs))
+            val playbackUpdates = ArrayList<FileCacheDao.PlaybackPositionUpdate>()
+            merged.playbackPositions.forEach { pos ->
+                localPlaybackTimestamps[pos.chatId to pos.messageId] = pos
+                val local = existingByKey[pos.chatId to pos.messageId]
+                if (local != null && local.playbackPositionMs != pos.positionMs) {
+                    playbackUpdates.add(FileCacheDao.PlaybackPositionUpdate(pos.chatId, pos.messageId, pos.positionMs))
+                }
             }
-        }
-        if (playbackUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.updatePlaybackPositions(playbackUpdates) }
-        }
+            if (playbackUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.updatePlaybackPositions(playbackUpdates) }
+            }
 
-        val virtualPathUpdates = ArrayList<FileCacheDao.VirtualPathUpdate>()
-        merged.virtualPaths.forEach { vp ->
-            localVirtualPathTimestamps[vp.chatId to vp.messageId] = vp
-            val local = existingByKey[vp.chatId to vp.messageId]
-            if (local != null && local.virtualPath != vp.virtualPath) {
-                virtualPathUpdates.add(FileCacheDao.VirtualPathUpdate(vp.chatId, vp.messageId, vp.virtualPath))
+            val virtualPathUpdates = ArrayList<FileCacheDao.VirtualPathUpdate>()
+            merged.virtualPaths.forEach { vp ->
+                localVirtualPathTimestamps[vp.chatId to vp.messageId] = vp
+                val local = existingByKey[vp.chatId to vp.messageId]
+                if (local != null && local.virtualPath != vp.virtualPath) {
+                    virtualPathUpdates.add(FileCacheDao.VirtualPathUpdate(vp.chatId, vp.messageId, vp.virtualPath))
+                }
             }
-        }
-        if (virtualPathUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.updateVirtualPaths(virtualPathUpdates) }
+            if (virtualPathUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.updateVirtualPaths(virtualPathUpdates) }
+            }
+
+            val lockUpdates = ArrayList<FileCacheDao.LockUpdate>()
+            merged.lockedFlags.forEach { lk ->
+                localLockTimestamps[lk.chatId to lk.messageId] = lk
+                val local = existingByKey[lk.chatId to lk.messageId]
+                if (local != null && local.isLocked != lk.isLocked) {
+                    lockUpdates.add(FileCacheDao.LockUpdate(lk.chatId, lk.messageId, lk.isLocked))
+                }
+            }
+            if (lockUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.setLockedBatch(lockUpdates) }
+            }
+
+            val noteUpdates = ArrayList<FileCacheDao.UserNoteUpdate>()
+            merged.notes.forEach { nt ->
+                localNoteTimestamps[nt.chatId to nt.messageId] = nt
+                val local = existingByKey[nt.chatId to nt.messageId]
+                if (local != null && local.userNote != nt.note) {
+                    noteUpdates.add(FileCacheDao.UserNoteUpdate(nt.chatId, nt.messageId, nt.note))
+                }
+            }
+            if (noteUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.updateUserNotes(noteUpdates) }
+            }
+
+            val activeAlbumIds = HashSet<String>()
+            merged.albums.forEach { al ->
+                localAlbumTimestamps[al.id] = al
+                if (al.deleted) {
+                    runCatching { albumDao.deleteById(al.id) }
+                } else {
+                    activeAlbumIds += al.id
+                    runCatching {
+                        albumDao.upsert(
+                            AlbumEntity(
+                                id = al.id,
+                                name = al.name,
+                                coverChatId = al.coverChatId,
+                                coverMessageId = al.coverMessageId,
+                                createdAt = al.createdAt,
+                                updatedAt = al.updatedAtMs,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            merged.albumItems.forEach { item ->
+                localAlbumItemTimestamps[Triple(item.albumId, item.chatId, item.messageId)] = item
+                if (item.removed) {
+                    runCatching { albumDao.removeItem(item.albumId, item.chatId, item.messageId) }
+                } else if (item.albumId in activeAlbumIds || albumDao.getById(item.albumId) != null) {
+                    runCatching {
+                        albumDao.addItem(
+                            AlbumItemEntity(
+                                albumId = item.albumId,
+                                chatId = item.chatId,
+                                messageId = item.messageId,
+                                addedAt = item.addedAt,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            merged.encryptedThumbs.forEach { rec ->
+                localEncryptedThumbTimestamps[rec.chatId to rec.messageId] = rec
+            }
+
+            val contentHashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
+            merged.contentHashes.forEach { rec ->
+                localContentHashTimestamps[rec.chatId to rec.messageId] = rec
+                val local = existingByKey[rec.chatId to rec.messageId]
+                if (local != null &&
+                    !isPrivateOrEncryptedForSync(local) &&
+                    (local.contentSha256.isNullOrBlank() || (rec.originalSize > 0L && local.originalSize <= 0L))
+                ) {
+                    contentHashUpdates.add(
+                        FileCacheDao.ContentHashUpdate(
+                            chatId = rec.chatId,
+                            messageId = rec.messageId,
+                            contentSha256 = rec.sha256,
+                            originalSize = rec.originalSize,
+                        ),
+                    )
+                }
+            }
+            if (contentHashUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
+            }
+            merged.chunkManifests.forEach { rec ->
+                localChunkManifests[rec.chatId to rec.messageId] = rec
+                val local = existingByKey[rec.chatId to rec.messageId]
+                if (local != null && local.chunkManifestJson != rec.manifestJson) {
+                    runCatching {
+                        fileCacheDao.updateChunkManifest(rec.chatId, rec.messageId, rec.manifestJson, rec.cryptoVersion)
+                    }
+                }
+            }
+            merged.pinnedOfflineFolders.forEach { pf ->
+                localPinnedFolderTimestamps[pf.channelId] = pf
+                val folder = foldersByChannel[pf.channelId]
+                if (folder != null && folder.isPinnedOffline != pf.enabled) {
+                    runCatching { folderDao.setPinnedOffline(pf.channelId, pf.enabled) }
+                }
+            }
         }
         virtualPathOverlayStore.persist(localVirtualPathTimestamps.values)
-
-        val lockUpdates = ArrayList<FileCacheDao.LockUpdate>()
-        merged.lockedFlags.forEach { lk ->
-            localLockTimestamps[lk.chatId to lk.messageId] = lk
-            val local = existingByKey[lk.chatId to lk.messageId]
-            if (local != null && local.isLocked != lk.isLocked) {
-                lockUpdates.add(FileCacheDao.LockUpdate(lk.chatId, lk.messageId, lk.isLocked))
-            }
-        }
-        if (lockUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.setLockedBatch(lockUpdates) }
-        }
-
-        val noteUpdates = ArrayList<FileCacheDao.UserNoteUpdate>()
-        merged.notes.forEach { nt ->
-            localNoteTimestamps[nt.chatId to nt.messageId] = nt
-            val local = existingByKey[nt.chatId to nt.messageId]
-            if (local != null && local.userNote != nt.note) {
-                noteUpdates.add(FileCacheDao.UserNoteUpdate(nt.chatId, nt.messageId, nt.note))
-            }
-        }
-        if (noteUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.updateUserNotes(noteUpdates) }
-        }
-
-        val activeAlbumIds = HashSet<String>()
-        merged.albums.forEach { al ->
-            localAlbumTimestamps[al.id] = al
-            if (al.deleted) {
-                runCatching { albumDao.deleteById(al.id) }
-            } else {
-                activeAlbumIds += al.id
-                runCatching {
-                    albumDao.upsert(
-                        AlbumEntity(
-                            id = al.id,
-                            name = al.name,
-                            coverChatId = al.coverChatId,
-                            coverMessageId = al.coverMessageId,
-                            createdAt = al.createdAt,
-                            updatedAt = al.updatedAtMs,
-                        ),
-                    )
-                }
-            }
-        }
-
-        merged.albumItems.forEach { item ->
-            localAlbumItemTimestamps[Triple(item.albumId, item.chatId, item.messageId)] = item
-            if (item.removed) {
-                runCatching { albumDao.removeItem(item.albumId, item.chatId, item.messageId) }
-            } else if (item.albumId in activeAlbumIds || albumDao.getById(item.albumId) != null) {
-                runCatching {
-                    albumDao.addItem(
-                        AlbumItemEntity(
-                            albumId = item.albumId,
-                            chatId = item.chatId,
-                            messageId = item.messageId,
-                            addedAt = item.addedAt,
-                        ),
-                    )
-                }
-            }
-        }
-
-        merged.encryptedThumbs.forEach { rec ->
-            localEncryptedThumbTimestamps[rec.chatId to rec.messageId] = rec
-        }
-
-        val contentHashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
-        merged.contentHashes.forEach { rec ->
-            localContentHashTimestamps[rec.chatId to rec.messageId] = rec
-            val local = existingByKey[rec.chatId to rec.messageId]
-            if (local != null &&
-                !isPrivateOrEncryptedForSync(local) &&
-                (local.contentSha256.isNullOrBlank() || (rec.originalSize > 0L && local.originalSize <= 0L))
-            ) {
-                contentHashUpdates.add(
-                    FileCacheDao.ContentHashUpdate(
-                        chatId = rec.chatId,
-                        messageId = rec.messageId,
-                        contentSha256 = rec.sha256,
-                        originalSize = rec.originalSize,
-                    ),
-                )
-            }
-        }
-        if (contentHashUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
-        }
-        merged.chunkManifests.forEach { rec ->
-            localChunkManifests[rec.chatId to rec.messageId] = rec
-            val local = existingByKey[rec.chatId to rec.messageId]
-            if (local != null && local.chunkManifestJson != rec.manifestJson) {
-                runCatching {
-                    fileCacheDao.updateChunkManifest(rec.chatId, rec.messageId, rec.manifestJson, rec.cryptoVersion)
-                }
-            }
-        }
-        merged.pinnedOfflineFolders.forEach { pf ->
-            localPinnedFolderTimestamps[pf.channelId] = pf
-            val folder = foldersByChannel[pf.channelId]
-            if (folder != null && folder.isPinnedOffline != pf.enabled) {
-                runCatching { folderDao.setPinnedOffline(pf.channelId, pf.enabled) }
-            }
-        }
         if (merged.lockedFolders.isNotEmpty()) {
             runCatching {
                 preferences.update { cur ->
@@ -1694,37 +1713,46 @@ class CloudSyncManager private constructor(
         _cloudMetaVersion.value += 1
     }
 
-    private suspend fun applyMergedSearchIndex(merged: CloudSyncCodec.CloudSearchIndexSnapshot) {
-        if (merged.zipEntries.isNotEmpty()) {
-            val entities = merged.zipEntries.map { e ->
-                ZipEntryEntity(
-                    chatId = e.chatId,
-                    zipMessageId = e.zipMessageId,
-                    zipFileName = e.zipFileName,
-                    entryPath = e.entryPath,
-                    entryName = e.entryName,
-                    entrySize = e.entrySize,
-                    isEncrypted = e.isEncrypted,
-                    indexedAt = e.indexedAt,
-                )
-            }
-            entities.chunked(250).forEach { batch ->
-                runCatching { zipEntryDao.upsertAll(batch) }
-            }
+    private suspend fun applyMergedSearchIndex(
+        merged: CloudSyncCodec.CloudSearchIndexSnapshot,
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ) {
+        val existingByKey = if (merged.aiEntries.isNotEmpty()) {
+            (preloadedFiles ?: fileCacheDao.getAll()).associateBy { it.chatId to it.messageId }
+        } else {
+            emptyMap()
         }
-        if (merged.aiEntries.isNotEmpty()) {
-            val existingByKey = fileCacheDao.getAll().associateBy { it.chatId to it.messageId }
-            merged.aiEntries.forEach { ai ->
-                localAiTimestamps[ai.chatId to ai.messageId] = ai
-                val local = existingByKey[ai.chatId to ai.messageId]
-                if (local != null) {
-                    if (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags) {
-                        runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
-                    }
-                    if ((ai.exifLat != null && ai.exifLng != null) &&
-                        (local.exifLat != ai.exifLat || local.exifLng != ai.exifLng)
-                    ) {
-                        runCatching { fileCacheDao.updateExifLocation(ai.chatId, ai.messageId, ai.exifLat, ai.exifLng) }
+        runInTransaction {
+            if (merged.zipEntries.isNotEmpty()) {
+                val entities = merged.zipEntries.map { e ->
+                    ZipEntryEntity(
+                        chatId = e.chatId,
+                        zipMessageId = e.zipMessageId,
+                        zipFileName = e.zipFileName,
+                        entryPath = e.entryPath,
+                        entryName = e.entryName,
+                        entrySize = e.entrySize,
+                        isEncrypted = e.isEncrypted,
+                        indexedAt = e.indexedAt,
+                    )
+                }
+                entities.chunked(250).forEach { batch ->
+                    runCatching { zipEntryDao.upsertAll(batch) }
+                }
+            }
+            if (merged.aiEntries.isNotEmpty()) {
+                merged.aiEntries.forEach { ai ->
+                    localAiTimestamps[ai.chatId to ai.messageId] = ai
+                    val local = existingByKey[ai.chatId to ai.messageId]
+                    if (local != null) {
+                        if (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags) {
+                            runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
+                        }
+                        if ((ai.exifLat != null && ai.exifLng != null) &&
+                            (local.exifLat != ai.exifLat || local.exifLng != ai.exifLng)
+                        ) {
+                            runCatching { fileCacheDao.updateExifLocation(ai.chatId, ai.messageId, ai.exifLat, ai.exifLng) }
+                        }
                     }
                 }
             }
@@ -1791,10 +1819,12 @@ class CloudSyncManager private constructor(
         return matches
     }
 
-    private suspend fun buildLocalVaultIndexSnapshot(): CloudSyncCodec.CloudVaultIndexSnapshot {
+    private suspend fun buildLocalVaultIndexSnapshot(
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ): CloudSyncCodec.CloudVaultIndexSnapshot {
         val entries = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
         val contentHashes = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
-        val allFiles = fileCacheDao.getAll()
+        val allFiles = preloadedFiles ?: fileCacheDao.getAll()
         val privateFiles = allFiles.filter { isPrivateOrEncryptedForSync(it) }
         val privateKeys = privateFiles.mapTo(HashSet()) { it.chatId to it.messageId }
         privateFiles.forEach { f ->
@@ -1839,38 +1869,43 @@ class CloudSyncManager private constructor(
         )
     }
 
-    private suspend fun applyMergedVaultIndex(merged: CloudSyncCodec.CloudVaultIndexSnapshot) {
+    private suspend fun applyMergedVaultIndex(
+        merged: CloudSyncCodec.CloudVaultIndexSnapshot,
+        preloadedFiles: List<FileCacheEntity>? = null,
+    ) {
         if (merged.entries.isEmpty() && merged.contentHashes.isEmpty()) return
-        val existingByKey = fileCacheDao.getAll().associateBy { it.chatId to it.messageId }
-        merged.entries.forEach { ai ->
-            localVaultAiTimestamps[ai.chatId to ai.messageId] = ai
-            val local = existingByKey[ai.chatId to ai.messageId]
-            if (local != null && (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags)) {
-                runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
+        val existingByKey = (preloadedFiles ?: fileCacheDao.getAll()).associateBy { it.chatId to it.messageId }
+        runInTransaction {
+            merged.entries.forEach { ai ->
+                localVaultAiTimestamps[ai.chatId to ai.messageId] = ai
+                val local = existingByKey[ai.chatId to ai.messageId]
+                if (local != null && (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags)) {
+                    runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
+                }
             }
-        }
-        val hashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
-        merged.contentHashes.forEach { rec ->
-            localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
-            val local = existingByKey[rec.chatId to rec.messageId]
-            val localSha = local?.contentSha256
-            if (local != null &&
-                (localSha.isNullOrBlank() ||
-                    localSha.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) ||
-                    (rec.originalSize > 0L && local.originalSize <= 0L))
-            ) {
-                hashUpdates.add(
-                    FileCacheDao.ContentHashUpdate(
-                        chatId = rec.chatId,
-                        messageId = rec.messageId,
-                        contentSha256 = rec.sha256,
-                        originalSize = rec.originalSize,
-                    ),
-                )
+            val hashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
+            merged.contentHashes.forEach { rec ->
+                localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
+                val local = existingByKey[rec.chatId to rec.messageId]
+                val localSha = local?.contentSha256
+                if (local != null &&
+                    (localSha.isNullOrBlank() ||
+                        localSha.startsWith(BackupCrypto.BLINDED_HASH_PREFIX) ||
+                        (rec.originalSize > 0L && local.originalSize <= 0L))
+                ) {
+                    hashUpdates.add(
+                        FileCacheDao.ContentHashUpdate(
+                            chatId = rec.chatId,
+                            messageId = rec.messageId,
+                            contentSha256 = rec.sha256,
+                            originalSize = rec.originalSize,
+                        ),
+                    )
+                }
             }
-        }
-        if (hashUpdates.isNotEmpty()) {
-            runCatching { fileCacheDao.updateContentHashes(hashUpdates) }
+            if (hashUpdates.isNotEmpty()) {
+                runCatching { fileCacheDao.updateContentHashes(hashUpdates) }
+            }
         }
         pruneLwwCaches()
     }

@@ -195,6 +195,9 @@ class CategoryFilesViewModel @Inject constructor(
             for (item in thumbChannel) {
                 launch {
                     thumbSemaphore.withPermit {
+                        if (!mediaThumbnailCache.needsThumbnailUpgrade(item.thumbnailPath)) {
+                            return@withPermit
+                        }
                         try {
                             mediaThumbnailCache.ensureThumbnail(item)
                         } catch (e: CancellationException) {
@@ -208,9 +211,11 @@ class CategoryFilesViewModel @Inject constructor(
     }
 
     fun requestThumbnail(item: FileCacheEntity) {
-        if (!mediaThumbnailCache.needsThumbnailUpgrade(item.thumbnailPath)) return
-        if (attemptedThumbKeys.add(item.chatId to item.messageId)) {
-            thumbChannel.trySend(item)
+        val key = item.chatId to item.messageId
+        if (attemptedThumbKeys.add(key)) {
+            if (!thumbChannel.trySend(item).isSuccess) {
+                attemptedThumbKeys.remove(key)
+            }
         }
     }
 
