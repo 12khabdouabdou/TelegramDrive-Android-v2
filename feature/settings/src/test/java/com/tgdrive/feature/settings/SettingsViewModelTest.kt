@@ -21,6 +21,7 @@ import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.PassVaultCloudVerifier
 import com.tgdrive.core.download.UploadManager
+import com.tgdrive.core.download.index.ZipSessionPasswordStore
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
@@ -36,10 +37,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -47,6 +51,7 @@ class SettingsViewModelTest {
     private fun createVm(
         testDispatcher: CoroutineDispatcher,
         accessLockManager: AccessLockManager,
+        zipSessionPasswordStore: ZipSessionPasswordStore = mockk(relaxed = true),
         appContext: Context = mockk(relaxed = true),
     ): SettingsViewModel {
         val dispatchers = object : DispatchersProvider {
@@ -73,6 +78,7 @@ class SettingsViewModelTest {
             mediaThumbnailCache = mockk<MediaThumbnailCache>(relaxed = true),
             decryptedTempSweeper = mockk<DecryptedTempSweeper>(relaxed = true),
             passVaultCloudVerifier = mockk<PassVaultCloudVerifier>(relaxed = true),
+            zipSessionPasswordStore = zipSessionPasswordStore,
             audioPlayerController = mockk<AudioPlayerController>(relaxed = true),
             folderDao = mockk<FolderDao>(relaxed = true),
             fileCacheDao = mockk<FileCacheDao>(relaxed = true),
@@ -134,6 +140,45 @@ class SettingsViewModelTest {
             assertThat(vm.clearAccessPasswordAsync(currentPassword = "oldpass1")).isTrue()
             assertThat(vm.clearAccessPasswordAsync(biometricVerified = true)).isTrue()
             verify(exactly = 2) { accessLock.clearPassword() }
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `logout clears zip session passwords and purges pending share and html preview dirs`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        val filesRoot = File(tmp, "files").apply { mkdirs() }
+        val cacheRoot = File(tmp, "cache").apply { mkdirs() }
+        val pendingShare = File(filesRoot, "pending_share_uploads/secret.pdf").apply {
+            parentFile?.mkdirs()
+            writeBytes("secret".toByteArray())
+        }
+        val htmlPreview = File(cacheRoot, "${DecryptedTempSweeper.HTML_PREVIEW_PREFIX}session1/index.html").apply {
+            parentFile?.mkdirs()
+            writeBytes("<html/>".toByteArray())
+        }
+        val zipStore = mockk<ZipSessionPasswordStore>(relaxed = true)
+        val ctx = mockk<Context>(relaxed = true) {
+            every { filesDir } returns filesRoot
+            every { cacheDir } returns cacheRoot
+        }
+        val vm = createVm(
+            testDispatcher = testDispatcher,
+            accessLockManager = mockk(relaxed = true),
+            zipSessionPasswordStore = zipStore,
+            appContext = ctx,
+        )
+        try {
+            vm.logout()
+            advanceUntilIdle()
+            verify(exactly = 1) { zipStore.clear() }
+            assertThat(pendingShare.exists()).isFalse()
+            assertThat(htmlPreview.exists()).isFalse()
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()

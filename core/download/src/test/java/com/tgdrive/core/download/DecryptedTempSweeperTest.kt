@@ -68,4 +68,39 @@ class DecryptedTempSweeperTest {
         assertThat(sweeper.deleteIfTempDecrypted(outside.absolutePath)).isFalse()
         assertThat(outside.exists()).isTrue()
     }
+
+    @Test
+    fun `sweepExpired and tempCacheStats cover enc_thumb_tmp and dynamic html_preview dirs`(@TempDir tmp: File) {
+        val cacheDir = File(tmp, "cache").apply { mkdirs() }
+        val encThumbDir = File(cacheDir, DecryptedTempSweeper.ENC_THUMB_TMP_DIR).apply { mkdirs() }
+        val htmlPreviewDir = File(cacheDir, "${DecryptedTempSweeper.HTML_PREVIEW_PREFIX}abc123").apply { mkdirs() }
+        val htmlPreviewKeptDir = File(cacheDir, "${DecryptedTempSweeper.HTML_PREVIEW_PREFIX}keep").apply { mkdirs() }
+
+        val now = 2_000_000_000L
+        val thumb = File(encThumbDir, "thumb.webp").apply {
+            writeBytes("thumb-bytes".toByteArray())
+            setLastModified(now - 60 * 60_000L)
+        }
+        val html = File(htmlPreviewDir, "index.html").apply {
+            writeBytes("<html/>".toByteArray())
+            setLastModified(now - 60 * 60_000L)
+        }
+        val kept = File(htmlPreviewKeptDir, "asset.js").apply {
+            writeBytes("console.log(1)".toByteArray())
+            setLastModified(now - 60 * 60_000L)
+        }
+
+        val sweeper = sweeperFor(cacheDir)
+        val (count, bytes) = sweeper.tempCacheStats()
+        assertThat(count).isEqualTo(3)
+        assertThat(bytes).isEqualTo(thumb.length() + html.length() + kept.length())
+
+        val removed = sweeper.sweepExpired(ttlMinutes = 30, excludePaths = setOf(kept.absolutePath), nowMs = now)
+        assertThat(removed).isEqualTo(2)
+        assertThat(thumb.exists()).isFalse()
+        assertThat(encThumbDir.isDirectory).isTrue()
+        assertThat(htmlPreviewDir.exists()).isFalse()
+        assertThat(kept.exists()).isTrue()
+        assertThat(htmlPreviewKeptDir.isDirectory).isTrue()
+    }
 }

@@ -145,7 +145,7 @@ class ZipIndexService @Inject constructor(
             if (entries == null) {
                 val range = ZipUploader.findCentralDirectoryRange(tailBytes, tailOffset) ?: return@withContext emptyList()
                 if (range.size <= 0L || range.size > MAX_REMOTE_CD_BYTES) {
-                    Log.w("ZipIndexService: skipping oversized Central Directory (${range.size} bytes) for ${zipFile.fileName}")
+                    Log.w("ZipIndexService: skipping oversized Central Directory (${range.size} bytes) for chat=${zipFile.chatId}, msg=${zipFile.messageId}")
                     return@withContext emptyList()
                 }
                 val cdBytes = telegramClient.downloadFileRangeBytes(zipFile.remoteId, range.offset, range.size)
@@ -156,12 +156,12 @@ class ZipIndexService @Inject constructor(
             if (entries.isEmpty()) return@withContext emptyList()
             indexLocalEntries(zipFile.chatId, zipFile.messageId, zipFile.fileName, entries)
             val nonDirCount = entries.count { !it.isDirectory }
-            Log.i("ZipIndexService: remote-peeked $nonDirCount entries in ${zipFile.fileName}")
+            Log.i("ZipIndexService: remote-peeked $nonDirCount entries for chat=${zipFile.chatId}, msg=${zipFile.messageId}")
             entries
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Log.w("ZipIndexService: peekRemoteEntries failed for ${zipFile.fileName}", t)
+            Log.w("ZipIndexService: peekRemoteEntries failed for chat=${zipFile.chatId}, msg=${zipFile.messageId}", t)
             emptyList()
         }
     }
@@ -378,7 +378,7 @@ class ZipIndexService @Inject constructor(
             throw e
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
-            Log.w("ZipIndexService: extractSingleEntrySurgical failed for '$entryPath'", t)
+            Log.w("ZipIndexService: extractSingleEntrySurgical failed", t)
             SurgicalExtractResult.FAILED
         } finally {
             if (!keepSliceForRetry) {
@@ -559,7 +559,7 @@ class ZipIndexService @Inject constructor(
             throw e
         } catch (t: Throwable) {
             runCatching { outputFile.delete() }
-            Log.w("ZipIndexService: extractEntryForThumbnail failed for '$entryPath'", t)
+            Log.w("ZipIndexService: extractEntryForThumbnail failed", t)
             SurgicalExtractResult.FAILED
         } finally {
             runCatching { tempSliceFile?.delete() }
@@ -682,7 +682,7 @@ class ZipIndexService @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Log.w("ZipIndexService: extractSliceStreamToOutput failed for '${target.name}'", t)
+            Log.w("ZipIndexService: extractSliceStreamToOutput failed", t)
             SurgicalExtractResult.FAILED
         } finally {
             if (!wroteCleanly) {

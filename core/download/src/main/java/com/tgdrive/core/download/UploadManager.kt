@@ -875,7 +875,7 @@ class UploadManager @Inject constructor(
             throw e
         } catch (t: Throwable) {
             runCatching { tmpOut.delete() }
-            Log.w("UploadManager: decryptLocalFile failed for '$originalDisplayName'", t)
+            Log.w("UploadManager: decryptLocalFile failed", t)
             DecryptOutcome.Failed(t.message ?: "Decryption failed")
         }
     }
@@ -1539,7 +1539,7 @@ class UploadManager @Inject constructor(
                 }
                 throw e
             } catch (t: Throwable) {
-                Log.w("UploadManager: single file upload failed for '$targetName'", t)
+                Log.w("UploadManager: single file upload failed (id=$id)", t)
                 waitingForWifiIds.remove(id)
                 uploadTracker.markFailed(id, t.message ?: "Upload failed", canRetry = true)
                 withContext(NonCancellable) {

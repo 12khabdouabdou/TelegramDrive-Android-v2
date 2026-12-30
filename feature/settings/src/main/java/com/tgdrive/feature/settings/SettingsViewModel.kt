@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
 import coil.Coil
 import com.tgdrive.core.audio.AudioPlayerController
+import com.tgdrive.core.common.CrashLogStore
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.datastore.AppPreferences
@@ -25,6 +26,7 @@ import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.PassVaultCloudVerifier
 import com.tgdrive.core.download.UploadManager
+import com.tgdrive.core.download.index.ZipSessionPasswordStore
 import com.tgdrive.core.download.sync.CloudSyncManager
 import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BackupCrypto
@@ -102,6 +104,7 @@ class SettingsViewModel @Inject constructor(
     private val mediaThumbnailCache: MediaThumbnailCache,
     private val decryptedTempSweeper: DecryptedTempSweeper,
     private val passVaultCloudVerifier: PassVaultCloudVerifier,
+    private val zipSessionPasswordStore: ZipSessionPasswordStore,
     private val audioPlayerController: AudioPlayerController,
     private val folderDao: FolderDao,
     private val fileCacheDao: FileCacheDao,
@@ -497,12 +500,26 @@ class SettingsViewModel @Inject constructor(
                         Log.w("logout: accessLockManager.clearPassword failed", t)
                     }
                     try {
+                        zipSessionPasswordStore.clear()
+                    } catch (t: Throwable) {
+                        Log.w("logout: zipSessionPasswordStore.clear failed", t)
+                    }
+                    try {
+                        CrashLogStore.clear(appContext)
+                    } catch (t: Throwable) {
+                        Log.w("logout: CrashLogStore.clear failed", t)
+                    }
+                    try {
                         preferences.resetUserSession()
                     } catch (t: Throwable) {
                         Log.w("logout: preferences clear failed", t)
                     }
                     try {
                         appContext.getSharedPreferences("tgdrive_pdf_bookmarks", Context.MODE_PRIVATE)
+                            .edit().clear().apply()
+                    } catch (_: Throwable) {}
+                    try {
+                        appContext.getSharedPreferences("tgdrive_batch_export_prefs", Context.MODE_PRIVATE)
                             .edit().clear().apply()
                     } catch (_: Throwable) {}
 
@@ -520,6 +537,10 @@ class SettingsViewModel @Inject constructor(
                             "downloads",
                             "image_cache",
                             "zip_extracts",
+                            "zip_single_save",
+                            "zip_extract_all",
+                            "split_stage",
+                            "split_merged",
                             "share_staging",
                             "saf_drafts",
                             "pdf_thumbs",
@@ -529,6 +550,8 @@ class SettingsViewModel @Inject constructor(
                             "minithumbs",
                             "upload_thumbs",
                             "encrypted_thumbs",
+                            "enc_thumb_tmp",
+                            "tdlib_upload_names",
                             "vault_sync",
                             "text_edits",
                             "media_edits",
@@ -539,20 +562,17 @@ class SettingsViewModel @Inject constructor(
                     ) {
                         try { File(appContext.cacheDir, dirName).deleteRecursively() } catch (_: Throwable) {}
                     }
+                    for (dirName in listOf("pending_share_uploads", "shared_uploads")) {
+                        try { File(appContext.filesDir, dirName).deleteRecursively() } catch (_: Throwable) {}
+                    }
                     try {
                         appContext.cacheDir.listFiles()?.forEach { f ->
                             if (
                                 f.name.startsWith("zip_export_") ||
+                                f.name.startsWith(DecryptedTempSweeper.HTML_PREVIEW_PREFIX) ||
                                 (f.name.startsWith("edited_") && f.name.endsWith(".jpg")) ||
                                 (f.name.startsWith("trimmed_") && f.name.endsWith(".mp4"))
                             ) {
-                                runCatching { f.deleteRecursively() }
-                            }
-                        }
-                    } catch (_: Throwable) {}
-                    try {
-                        appContext.cacheDir.listFiles()?.forEach { f ->
-                            if (f.name.startsWith("zip_export_")) {
                                 runCatching { f.deleteRecursively() }
                             }
                         }
@@ -586,6 +606,8 @@ class SettingsViewModel @Inject constructor(
                         "decrypted",
                         "image_cache",
                         "zip_extracts",
+                        "zip_single_save",
+                        "zip_extract_all",
                         "split_stage",
                         "split_merged",
                         "pdf_thumbs",
@@ -593,6 +615,8 @@ class SettingsViewModel @Inject constructor(
                         "media_thumbs",
                         "minithumbs",
                         "upload_thumbs",
+                        "enc_thumb_tmp",
+                        "tdlib_upload_names",
                         "cloud_sync",
                         "text_edits",
                         "media_edits",
@@ -607,6 +631,7 @@ class SettingsViewModel @Inject constructor(
                     appContext.cacheDir.listFiles()?.forEach { f ->
                         if (
                             f.name.startsWith("zip_export_") ||
+                            f.name.startsWith(DecryptedTempSweeper.HTML_PREVIEW_PREFIX) ||
                             (f.name.startsWith("edited_") && f.name.endsWith(".jpg")) ||
                             (f.name.startsWith("trimmed_") && f.name.endsWith(".mp4"))
                         ) {
