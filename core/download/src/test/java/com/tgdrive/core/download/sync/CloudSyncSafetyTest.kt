@@ -307,4 +307,51 @@ class CloudSyncSafetyTest {
             )
         }
     }
+
+    @Test
+    fun `onFilesDeleted ignores system chat and uploadSnapshot tracks bounded snapshot IDs`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val d = UnconfinedTestDispatcher(testScheduler)
+        val dispatchers = object : DispatchersProvider {
+            override val main: CoroutineDispatcher = d
+            override val io: CoroutineDispatcher = d
+            override val default: CoroutineDispatcher = d
+            override val unconfined: CoroutineDispatcher = d
+        }
+        val ctx = mockk<Context>(relaxed = true) {
+            every { filesDir } returns File(tmp, "files").apply { mkdirs() }
+            every { cacheDir } returns File(tmp, "cache").apply { mkdirs() }
+        }
+        val syncedDao = mockk<SyncedFileDao>(relaxed = true)
+        val mgr = CloudSyncManager(
+            ctx = ctx,
+            telegramClient = mockk<TelegramClient>(relaxed = true),
+            folderDao = mockk<FolderDao>(relaxed = true),
+            fileCacheDao = mockk<FileCacheDao>(relaxed = true),
+            zipEntryDao = mockk<ZipEntryDao>(relaxed = true),
+            trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
+            syncedFileDao = syncedDao,
+            albumDao = mockk<AlbumDao>(relaxed = true),
+            preferences = mockk<AppPreferences>(relaxed = true) {
+                every { data } returns MutableStateFlow(AppPreferencesData())
+            },
+            backupCrypto = mockk<BackupCrypto>(relaxed = true),
+            dispatchers = dispatchers,
+        )
+
+        mgr.registerSystemChatId(999L)
+        mgr.onFilesDeleted(chatId = 999L, messageIds = listOf(1L, 2L), permanent = true)
+        coVerify(exactly = 0) { syncedDao.deleteByMessageIds(any()) }
+
+        for (id in 1L..140L) {
+            mgr.recordUploadedSnapshotId(id)
+        }
+        assertThat(mgr.isRecentlyUploadedSnapshotId(1L)).isFalse()
+        assertThat(mgr.isRecentlyUploadedSnapshotId(140L)).isTrue()
+
+        mgr.clearInMemoryState()
+        assertThat(mgr.isSystemChat(999L)).isFalse()
+        assertThat(mgr.isRecentlyUploadedSnapshotId(140L)).isFalse()
+    }
 }

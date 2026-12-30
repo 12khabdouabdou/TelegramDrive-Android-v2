@@ -685,4 +685,72 @@ class BackupOrchestratorTest {
             )
             coVerify(exactly = 1) { telegramClient.uploadFile(999L, any(), "shot.jpg", any(), any()) }
         }
+
+    @Test
+    fun `stale synced_files prune preserves entries that are currently in trash`() =
+        runTest(testDispatcher) {
+            val uri = "content://com.android.externalstorage.documents/tree/primary%3ACamera"
+            val f = LocalFile("content://doc/trashed.jpg", "trashed.jpg", 1_024L, 1_000L, "image/jpeg")
+            coEvery { folderScanner.scanDetailed(uri, any(), any()) } returns FolderScanResult(listOf(f), folderName = "Camera")
+            coEvery { telegramClient.fetchMessagesPage(999L, 0L, 100) } returns com.tgdrive.core.telegram.MessagePage(
+                messages = emptyList(),
+                nextFromMessageId = 0L,
+                reachedEnd = true,
+            )
+            coEvery { fileCacheDao.forChat(999L) } returns emptyList()
+            coEvery { trashEntryDao.getMessageIdsForChat(999L) } returns listOf(777L)
+            coEvery { syncedFileDao.forFolder(any()) } returns listOf(
+                SyncedFileEntity(
+                    id = 42L,
+                    localPath = "content://doc/trashed.jpg",
+                    telegramMessageId = 777L,
+                    sha256 = "deadbeef".repeat(8),
+                    size = 1_024L,
+                    syncedAt = 100L,
+                    folderId = null,
+                    lastModified = 1_000L,
+                ),
+            )
+            prefsFlow.value = prefsFlow.value.copy(backupFolderUris = setOf(uri), backupEncryptAll = false)
+
+            orchestrator.runBackup(jobId = "job_preserve_trash", isManual = true)
+
+            coVerify(exactly = 0) { syncedFileDao.deleteById(42L) }
+        }
+
+    @Test
+    fun `cellular quota update resets yesterday baseline when day rolls over`() =
+        runTest(testDispatcher) {
+            val uri = "content://com.android.externalstorage.documents/tree/primary%3ACamera"
+            val f = LocalFile("content://doc/new.jpg", "new.jpg", 2_000L, 1_500L, "image/jpeg")
+            coEvery { folderScanner.scanDetailed(uri, any(), any()) } returns FolderScanResult(listOf(f), folderName = "Camera")
+            every { stagingManager.stageForUpload(any(), any(), any(), any(), any(), any()) } returns
+                StagingManager.StageOutcome.Ready("/tmp/new.jpg", "new.jpg", "image/jpeg", 2_000L, plaintextSha256 = "ab".repeat(32))
+            coEvery { telegramClient.uploadFile(any(), any(), any(), any(), any()) } returns UploadResult(901L, "rem901")
+            coEvery { preferences.update(any()) } coAnswers {
+                val transform = firstArg<(AppPreferencesData) -> AppPreferencesData>()
+                val next = transform(prefsFlow.value)
+                prefsFlow.value = next
+                next
+            }
+            prefsFlow.value = prefsFlow.value.copy(
+                backupFolderUris = setOf(uri),
+                backupEncryptAll = false,
+                backupWifiOnly = false,
+                backupCellularDailyLimitMb = 100,
+                backupCellularUsedBytes = 50_000_000L,
+                backupCellularUsageDay = "1999-01-01",
+            )
+            // Force metered path via NetworkCapabilities mock if ConnectivityManager is queried;
+            // verify directly that when day differs the updater clears yesterday's bytes.
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            val cm = mockk<android.net.ConnectivityManager>(relaxed = true)
+            every { cm.isActiveNetworkMetered } returns true
+            every { ctx.getSystemService(Context.CONNECTIVITY_SERVICE) } returns cm
+
+            orchestrator.runBackup(jobId = "job_quota_rollover", isManual = true)
+
+            assertThat(prefsFlow.value.backupCellularUsageDay).isEqualTo(today)
+            assertThat(prefsFlow.value.backupCellularUsedBytes).isEqualTo(2_000L)
+        }
 }

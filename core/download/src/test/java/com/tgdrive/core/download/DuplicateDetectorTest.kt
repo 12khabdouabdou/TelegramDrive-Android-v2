@@ -451,4 +451,75 @@ class DuplicateDetectorTest {
         )
         assertThat(rootCheck.isDuplicate).isFalse()
     }
+
+    @Test
+    fun `partial remote scan does not confirm scan and buildIndex exposes trashedMessageIds`() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val existingRow = FileCacheEntity(
+            messageId = 10L,
+            chatId = 50L,
+            fileName = "a.jpg",
+            fileSize = 100L,
+            mimeType = "image/jpeg",
+            thumbnailPath = null,
+            remoteId = "r10",
+            date = 1L,
+        )
+        val dao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { countForChat(50L) } returns 1
+            coEvery { forChat(50L) } returns listOf(existingRow)
+        }
+        val trashDao = mockk<TrashEntryDao>(relaxed = true) {
+            coEvery { getMessageIdsForChat(50L) } returns listOf(99L)
+        }
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { fetchMessagesPage(50L, 0L, 100) } returns MessagePage(
+                messages = listOf(
+                    TelegramMessage(
+                        id = 10L,
+                        chatId = 50L,
+                        fileName = "a.jpg",
+                        fileSize = 100L,
+                        mimeType = "image/jpeg",
+                        date = 1L,
+                        thumbnailPath = null,
+                        fileRemoteId = "r10",
+                        isImage = true,
+                        isVideo = false,
+                        isAudio = false,
+                        isDocument = false,
+                    ),
+                ),
+                nextFromMessageId = 5L,
+                reachedEnd = false,
+            )
+            coEvery { fetchMessagesPage(50L, 5L, 100) } returns MessagePage(
+                messages = listOf(
+                    TelegramMessage(
+                        id = 10L,
+                        chatId = 50L,
+                        fileName = "a.jpg",
+                        fileSize = 100L,
+                        mimeType = "image/jpeg",
+                        date = 1L,
+                        thumbnailPath = null,
+                        fileRemoteId = "r10",
+                        isImage = true,
+                        isVideo = false,
+                        isAudio = false,
+                        isDocument = false,
+                    ),
+                ),
+                nextFromMessageId = 4L,
+                reachedEnd = false,
+            )
+        }
+
+        val detector = createDetector(d, tg = tg, dao = dao, trashDao = trashDao)
+        val index = detector.buildIndex(50L, hydrateRemote = true)
+
+        assertThat(detector.isChatHydrated(50L)).isTrue()
+        assertThat(detector.hasConfirmedRemoteScan(50L)).isFalse()
+        assertThat(index.trashedMessageIds).containsExactly(99L)
+    }
 }

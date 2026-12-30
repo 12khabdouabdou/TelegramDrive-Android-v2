@@ -93,6 +93,7 @@ class DuplicateDetector @Inject constructor(
         internal val byFolderAndSplitBase: ConcurrentHashMap<Pair<String, String>, FileCacheEntity>,
         internal val byFolderAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
         internal val byBlindedPathAndContentHash: ConcurrentHashMap<Pair<String, String>, MutableList<FileCacheEntity>>,
+        val trashedMessageIds: Set<Long> = emptySet(),
     )
 
     private val chatHydrateMutexes = ConcurrentHashMap<Long, Mutex>()
@@ -184,7 +185,7 @@ class DuplicateDetector @Inject constructor(
                     cursor = page.nextFromMessageId
                 }
                 hydratedChats.add(chatId)
-                if (reachedRemoteEnd || existingIds.isNotEmpty()) {
+                if (reachedRemoteEnd) {
                     confirmedRemoteScanChats.add(chatId)
                 }
             } catch (e: CancellationException) {
@@ -267,6 +268,7 @@ class DuplicateDetector @Inject constructor(
             byFolderAndSplitBase = byFolderAndSplitBase,
             byFolderAndContentHash = byFolderAndContentHash,
             byBlindedPathAndContentHash = byBlindedPathAndContentHash,
+            trashedMessageIds = trashedIds,
         )
     }
 

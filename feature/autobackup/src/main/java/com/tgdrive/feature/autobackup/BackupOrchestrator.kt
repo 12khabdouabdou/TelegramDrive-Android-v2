@@ -420,7 +420,10 @@ class BackupOrchestrator @Inject constructor(
                         val liveMsgIds = dupIndex.allRows.mapTo(HashSet()) { it.messageId }
                         val stillLive = ArrayList<SyncedFileEntity>(rawAlready.size)
                         for (sf in rawAlready) {
-                            if (sf.telegramMessageId > 0L && sf.telegramMessageId !in liveMsgIds) {
+                            if (sf.telegramMessageId > 0L &&
+                                sf.telegramMessageId !in liveMsgIds &&
+                                sf.telegramMessageId !in dupIndex.trashedMessageIds
+                            ) {
                                 runCatching { syncedFileDao.deleteById(sf.id) }
                             } else {
                                 stillLive += sf
@@ -1104,9 +1107,13 @@ class BackupOrchestrator @Inject constructor(
                                         prefsUpdateMutex.withLock {
                                             runCatching {
                                                 preferences.update { p ->
+                                                    val baseBytes = if (p.backupCellularUsageDay == todayKey) {
+                                                        p.backupCellularUsedBytes
+                                                    } else {
+                                                        0L
+                                                    }
                                                     p.copy(
-                                                        backupCellularUsedBytes =
-                                                            maxOf(p.backupCellularUsedBytes, newCellular),
+                                                        backupCellularUsedBytes = maxOf(baseBytes, newCellular),
                                                         backupCellularUsageDay = todayKey,
                                                     )
                                                 }

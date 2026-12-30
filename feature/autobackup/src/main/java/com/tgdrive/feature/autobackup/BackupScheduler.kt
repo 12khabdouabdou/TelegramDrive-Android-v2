@@ -201,7 +201,7 @@ class BackupScheduler @Inject constructor(
      * Arms a WorkManager ContentUriTrigger worker for background ON_CHANGE detection
      * across selected SAF trees and MediaStore even when the app process is terminated.
      */
-    suspend fun armContentUriTriggerIfEnabled(): Boolean {
+    suspend fun armContentUriTriggerIfEnabled(rearmFromWorker: Boolean = false): Boolean {
         val prefs = preferences.data.first()
         if (!prefs.backupEnabled || prefs.backupPaused || prefs.backupSchedule != BackupSchedule.ON_CHANGE) {
             cancelContentTrigger()
@@ -254,12 +254,15 @@ class BackupScheduler @Inject constructor(
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             CONTENT_TRIGGER_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            contentTriggerPolicy(rearmFromWorker),
             req,
         )
-        Log.i("BackupScheduler: armed ContentUriTrigger ($triggerCount URIs)")
+        Log.i("BackupScheduler: armed ContentUriTrigger ($triggerCount URIs, rearm=$rearmFromWorker)")
         return true
     }
+
+    internal fun contentTriggerPolicy(rearmFromWorker: Boolean): ExistingWorkPolicy =
+        if (rearmFromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
 
     fun cancelContentTrigger() {
         WorkManager.getInstance(ctx).cancelUniqueWork(CONTENT_TRIGGER_WORK_NAME)

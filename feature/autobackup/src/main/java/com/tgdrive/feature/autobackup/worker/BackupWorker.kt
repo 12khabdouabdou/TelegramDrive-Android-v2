@@ -181,7 +181,7 @@ class BackupWorker @AssistedInject constructor(
                 try { stagingManager.purgeStale() } catch (_: Throwable) {}
                 try { if (registry.active.value?.phase?.isTerminal != true) registry.finish() } catch (_: Throwable) {}
                 if (!isManual) {
-                    try { scheduler.armContentUriTriggerIfEnabled() } catch (_: Throwable) {}
+                    try { scheduler.armContentUriTriggerIfEnabled(rearmFromWorker = true) } catch (_: Throwable) {}
                 }
             }
         }

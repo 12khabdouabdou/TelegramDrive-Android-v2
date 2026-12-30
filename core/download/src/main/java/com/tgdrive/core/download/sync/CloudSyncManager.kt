@@ -138,7 +138,33 @@ class CloudSyncManager private constructor(
     @Volatile private var lastSessionSyncMs: Long = 0L
     @Volatile private var lastSessionVaultSynced: Boolean = false
     @Volatile private var cachedSystemChatId: Long = 0L
-    @Volatile private var lastUploadedSnapshotMsgId: Long = 0L
+    private val knownSystemChatIds = ConcurrentHashMap.newKeySet<Long>()
+    private val recentlyUploadedSnapshotIds = LinkedHashSet<Long>()
+
+    internal fun registerSystemChatId(chatId: Long) {
+        if (chatId == 0L) return
+        cachedSystemChatId = chatId
+        knownSystemChatIds.add(chatId)
+    }
+
+    internal fun isSystemChat(chatId: Long): Boolean =
+        chatId != 0L && (chatId == cachedSystemChatId || chatId in knownSystemChatIds)
+
+    internal fun recordUploadedSnapshotId(messageId: Long) {
+        if (messageId == 0L) return
+        synchronized(recentlyUploadedSnapshotIds) {
+            recentlyUploadedSnapshotIds.remove(messageId)
+            recentlyUploadedSnapshotIds.add(messageId)
+            val it = recentlyUploadedSnapshotIds.iterator()
+            while (recentlyUploadedSnapshotIds.size > MAX_TRACKED_SNAPSHOT_IDS && it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
+    }
+
+    internal fun isRecentlyUploadedSnapshotId(messageId: Long): Boolean =
+        synchronized(recentlyUploadedSnapshotIds) { messageId in recentlyUploadedSnapshotIds }
 
     private val localStarTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudStarRecord>()
     private val localRenameTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudRenameRecord>()
@@ -189,8 +215,7 @@ class CloudSyncManager private constructor(
         scope.launch {
             runCatching {
                 telegramClient.newMessages.collect { msg ->
-                    val sysId = cachedSystemChatId
-                    if (sysId != 0L && msg.chatId == sysId && msg.id != lastUploadedSnapshotMsgId) {
+                    if (isSystemChat(msg.chatId) && !isRecentlyUploadedSnapshotId(msg.id)) {
                         val isSnap = msg.fileName == CloudSyncCodec.META_SNAPSHOT_FILE ||
                             msg.fileName == CloudSyncCodec.SEARCH_INDEX_FILE ||
                             msg.fileName == CloudSyncCodec.VAULT_INDEX_FILE
@@ -204,7 +229,7 @@ class CloudSyncManager private constructor(
         scope.launch {
             runCatching {
                 telegramClient.deletedMessages.collect { ev ->
-                    if (ev.chatId != 0L && ev.messageIds.isNotEmpty()) {
+                    if (ev.chatId != 0L && ev.messageIds.isNotEmpty() && !isSystemChat(ev.chatId)) {
                         runCatching { fileCacheDao.deleteByIds(ev.chatId, ev.messageIds) }
                         onFilesDeleted(ev.chatId, ev.messageIds, permanent = true)
                         _cloudMetaVersion.value += 1
@@ -580,7 +605,7 @@ class CloudSyncManager private constructor(
             .getOrNull()
             ?.takeIf { it != 0L }
             ?: return null
-        cachedSystemChatId = resolved
+        registerSystemChatId(resolved)
         return resolved
     }
 
@@ -676,7 +701,7 @@ class CloudSyncManager private constructor(
         messageIds: List<Long>,
         permanent: Boolean,
     ) = withContext(dispatchers.io) {
-        if (messageIds.isEmpty()) return@withContext
+        if (messageIds.isEmpty() || isSystemChat(chatId)) return@withContext
         val distinctIds = messageIds.distinct()
         for (chunk in distinctIds.chunked(250)) {
             runCatching { syncedFileDao.deleteByMessageIds(chunk) }
@@ -1039,7 +1064,7 @@ class CloudSyncManager private constructor(
                     bytes = CloudSyncCodec.encodeMetaGzip(snapshotToUpload),
                 )
                 if (uploadedMetaId != null) {
-                    lastUploadedSnapshotMsgId = uploadedMetaId
+                    recordUploadedSnapshotId(uploadedMetaId)
                     lastSessionSyncMs = System.currentTimeMillis()
                     clearOutboxItem(OUTBOX_ID_META)
                 }
@@ -1097,7 +1122,7 @@ class CloudSyncManager private constructor(
                     bytes = CloudSyncCodec.encodeSearchIndexGzip(merged),
                 )
                 if (uploadedSearchId != null) {
-                    lastUploadedSnapshotMsgId = uploadedSearchId
+                    recordUploadedSnapshotId(uploadedSearchId)
                     clearOutboxItem(OUTBOX_ID_SEARCH)
                 }
                 preferences.update { cur ->
@@ -1158,7 +1183,7 @@ class CloudSyncManager private constructor(
                     mimeType = "application/octet-stream",
                 )
                 if (uploadedVaultId != null) {
-                    lastUploadedSnapshotMsgId = uploadedVaultId
+                    recordUploadedSnapshotId(uploadedVaultId)
                     clearOutboxItem(OUTBOX_ID_VAULT)
                 }
                 preferences.update { cur ->
@@ -1927,10 +1952,14 @@ class CloudSyncManager private constructor(
                 mimeType = mimeType,
             ) { _, _ -> }
 
+            val uploadedId = res.messageId.takeIf { it != 0L }
+            if (uploadedId != null) {
+                recordUploadedSnapshotId(uploadedId)
+            }
             oldMsgs.forEach { old ->
                 runCatching { telegramClient.deleteMessage(systemChatId, old.id) }
             }
-            res.messageId.takeIf { it != 0L }
+            uploadedId
         } finally {
             runCatching { outFile.delete() }
         }
@@ -1951,7 +1980,8 @@ class CloudSyncManager private constructor(
         localCustomVirtualFolders.clear()
         localTrashTombstones.clear()
         cachedSystemChatId = 0L
-        lastUploadedSnapshotMsgId = 0L
+        knownSystemChatIds.clear()
+        synchronized(recentlyUploadedSnapshotIds) { recentlyUploadedSnapshotIds.clear() }
         localPlaybackTimestamps.clear()
         localVirtualPathTimestamps.clear()
         localLockTimestamps.clear()
@@ -1979,6 +2009,7 @@ class CloudSyncManager private constructor(
         private const val OUTBOX_KIND_VAULT = "VAULT"
         private const val PUSH_DEBOUNCE_MS = 8_000L
         private const val MAX_LWW_ENTRIES = 10_000
+        private const val MAX_TRACKED_SNAPSHOT_IDS = 128
         const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
 
         internal fun isPrivateOrEncryptedForSync(file: FileCacheEntity): Boolean =
