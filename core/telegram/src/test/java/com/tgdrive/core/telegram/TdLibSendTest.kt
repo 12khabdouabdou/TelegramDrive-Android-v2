@@ -249,4 +249,79 @@ class TdLibSendTest {
         assertThat(parsed.blindedPathHashFromCaption).isEqualTo("00112233445566778899aabbccddeeff")
         assertThat(parsed.contentHashFromCaption).isEqualTo("hmac:ffeeddccbbaa99887766554433221100")
     }
+
+    @Test
+    fun `findAllSystemChannelIds propagates CancellationException instead of swallowing`() = runTest {
+        val client = makeClient(StandardTestDispatcher(testScheduler))
+        client.rawSendOverride = { fn, onResult, onException ->
+            when (fn) {
+                is TdApi.LoadChats -> onResult(TdApi.Ok())
+                is TdApi.GetChats -> onResult(TdApi.Chats().apply { chatIds = longArrayOf(1001L) })
+                is TdApi.SearchChatsOnServer -> onResult(TdApi.Chats().apply { chatIds = longArrayOf() })
+                is TdApi.GetChat -> onException(CancellationException("cancelled"))
+                else -> onResult(TdApi.Ok())
+            }
+        }
+
+        val thrown = try {
+            client.findAllSystemChannelIds()
+            null
+        } catch (t: Throwable) {
+            t
+        }
+
+        assertThat(thrown).isInstanceOf(CancellationException::class.java)
+    }
+
+    @Test
+    fun `registerUploadMetadata bounds cache at 256 and retains entry when upload fails before confirmation`() = runTest {
+        val tmpCache = java.io.File.createTempFile("tdlib_cache", "").apply {
+            delete()
+            mkdirs()
+            deleteOnExit()
+        }
+        val dispatchers = object : DispatchersProvider {
+            override val io: CoroutineDispatcher = StandardTestDispatcher(testScheduler)
+            override val default: CoroutineDispatcher = io
+            override val main: CoroutineDispatcher = io
+            override val unconfined: CoroutineDispatcher = io
+        }
+        val ctx = mockk<Context>(relaxed = true)
+        io.mockk.every { ctx.cacheDir } returns tmpCache
+        val client = TdLibTelegramClient(
+            dispatchers = dispatchers,
+            appContext = ctx,
+            keystoreHelper = mockk<KeystoreHelper>(relaxed = true),
+        )
+        for (i in 1..270) {
+            client.registerUploadMetadata("/tmp/file_$i.bin", caption = "cap_$i")
+        }
+        assertThat(client.pendingUploadMetaSize()).isAtMost(256)
+        assertThat(client.peekUploadMetadataCaption("/tmp/file_270.bin")).isEqualTo("cap_270")
+
+        val tmpFile = java.io.File.createTempFile("tdlib_meta_retry", ".bin").apply {
+            writeBytes(byteArrayOf(1, 2, 3))
+            deleteOnExit()
+        }
+        client.registerUploadMetadata(tmpFile.absolutePath, caption = "keep_me")
+        client.rawSendOverride = { fn, onResult, onException ->
+            when (fn) {
+                is TdApi.GetChat -> onResult(TdApi.Chat().apply { id = 10L })
+                is TdApi.SendMessage -> onException(IllegalStateException("network down"))
+                else -> onResult(TdApi.Ok())
+            }
+        }
+
+        val thrown = try {
+            client.uploadFile(10L, tmpFile.absolutePath, tmpFile.name, "application/octet-stream") { _, _ -> }
+            null
+        } catch (t: Throwable) {
+            t
+        }
+
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        assertThat(client.peekUploadMetadataCaption(tmpFile.absolutePath)).isEqualTo("keep_me")
+        tmpFile.delete()
+        tmpCache.deleteRecursively()
+    }
 }

@@ -1598,7 +1598,13 @@ object ZipUploader {
         return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     }
 
-    private fun resolveUriSize(context: Context, uri: Uri): Long {
+    internal fun resolveUriSize(context: Context, uri: Uri): Long {
+        if (uri.scheme == "file") {
+            val fileLen = runCatching {
+                uri.path?.let(::File)?.takeIf { it.isFile }?.length()
+            }.getOrNull()
+            if (fileLen != null && fileLen >= 0L) return fileLen
+        }
         runCatching {
             context.contentResolver.query(
                 uri,

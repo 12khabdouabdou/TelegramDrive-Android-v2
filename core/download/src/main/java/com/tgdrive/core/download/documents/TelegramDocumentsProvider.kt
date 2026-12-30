@@ -582,7 +582,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             if (!SafAccessPolicy.isDraftPathContained(draftsDir, draftFile)) {
                 throw FileNotFoundException("Unsafe draft target rejected")
             }
-            val handler = Handler(proxyThread.looper)
+            val handler = nextProxyHandler()
             return ParcelFileDescriptor.open(
                 draftFile,
                 ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_READ_WRITE,
@@ -602,6 +602,8 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                         ),
                         options = NormalUploadOptions(virtualPath = vpath),
                     )
+                } else {
+                    runCatching { draftFile.delete() }
                 }
             }
         }

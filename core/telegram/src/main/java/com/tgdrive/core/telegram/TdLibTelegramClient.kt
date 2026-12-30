@@ -191,7 +191,11 @@ class TdLibTelegramClient(
     private val orphanedSendFailed = ConcurrentHashMap<Long, TdApi.Error>()
     private val pendingSendConfirmations = ConcurrentHashMap<Long, CompletableDeferred<TdApi.Message>>()
     private val verifiedChatIds = ConcurrentHashMap.newKeySet<Long>()
-    private data class PendingUploadMeta(val caption: String, val prebuiltThumbnailPath: String?)
+    private data class PendingUploadMeta(
+        val caption: String,
+        val prebuiltThumbnailPath: String?,
+        val registeredAtMs: Long = System.currentTimeMillis(),
+    )
     private val pendingUploadMeta = ConcurrentHashMap<String, PendingUploadMeta>()
 
     private val _messageIdUpdates = MutableSharedFlow<MessageIdUpdate>(
@@ -418,56 +422,74 @@ class TdLibTelegramClient(
                         dbDir.deleteRecursively()
                         dbDir.mkdirs()
                         val freshKey = keystoreHelper.regenerateTdlibSessionKey()
+                        var c2: Client? = null
                         val retryClosedSignal = CompletableDeferred<Unit>()
-                        activeClosedSignal = retryClosedSignal
-                        val c2 = Client.create(
-                            createUpdateHandler { retryClosedSignal.complete(Unit) },
-                            { throwable -> Log.w("TDLib error: ${throwable.message}", throwable) },
-                            { throwable -> Log.e("TDLib exception", throwable) },
-                        )
-                        val retryParams = TdApi.SetTdlibParameters().apply {
-                            this.apiId = apiId
-                            this.apiHash = apiHash
-                            databaseDirectory = dbDir.absolutePath + "/"
-                            filesDirectory = filesDir.absolutePath + "/"
-                            useMessageDatabase = true
-                            useChatInfoDatabase = true
-                            useFileDatabase = true
-                            useSecretChats = false
-                            systemLanguageCode = langCode
-                            deviceModel = modelName
-                            systemVersion = sysVersion
-                            applicationVersion = "1.0.4"
-                            useTestDc = false
-                            databaseEncryptionKey = freshKey
-                        }
-                        val retryResult = suspendCancellableCoroutine<TdApi.Object> { cont ->
-                            c2.send(retryParams) { res ->
-                                if (cont.isActive) {
-                                    if (res is TdApi.Error) {
-                                        cont.resumeWithException(TelegramException.fromError(res))
-                                    } else {
-                                        cont.resume(res)
+                        try {
+                            activeClosedSignal = retryClosedSignal
+                            c2 = Client.create(
+                                createUpdateHandler { retryClosedSignal.complete(Unit) },
+                                { throwable -> Log.w("TDLib error: ${throwable.message}", throwable) },
+                                { throwable -> Log.e("TDLib exception", throwable) },
+                            )
+                            val retryParams = TdApi.SetTdlibParameters().apply {
+                                this.apiId = apiId
+                                this.apiHash = apiHash
+                                databaseDirectory = dbDir.absolutePath + "/"
+                                filesDirectory = filesDir.absolutePath + "/"
+                                useMessageDatabase = true
+                                useChatInfoDatabase = true
+                                useFileDatabase = true
+                                useSecretChats = false
+                                systemLanguageCode = langCode
+                                deviceModel = modelName
+                                systemVersion = sysVersion
+                                applicationVersion = "1.0.4"
+                                useTestDc = false
+                                databaseEncryptionKey = freshKey
+                            }
+                            val retryResult = suspendCancellableCoroutine<TdApi.Object> { cont ->
+                                c2.send(retryParams) { res ->
+                                    if (cont.isActive) {
+                                        if (res is TdApi.Error) {
+                                            cont.resumeWithException(TelegramException.fromError(res))
+                                        } else {
+                                            cont.resume(res)
+                                        }
                                     }
                                 }
                             }
+                            if (retryResult is TdApi.Error) {
+                                throw TelegramException.fromError(retryResult)
+                            }
+                            activeClient = c2
+                            Log.i("TDLib: binlog recovery succeeded — user must re-login (API creds preserved)")
+                        } catch (retryErr: Throwable) {
+                            val partialC2 = c2
+                            if (partialC2 != null) {
+                                withContext(kotlinx.coroutines.NonCancellable) {
+                                    closeClientDirect(partialC2, retryClosedSignal, logOutFirst = false)
+                                    activeClosedSignal = null
+                                }
+                            }
+                            throw retryErr
                         }
-                        if (retryResult is TdApi.Error) {
-                            closeClientDirect(c2, retryClosedSignal, logOutFirst = false)
-                            activeClosedSignal = null
-                            throw TelegramException.fromError(retryResult)
-                        }
-                        activeClient = c2
-                        Log.i("TDLib: binlog recovery succeeded — user must re-login (API creds preserved)")
                     } catch (retryErr: Throwable) {
                         Log.e("TDLib: binlog recovery failed", retryErr)
                         throw retryErr
                     }
                 } else {
-                    closeClientDirect(c, closedSignal, logOutFirst = false)
-                    activeClosedSignal = null
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        closeClientDirect(c, closedSignal, logOutFirst = false)
+                        activeClosedSignal = null
+                    }
                     throw t
                 }
+            } catch (t: Throwable) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    closeClientDirect(c, closedSignal, logOutFirst = false)
+                    activeClosedSignal = null
+                }
+                throw t
             }
 
             client = activeClient
@@ -891,9 +913,13 @@ class TdLibTelegramClient(
             delay(500L)
             mainResp = fetchMainChats()
         }
-        val serverResp = runCatching {
+        val serverResp = try {
             send<TdApi.Chats>(TdApi.SearchChatsOnServer(TelegramClient.SYSTEM_CHANNEL_TITLE, null, 20))
-        }.getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
         val candidateIds = buildList {
             mainResp.chatIds.forEach { add(it) }
             serverResp?.chatIds?.forEach { add(it) }
@@ -901,10 +927,22 @@ class TdLibTelegramClient(
 
         val ownedChannels = mutableListOf<Long>()
         for (id in candidateIds) {
-            val chat = runCatching { send<TdApi.Chat>(TdApi.GetChat(id)) }.getOrNull() ?: continue
+            val chat = try {
+                send<TdApi.Chat>(TdApi.GetChat(id))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            } ?: continue
             val type = chat.type
             if (type is TdApi.ChatTypeSupergroup && type.isChannel && chat.title == TelegramClient.SYSTEM_CHANNEL_TITLE) {
-                val supergroup = runCatching { send<TdApi.Supergroup>(TdApi.GetSupergroup(type.supergroupId)) }.getOrNull()
+                val supergroup = try {
+                    send<TdApi.Supergroup>(TdApi.GetSupergroup(type.supergroupId))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
                 if (supergroup?.status is TdApi.ChatMemberStatusCreator) {
                     ownedChannels.add(chat.id)
                 }
@@ -960,9 +998,20 @@ class TdLibTelegramClient(
         if (caption.isBlank() && prebuiltThumbnailPath.isNullOrBlank()) {
             pendingUploadMeta.remove(localPath)
         } else {
+            if (!pendingUploadMeta.containsKey(localPath) && pendingUploadMeta.size >= MAX_PENDING_UPLOAD_META) {
+                val excess = (pendingUploadMeta.size - MAX_PENDING_UPLOAD_META) + 1
+                pendingUploadMeta.entries
+                    .sortedBy { it.value.registeredAtMs }
+                    .take(excess)
+                    .forEach { pendingUploadMeta.remove(it.key, it.value) }
+            }
             pendingUploadMeta[localPath] = PendingUploadMeta(caption, prebuiltThumbnailPath)
         }
     }
+
+    internal fun pendingUploadMetaSize(): Int = pendingUploadMeta.size
+
+    internal fun peekUploadMetadataCaption(localPath: String): String? = pendingUploadMeta[localPath]?.caption
 
     override suspend fun uploadFile(
         chatId: Long,
@@ -992,7 +1041,7 @@ class TdLibTelegramClient(
         }
 
         uploadThumbnailer.pruneStaleTempDirs()
-        val meta = pendingUploadMeta.remove(localPath)
+        val meta = pendingUploadMeta[localPath]
         val cleanFileName = fileName
             .substringAfterLast('/')
             .substringAfterLast('\\')
@@ -1077,6 +1126,7 @@ class TdLibTelegramClient(
 
             orphanedSendSucceeded.remove(localMsgId)?.let { orphaned ->
                 pendingSendConfirmations.remove(localMsgId)
+                if (meta != null) pendingUploadMeta.remove(localPath, meta)
                 keepGeneratedThumb = true
                 onProgress(totalSize, totalSize)
                 return@withContext UploadResult(orphaned.id, orphaned.extractRemoteId(), readyThumbPath())
@@ -1088,6 +1138,7 @@ class TdLibTelegramClient(
 
             if (sendConfirmation.isCompleted) {
                 val serverMsg = sendConfirmation.await()
+                if (meta != null) pendingUploadMeta.remove(localPath, meta)
                 keepGeneratedThumb = true
                 onProgress(totalSize, totalSize)
                 return@withContext UploadResult(serverMsg.id, serverMsg.extractRemoteId(), readyThumbPath())
@@ -1197,6 +1248,7 @@ class TdLibTelegramClient(
                 try {
                     val serverMsg = sendConfirmation.await()
                     uploadConfirmed = true
+                    if (meta != null) pendingUploadMeta.remove(localPath, meta)
                     keepGeneratedThumb = true
                     val serverId = serverMsg.id
                     val remoteId = serverMsg.extractRemoteId()
@@ -1217,16 +1269,19 @@ class TdLibTelegramClient(
                     }
                     throw t
                 } finally {
-                    watchdogJob.cancel()
-                    progressChannel.close()
-                    progressJob.cancelAndJoin()
-                    unregisterFileHandler(uploadHandlers, fileId, uploadHandler)
-                    pendingSendConfirmations.remove(localMsgId)
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        watchdogJob.cancel()
+                        unregisterFileHandler(uploadHandlers, fileId, uploadHandler)
+                        pendingSendConfirmations.remove(localMsgId)
+                        progressChannel.close()
+                        progressJob.cancelAndJoin()
+                    }
                 }
             } else {
                 try {
                     val serverMsg = withTimeoutOrNull(UPLOAD_NO_FILE_ID_TIMEOUT_MS) { sendConfirmation.await() }
                     if (serverMsg != null) {
+                        if (meta != null) pendingUploadMeta.remove(localPath, meta)
                         keepGeneratedThumb = true
                         onProgress(totalSize, totalSize)
                         return@withContext UploadResult(serverMsg.id, serverMsg.extractRemoteId(), readyThumbPath())
@@ -1318,6 +1373,8 @@ class TdLibTelegramClient(
     ): Long {
         val forwarded = try {
             send<TdApi.Messages>(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), null, true, false))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.w("forwardMessageConfirmed: sendCopy=true failed, trying false", t)
             send<TdApi.Messages>(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), null, false, false))
@@ -1349,14 +1406,24 @@ class TdLibTelegramClient(
     }
 
     private suspend fun deleteOriginalAfterMove(fromChatId: Long, messageId: Long) {
-        val selfId = try { myUserId() } catch (_: Throwable) { 0L }
+        val selfId = try {
+            myUserId()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            0L
+        }
         val revoke = fromChatId != selfId
         try {
             send<TdApi.Ok>(TdApi.DeleteMessages(fromChatId, longArrayOf(messageId), revoke))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.w("moveFile: delete original with revoke=$revoke failed, trying revoke=false", t)
             try {
                 send<TdApi.Ok>(TdApi.DeleteMessages(fromChatId, longArrayOf(messageId), false))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (t2: Throwable) {
                 Log.w("moveFile: could not delete original", t2)
             }
@@ -1906,6 +1973,7 @@ class TdLibTelegramClient(
     }
 
     companion object {
+        private const val MAX_PENDING_UPLOAD_META = 256
         private const val UPLOAD_STALL_TIMEOUT_MS = 90_000L
         private const val UPLOAD_FINALIZE_POLL_INTERVAL_MS = 10_000L
         private const val UPLOAD_FINALIZE_TIMEOUT_MS = 180_000L

@@ -1371,19 +1371,13 @@ class UploadManager @Inject constructor(
                         blindedPathTag = blindedPathTag,
                         blindedShaTag = blindedShaTag,
                     )
-                    if (captionTag.isNotEmpty()) {
-                        telegramClient.registerUploadMetadata(
-                            localPath = fileToUpload.absolutePath,
-                            caption = captionTag,
-                        )
-                    }
-
                     val uploadResult = uploadWithRetry(
                         id = id,
                         chatId = chatId,
                         localPath = fileToUpload.absolutePath,
                         fileName = targetName,
                         mimeType = finalMime,
+                        caption = captionTag,
                     )
 
                     val thumbPath = if (options.encryption.enabled) {
@@ -1653,15 +1647,13 @@ class UploadManager @Inject constructor(
                             plaintextSha256 = if (isFirstPart) plaintextSha256 else null,
                             isEncrypted = false,
                         )
-                        if (partCaption.isNotEmpty()) {
-                            telegramClient.registerUploadMetadata(partFile.absolutePath, caption = partCaption)
-                        }
                         val res = uploadWithRetry(
                             id = id,
                             chatId = chatId,
                             localPath = partFile.absolutePath,
                             fileName = partName,
                             mimeType = "application/octet-stream",
+                            caption = partCaption,
                         )
                         uploadedMsgIds += res.messageId
                         runCatching { partFile.delete() }
@@ -1760,15 +1752,13 @@ class UploadManager @Inject constructor(
                     blindedPathTag = blindedPathTag,
                     blindedShaTag = if (isFirstPart) blindedShaTag else null,
                 )
-                if (partCaption.isNotEmpty()) {
-                    telegramClient.registerUploadMetadata(part.partFile.absolutePath, caption = partCaption)
-                }
                 val res = uploadWithRetry(
                     id = id,
                     chatId = chatId,
                     localPath = part.partFile.absolutePath,
                     fileName = partName,
                     mimeType = "application/zip",
+                    caption = partCaption,
                 )
                 uploadedMsgIds += res.messageId
                 val partSha = if (isFirstPart) plaintextSha256 else null
@@ -2159,15 +2149,13 @@ class UploadManager @Inject constructor(
             isEncrypted = isEncrypted,
         )
         val captionTag = if (!isEncrypted && virtualPath.isNotBlank()) TelegramPathTag.formatCaption(virtualPath) else ""
-        if (captionTag.isNotEmpty()) {
-            telegramClient.registerUploadMetadata(part.partFile.absolutePath, caption = captionTag)
-        }
         val result = uploadWithRetry(
             id = id,
             chatId = chatId,
             localPath = part.partFile.absolutePath,
             fileName = partName,
             mimeType = "application/zip",
+            caption = captionTag,
         )
         val partThumb = if (isEncrypted && useSavedPassphrase && backupCrypto.hasVaultPassphrase()) {
             runCatching {
@@ -2265,11 +2253,20 @@ class UploadManager @Inject constructor(
         localPath: String,
         fileName: String,
         mimeType: String,
+        caption: String = "",
+        prebuiltThumbnailPath: String? = null,
     ): UploadResult {
         var lastErr: Throwable? = null
         for (attempt in 1..MAX_UPLOAD_ATTEMPTS) {
             currentCoroutineContext().ensureActive()
             try {
+                if (caption.isNotEmpty() || !prebuiltThumbnailPath.isNullOrBlank()) {
+                    telegramClient.registerUploadMetadata(
+                        localPath = localPath,
+                        caption = caption,
+                        prebuiltThumbnailPath = prebuiltThumbnailPath,
+                    )
+                }
                 return telegramClient.uploadFile(chatId, localPath, fileName, mimeType) { sent, total ->
                     uploadTracker.updateProgress(id, sent, total)
                 }
