@@ -441,6 +441,8 @@
     <string name="access_lock_password_short">Use at least %1$d characters</string>
     <string name="access_lock_password_mismatch">Passwords do not match</string>
     <string name="access_lock_wrong_password">Incorrect password</string>
+    <string name="access_lock_locked_out">Too many attempts. Try again in %1$d s</string>
+    <string name="access_lock_biometric_unavailable_fallback">Biometric authentication is unavailable. Use your access password or re-enroll biometrics in device settings.</string>
     <string name="access_lock_need_method">Set a password or enable fingerprint unlock</string>
     <string name="access_lock_enable_fingerprint">Allow fingerprint / device unlock</string>
     <string name="access_lock_use_fingerprint">Use fingerprint</string>

@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":core:telegram"))
     implementation(project(":core:security"))
     implementation(project(":core:datastore"))
+    implementation(project(":core:ui"))
     implementation(project(":designsystem"))
 
     implementation(platform(libs.compose.bom))

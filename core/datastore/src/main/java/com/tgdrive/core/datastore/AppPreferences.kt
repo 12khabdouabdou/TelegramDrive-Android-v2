@@ -30,10 +30,16 @@ import javax.inject.Singleton
  * Per spec §F-08 + §F-05 (backup config lives here).
  */
 
+@Volatile
+private var appStoreCorrupted: Boolean = false
+
 // Single DataStore instance for the process.
 private val Context.appStore by preferencesDataStore(
     name = "tgdrive_prefs",
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    corruptionHandler = ReplaceFileCorruptionHandler {
+        appStoreCorrupted = true
+        emptyPreferences()
+    },
 )
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -282,9 +288,16 @@ class AppPreferences @Inject constructor(
      * throwing. This prevents a cascade where every ViewModel that observes
      * `data` crashes on collection.
      */
+    @Volatile
+    private var _hadReadError: Boolean = false
+
+    val hadReadOrCorruptionError: Boolean
+        get() = appStoreCorrupted || _hadReadError
+
     val data: Flow<AppPreferencesData> = ctx.appStore.data
         .map { p -> p.toDomain() }
         .catch { e ->
+            _hadReadError = true
             com.tgdrive.core.common.Log.w("AppPreferences: DataStore corrupted — emitting defaults", e)
             emit(AppPreferencesData())
         }

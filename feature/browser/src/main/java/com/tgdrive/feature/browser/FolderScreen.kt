@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +125,7 @@ import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.editorial.EditorialEmptyState
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -166,6 +169,7 @@ fun FolderScreen(
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val undoLabel = stringResource(R.string.trash_undo)
     val noAppMsg = stringResource(R.string.browser_no_app_error)
 
@@ -626,7 +630,7 @@ fun FolderScreen(
             }
         },
         floatingActionButton = {
-            if (!selectionMode && !state.isReadOnlyMember && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
+            if (!selectionMode && !state.isReadOnlyMember && state.folderLockReady && (!state.isFolderLockRequired || state.isFolderUnlocked)) {
                 Box {
                     AuroraFloatingActionButton(
                         icon = Icons.Filled.Add,
@@ -679,7 +683,16 @@ fun FolderScreen(
             }
         },
     ) { padding ->
-        if (state.isFolderLockRequired && !state.isFolderUnlocked) {
+        if (!state.folderLockReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (state.isFolderLockRequired && !state.isFolderUnlocked) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1538,12 +1551,20 @@ fun FolderScreen(
             canUseBiometric = state.canUseBiometricLock,
             error = removeFolderLockError,
             onVerifyPassword = { candidate ->
-                if (vm.verifyAccessPasswordSync(candidate)) {
-                    vm.setCurrentFolderLocked(false)
-                    showRemoveFolderLockDialog = false
-                    removeFolderLockError = null
-                } else {
-                    removeFolderLockError = wrongPwdMsg
+                scope.launch {
+                    if (vm.verifyAccessPassword(candidate)) {
+                        vm.setCurrentFolderLocked(false)
+                        showRemoveFolderLockDialog = false
+                        removeFolderLockError = null
+                    } else {
+                        val remMs = vm.accessLockoutRemainingMs()
+                        removeFolderLockError = if (remMs > 0L) {
+                            val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                            context.getString(R.string.access_lock_locked_out, secs)
+                        } else {
+                            wrongPwdMsg
+                        }
+                    }
                 }
             },
             onUseBiometric = {

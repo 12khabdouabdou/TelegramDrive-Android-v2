@@ -98,6 +98,7 @@ import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.isHtmlFile
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.core.zip.ZipEntryInfo
 import com.tgdrive.designsystem.components.AuroraGradientProgressBar
 import com.tgdrive.designsystem.components.AuroraIconTile
@@ -157,6 +158,9 @@ fun ZipBrowserScreen(
     vm: ZipBrowserViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    SecureWindowEffect(
+        enabled = state.entries.any { it.isEncrypted } || state.passwordRequired || state.unlockedPassword != null,
+    )
     val downloadState by vm.downloadManager.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current

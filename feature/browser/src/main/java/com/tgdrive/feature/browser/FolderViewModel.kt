@@ -510,8 +510,10 @@ class FolderViewModel
                     _isFolderUnlocked,
                     _lockConfigVersion,
                     _passphraseVersion,
-                ) { unlocked, lockCfg, passVer ->
-                    Triple(unlocked, lockCfg, passVer)
+                    _biometricAvailable,
+                    _hasAccessPassword,
+                ) { unlocked, lockCfg, passVer, bioAvail, hasPass ->
+                    listOf(unlocked, lockCfg, passVer, bioAvail, hasPass)
                 },
             ) { coreTuple, prefs, lockTuple ->
                 @Suppress("UNCHECKED_CAST")
@@ -521,15 +523,15 @@ class FolderViewModel
                 @Suppress("UNCHECKED_CAST")
                 val createdVps = coreTuple[3] as Map<Long, Set<String>>
                 val boundId = coreTuple[4] as Long?
-                val isFolderUnlocked = lockTuple.first
+                val isFolderUnlocked = lockTuple[0] as Boolean
+                val bioAvail = lockTuple[3] as Boolean
+                val hasAccessPass = lockTuple[4] as Boolean
                 val cloudCustom = boundId?.let { runCatching { cloudSyncManager.getCustomVirtualFolders(it) }.getOrDefault(emptyList()) }.orEmpty()
                 val customForChat = (boundId?.let { createdVps[it] }.orEmpty() + cloudCustom)
 
                 val isLockedPref = boundId != null && boundId.toString() in prefs.lockedFolderChatIds
-                val bioAvail = _biometricAvailable.value
-                val hasAccessPass = _hasAccessPassword.value
                 val canUseBio = isLockedPref && bioAvail && prefs.accessLockBiometricEnabled
-                val lockRequired = isLockedPref && (hasAccessPass || canUseBio)
+                val lockRequired = isLockedPref
                 val isUnlockedNow = !lockRequired || isFolderUnlocked
                 val encFp = if (prefs.showEncryptedPreviewsWhenUnlocked && isUnlockedNow) {
                     backupCrypto.passphraseFingerprint()
@@ -868,7 +870,13 @@ class FolderViewModel
                     _isFolderUnlocked.value = true
                     withContext(dispatchers.main) { triggerInitialRefreshIfNeeded() }
                 } else {
-                    _lockError.value = appContext.getString(R.string.access_lock_wrong_password)
+                    val remMs = accessLockManager.lockoutRemainingMs()
+                    _lockError.value = if (remMs > 0L) {
+                        val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                        appContext.getString(R.string.access_lock_locked_out, secs)
+                    } else {
+                        appContext.getString(R.string.access_lock_wrong_password)
+                    }
                 }
             }
         }
@@ -879,10 +887,7 @@ class FolderViewModel
             subtitle: String,
         ) {
             if (biometricHelper.availability() != BiometricHelper.Availability.AVAILABLE) {
-                if (!accessLockManager.hasPassword()) {
-                    _isFolderUnlocked.value = true
-                    triggerInitialRefreshIfNeeded()
-                }
+                _lockError.value = appContext.getString(R.string.access_lock_biometric_unavailable_fallback)
                 return
             }
             biometricHelper.authenticate(
@@ -974,7 +979,15 @@ class FolderViewModel
             }
         }
 
-        fun verifyAccessPasswordSync(candidate: String): Boolean = accessLockManager.verifyPassword(candidate)
+        suspend fun verifyAccessPassword(candidate: String): Boolean =
+            withContext(dispatchers.default) {
+                accessLockManager.verifyPassword(candidate)
+            }
+
+        suspend fun accessLockoutRemainingMs(): Long =
+            withContext(dispatchers.io) {
+                accessLockManager.lockoutRemainingMs()
+            }
 
         fun authenticateRemoveLock(
             activity: androidx.fragment.app.FragmentActivity,
@@ -1039,8 +1052,8 @@ class FolderViewModel
                 val hasPass = accessLockManager.hasPassword()
                 _biometricAvailable.value = bioAvail
                 _hasAccessPassword.value = hasPass
-                val lockedByPref = prefs?.isFolderLocked(chatId) == true
-                val lockRequired = lockedByPref && (hasPass || (bioAvail && prefs?.accessLockBiometricEnabled != false))
+                val lockedByPref = prefs == null || prefs.isFolderLocked(chatId)
+                val lockRequired = lockedByPref
                 _isFolderUnlocked.value = !lockRequired
                 _folderLockReady.value = true
                 _isFolderPinnedOffline.value = cloudSyncManager.isFolderPinnedOffline(chatId)

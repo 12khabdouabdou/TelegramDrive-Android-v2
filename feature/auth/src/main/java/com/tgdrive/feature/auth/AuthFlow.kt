@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tgdrive.core.telegram.AuthCodeChannel
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.components.ErrorBanner
 import com.tgdrive.designsystem.components.MidnightBackdrop
 import com.tgdrive.designsystem.components.MidnightBrandEmblem
@@ -375,8 +376,10 @@ private fun AuthButton(
 
 @Composable
 private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
+    SecureWindowEffect(enabled = true)
     val uriHandler = LocalUriHandler.current
     val hashFocus = remember { FocusRequester() }
+    var revealApiHash by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -407,7 +410,10 @@ private fun ApiCredsForm(state: AuthState, vm: AuthViewModel) {
         value = state.apiHash,
         onValueChange = vm::onApiHashChanged,
         label = stringResource(R.string.auth_api_hash),
-        keyboardType = KeyboardType.Ascii,
+        keyboardType = KeyboardType.Password,
+        isPassword = true,
+        revealPassword = revealApiHash,
+        onToggleReveal = { revealApiHash = !revealApiHash },
         imeAction = ImeAction.Done,
         onImeAction = vm::submitApiCreds,
         textStyle = TgTypography.Mono,
@@ -506,6 +512,7 @@ private fun ColumnScope.PhoneForm(state: AuthState, vm: AuthViewModel) {
 
 @Composable
 private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
+    SecureWindowEffect(enabled = true)
     val displayPhone = state.codeInfo?.phoneNumber?.ifBlank { state.phone } ?: state.phone
     val deliveryText = when (state.codeInfo?.channel) {
         AuthCodeChannel.TELEGRAM_APP -> stringResource(R.string.auth_code_via_telegram_app, displayPhone)
@@ -616,6 +623,7 @@ private fun ColumnScope.CodeForm(state: AuthState, vm: AuthViewModel) {
 
 @Composable
 private fun ColumnScope.QrLoginForm(state: AuthState, vm: AuthViewModel) {
+    SecureWindowEffect(enabled = true)
     val context = LocalContext.current
     var localNotice by remember(state.qrLink) { mutableStateOf<String?>(null) }
     var localInfo by remember(state.qrLink) { mutableStateOf<String?>(null) }

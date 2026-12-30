@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -779,7 +780,15 @@ class HomeViewModel
             }
         }
 
-        fun verifyAccessPassword(candidate: String): Boolean = accessLockManager.verifyPassword(candidate)
+        suspend fun verifyAccessPassword(candidate: String): Boolean =
+            withContext(dispatchers.default) {
+                accessLockManager.verifyPassword(candidate)
+            }
+
+        suspend fun accessLockoutRemainingMs(): Long =
+            withContext(dispatchers.io) {
+                accessLockManager.lockoutRemainingMs()
+            }
 
         fun authenticateBiometric(
             activity: androidx.fragment.app.FragmentActivity,

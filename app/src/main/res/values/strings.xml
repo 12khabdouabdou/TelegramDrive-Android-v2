@@ -101,6 +101,7 @@
     <string name="biometric_password_label">Access Lock Password</string>
     <string name="biometric_unlock_with_password">Unlock</string>
     <string name="biometric_password_incorrect">Incorrect password</string>
+    <string name="biometric_password_locked_out">Too many attempts. Try again in %1$d s</string>
     <string name="biometric_password_show">Show password</string>
     <string name="biometric_password_hide">Hide password</string>
     <string name="biometric_unavailable_recovery">Biometric hardware temporarily unavailable. Tap Retry once your sensor is ready.</string>

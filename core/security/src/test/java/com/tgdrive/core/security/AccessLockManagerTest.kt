@@ -23,13 +23,15 @@ class AccessLockManagerTest {
 
     @Test
     fun `setPassword validates minimum length verifies hash clears and overwrites`() {
-        val manager = AccessLockManager(fakeKeystore())
+        val manager = AccessLockManager(fakeKeystore(), defaultIterations = 1_000)
+        assertThat(AccessLockManager.MIN_PASSWORD_LENGTH).isEqualTo(6)
+        assertThat(AccessLockManager.PBKDF2_ITERATIONS).isEqualTo(600_000)
         assertThat(manager.hasPassword()).isFalse()
-        assertThat(manager.verifyPassword("1234")).isFalse()
+        assertThat(manager.verifyPassword("123456")).isFalse()
 
-        // Short / blank passwords rejected
-        assertThat(manager.setPassword("123")).isFalse()
-        assertThat(manager.setPassword("   ")).isFalse()
+        // Short / blank passwords rejected (< 6 chars)
+        assertThat(manager.setPassword("12345")).isFalse()
+        assertThat(manager.setPassword("      ")).isFalse()
         assertThat(manager.hasPassword()).isFalse()
 
         // Valid password hashes with random salt and verifies properly (trimmed + unicode safe)
@@ -40,14 +42,48 @@ class AccessLockManagerTest {
         assertThat(manager.verifyPassword("")).isFalse()
 
         // Overwrite replaces old hash
-        assertThat(manager.setPassword("9876")).isTrue()
+        assertThat(manager.setPassword("987654")).isTrue()
         assertThat(manager.verifyPassword("s3cr3t-🔒")).isFalse()
-        assertThat(manager.verifyPassword("9876")).isTrue()
+        assertThat(manager.verifyPassword("987654")).isTrue()
 
         // Clear removes stored hash
         manager.clearPassword()
         assertThat(manager.hasPassword()).isFalse()
-        assertThat(manager.verifyPassword("9876")).isFalse()
+        assertThat(manager.verifyPassword("987654")).isFalse()
+    }
+
+    @Test
+    fun `verifyPassword supports legacy 4-char 120k hash and enforces exponential lockout`() {
+        val ks = fakeKeystore()
+        val legacy = AccessLockManager(ks, defaultIterations = 120_000)
+        // Store a legacy 4-char hash using the same salt:iterations:hash format
+        val salt = ByteArray(16) { it.toByte() }
+        val spec = javax.crypto.spec.PBEKeySpec("1234".toCharArray(), salt, 120_000, 256)
+        val hash = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val hex = { b: ByteArray -> b.joinToString("") { "%02x".format(it) } }
+        ks.putString(AccessLockManager.KEY_ACCESS_LOCK_HASH, "${hex(salt)}:120000:${hex(hash)}")
+        assertThat(legacy.verifyPassword("1234")).isTrue()
+
+        val fast = AccessLockManager(ks, defaultIterations = 1_000)
+        assertThat(fast.setPassword("abcdef")).isTrue()
+        val t0 = 1_000_000L
+        repeat(AccessLockManager.LOCKOUT_THRESHOLD - 1) { i ->
+            assertThat(fast.verifyPassword("wrong!", nowMs = t0 + i)).isFalse()
+            assertThat(fast.lockoutRemainingMs(nowMs = t0 + i)).isEqualTo(0L)
+        }
+        // 5th failure triggers 30s lockout
+        assertThat(fast.verifyPassword("wrong!", nowMs = t0 + 10L)).isFalse()
+        assertThat(fast.lockoutRemainingMs(nowMs = t0 + 10L)).isEqualTo(AccessLockManager.BASE_LOCKOUT_MS)
+        // Even correct password is rejected during lockout
+        assertThat(fast.verifyPassword("abcdef", nowMs = t0 + 5_000L)).isFalse()
+        // After cooldown expires, correct password succeeds and resets counter
+        assertThat(fast.verifyPassword("abcdef", nowMs = t0 + 10L + AccessLockManager.BASE_LOCKOUT_MS)).isTrue()
+        assertThat(fast.lockoutRemainingMs(nowMs = t0 + 10L + AccessLockManager.BASE_LOCKOUT_MS)).isEqualTo(0L)
+        // Backward clock skew clamps remaining lockout safely
+        repeat(AccessLockManager.LOCKOUT_THRESHOLD) { i ->
+            fast.verifyPassword("wrong!", nowMs = t0 + 100_000L + i)
+        }
+        assertThat(fast.lockoutRemainingMs(nowMs = 0L)).isEqualTo(AccessLockManager.MAX_LOCKOUT_MS)
     }
 
     @Test
@@ -55,7 +91,7 @@ class AccessLockManagerTest {
         val failingKeystore = object : KeystoreHelper(object : ContextWrapper(null) {}) {
             override fun putString(key: String, value: String): Boolean = false
         }
-        val manager = AccessLockManager(failingKeystore)
+        val manager = AccessLockManager(failingKeystore, defaultIterations = 1_000)
         assertThat(manager.setPassword("valid123")).isFalse()
     }
 

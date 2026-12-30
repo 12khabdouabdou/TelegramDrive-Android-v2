@@ -341,15 +341,43 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setAccessPassword(password: String): Boolean {
+    suspend fun verifyAccessPassword(candidate: String): Boolean =
+        withContext(dispatchers.default) {
+            accessLockManager.verifyPassword(candidate)
+        }
+
+    suspend fun accessLockoutRemainingMs(): Long =
+        withContext(dispatchers.io) {
+            accessLockManager.lockoutRemainingMs()
+        }
+
+    suspend fun setAccessPasswordAsync(
+        password: String,
+        currentPassword: String? = null,
+        biometricVerified: Boolean = false,
+    ): Boolean = withContext(dispatchers.default) {
+        if (accessLockManager.hasPassword() && !biometricVerified) {
+            if (currentPassword.isNullOrBlank() || !accessLockManager.verifyPassword(currentPassword)) {
+                return@withContext false
+            }
+        }
         val ok = accessLockManager.setPassword(password)
         if (ok) _vaultVersion.value += 1
-        return ok
+        ok
     }
 
-    fun clearAccessPassword() {
+    suspend fun clearAccessPasswordAsync(
+        currentPassword: String? = null,
+        biometricVerified: Boolean = false,
+    ): Boolean = withContext(dispatchers.default) {
+        if (accessLockManager.hasPassword() && !biometricVerified) {
+            if (currentPassword.isNullOrBlank() || !accessLockManager.verifyPassword(currentPassword)) {
+                return@withContext false
+            }
+        }
         accessLockManager.clearPassword()
         _vaultVersion.value += 1
+        true
     }
 
     fun setDownloadConcurrency(concurrency: Int) {

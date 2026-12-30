@@ -372,9 +372,7 @@ class VaultViewModel @Inject constructor(
             combine(preferences.data, _lockConfigVersion) { prefs, _ -> prefs }.collect { prefs ->
                 val bioAvail = biometricHelper.availability() == BiometricHelper.Availability.AVAILABLE
                 val hasPass = accessLockManager.hasPassword()
-                val customLock = prefs.vaultAccessLockEnabled && (hasPass || (prefs.accessLockBiometricEnabled && bioAvail))
-                val globalBioLock = prefs.biometricLockEnabled && bioAvail
-                val required = customLock || globalBioLock
+                val required = prefs.vaultAccessLockEnabled || prefs.biometricLockEnabled
                 _biometricRequired.value = required
                 if (!initialLockEvaluated) {
                     initialLockEvaluated = true
@@ -393,9 +391,7 @@ class VaultViewModel @Inject constructor(
         subtitle: String,
     ) {
         if (biometricHelper.availability() != BiometricHelper.Availability.AVAILABLE) {
-            if (!accessLockManager.hasPassword()) {
-                _isUnlocked.value = true
-            }
+            _error.value = appContext.getString(R.string.access_lock_biometric_unavailable_fallback)
             return
         }
         biometricHelper.authenticate(
@@ -417,7 +413,13 @@ class VaultViewModel @Inject constructor(
                 _error.value = null
                 _isUnlocked.value = true
             } else {
-                _error.value = appContext.getString(R.string.access_lock_wrong_password)
+                val remMs = accessLockManager.lockoutRemainingMs()
+                _error.value = if (remMs > 0L) {
+                    val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                    appContext.getString(R.string.access_lock_locked_out, secs)
+                } else {
+                    appContext.getString(R.string.access_lock_wrong_password)
+                }
             }
         }
     }

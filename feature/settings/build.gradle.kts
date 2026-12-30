@@ -16,6 +16,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -26,6 +27,7 @@ dependencies {
     implementation(project(":core:db"))
     implementation(project(":core:download"))
     implementation(project(":core:audio"))
+    implementation(project(":core:ui"))
     implementation(project(":designsystem"))
 
     implementation(libs.work.runtime.ktx)
@@ -49,4 +51,7 @@ dependencies {
 
     testImplementation(libs.junit5.jupiter.api)
     testImplementation(libs.junit5.jupiter.engine)
+    testImplementation(libs.mockk)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.truth)
 }

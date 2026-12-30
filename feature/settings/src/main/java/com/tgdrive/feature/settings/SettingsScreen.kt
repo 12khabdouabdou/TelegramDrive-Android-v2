@@ -91,7 +91,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.common.toLocalShort
 import com.tgdrive.core.datastore.ThemeMode
+import com.tgdrive.core.security.AccessLockManager
 import com.tgdrive.core.security.BiometricHelper
+import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.components.AuroraIconTile
 import com.tgdrive.designsystem.components.AuroraSegmentedTabs
 import com.tgdrive.designsystem.components.GlassPanel
@@ -111,6 +113,12 @@ internal enum class SettingsCategory(val labelRes: Int) {
     STORAGE(R.string.settings_cat_storage),
     SECURITY(R.string.settings_cat_security),
     ACCOUNT(R.string.settings_cat_account),
+}
+
+private enum class PendingLockReauthAction {
+    DISABLE_VAULT_LOCK,
+    DISABLE_BIOMETRIC_UNLOCK,
+    OPEN_PASSWORD_EDITOR,
 }
 
 internal fun SettingsCategory.includes(section: SettingsCategory): Boolean =
@@ -141,6 +149,8 @@ fun SettingsScreen(
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var showForgetPassphraseConfirm by remember { mutableStateOf(false) }
     var showAccessPasswordDialog by remember { mutableStateOf(false) }
+    var pendingReauthAction by remember { mutableStateOf<PendingLockReauthAction?>(null) }
+    var reauthVerifiedForPasswordEditor by remember { mutableStateOf(false) }
     var pendingEnableEncrypt by remember { mutableStateOf(false) }
     var pendingEnableVaultLock by remember { mutableStateOf(false) }
     var passvaultNotice by remember { mutableStateOf<String?>(null) }
@@ -152,9 +162,47 @@ fun SettingsScreen(
     val accessPwdSavedMsg = stringResource(R.string.settings_access_password_saved)
     val accessPwdRemovedMsg = stringResource(R.string.settings_access_password_removed)
     val needUnlockMethodMsg = stringResource(R.string.settings_access_lock_need_method)
+    val reauthTitle = stringResource(R.string.settings_access_lock_reauth_title)
+    val reauthSubtitle = stringResource(R.string.settings_access_lock_reauth_subtitle)
+    val wrongPwdMsg = stringResource(R.string.settings_access_lock_wrong_password)
     val syncDoneMsg = stringResource(R.string.settings_cloud_sync_done)
     val syncFailedMsg = stringResource(R.string.settings_cloud_sync_failed)
     val resetMsg = stringResource(R.string.settings_passvault_passphrase_reset)
+
+    SecureWindowEffect(
+        enabled = showApiDialog || showAccessPasswordDialog || showPassphraseDialog || pendingReauthAction != null,
+    )
+
+    fun executeReauthAction(action: PendingLockReauthAction) {
+        when (action) {
+            PendingLockReauthAction.DISABLE_VAULT_LOCK -> vm.setVaultAccessLockEnabled(false)
+            PendingLockReauthAction.DISABLE_BIOMETRIC_UNLOCK -> vm.setAccessLockBiometricEnabled(false)
+            PendingLockReauthAction.OPEN_PASSWORD_EDITOR -> {
+                reauthVerifiedForPasswordEditor = true
+                showAccessPasswordDialog = true
+            }
+        }
+    }
+
+    fun requestLockReauth(action: PendingLockReauthAction) {
+        val bioUsable = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
+        if (bioUsable && !state.hasAccessPassword) {
+            val activity = context.findFragmentActivity()
+            if (activity != null) {
+                vm.authenticateForBiometricToggle(
+                    activity = activity,
+                    title = reauthTitle,
+                    subtitle = reauthSubtitle,
+                    onSuccess = { executeReauthAction(action) },
+                    onError = { msg -> passvaultNotice = msg },
+                )
+            } else {
+                passvaultNotice = reauthSubtitle
+            }
+        } else {
+            pendingReauthAction = action
+        }
+    }
 
     LaunchedEffect(Unit) {
         vm.refreshTempStats()
@@ -237,6 +285,7 @@ fun SettingsScreen(
     if (showApiDialog) {
         var apiIdInput by remember(state.apiId) { mutableStateOf(state.apiId) }
         var apiHashInput by remember(state.apiHash) { mutableStateOf(state.apiHash) }
+        var showApiHash by remember { mutableStateOf(false) }
         val valid = (apiIdInput.trim().toIntOrNull() ?: 0) > 0 && apiHashInput.trim().isNotEmpty()
 
         AlertDialog(
@@ -276,7 +325,30 @@ fun SettingsScreen(
                         label = { Text(stringResource(R.string.settings_api_hash)) },
                         singleLine = true,
                         shape = TgShapes.Large,
+                        visualTransformation = if (showApiHash) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showApiHash = !showApiHash },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    if (showApiHash) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = stringResource(
+                                        if (showApiHash) {
+                                            R.string.settings_hide_password
+                                        } else {
+                                            R.string.settings_show_password
+                                        },
+                                    ),
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Done,
                         ),
@@ -559,14 +631,18 @@ fun SettingsScreen(
         var pwdConfirm by remember { mutableStateOf("") }
         var showPwd by remember { mutableStateOf(false) }
         var pwdErr by remember { mutableStateOf<String?>(null) }
+        var savingPwd by remember { mutableStateOf(false) }
         val shortErr = stringResource(R.string.settings_access_lock_password_short)
         val mismatchErr = stringResource(R.string.settings_access_lock_password_mismatch)
         val hasAnyLocks = state.vaultAccessLockEnabled || state.lockedFolderCount > 0
         val bioUsable = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
         AlertDialog(
             onDismissRequest = {
-                pendingEnableVaultLock = false
-                showAccessPasswordDialog = false
+                if (!savingPwd) {
+                    pendingEnableVaultLock = false
+                    reauthVerifiedForPasswordEditor = false
+                    showAccessPasswordDialog = false
+                }
             },
             shape = TgShapes.XXLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -595,6 +671,7 @@ fun SettingsScreen(
                             pwdInput = it
                             pwdErr = null
                         },
+                        enabled = !savingPwd,
                         label = { Text(stringResource(R.string.settings_access_lock_password_label)) },
                         singleLine = true,
                         shape = TgShapes.Large,
@@ -633,6 +710,7 @@ fun SettingsScreen(
                             pwdConfirm = it
                             pwdErr = null
                         },
+                        enabled = !savingPwd,
                         label = { Text(stringResource(R.string.settings_access_lock_password_confirm)) },
                         singleLine = true,
                         shape = TgShapes.Large,
@@ -655,21 +733,38 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !savingPwd,
                     shape = TgShapes.Large,
                     modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val trimmed = pwdInput.trim()
                         when {
-                            trimmed.length < 4 -> pwdErr = shortErr
+                            trimmed.length < AccessLockManager.MIN_PASSWORD_LENGTH -> pwdErr = shortErr
                             trimmed != pwdConfirm.trim() -> pwdErr = mismatchErr
                             else -> {
-                                vm.setAccessPassword(trimmed)
-                                if (pendingEnableVaultLock) {
-                                    pendingEnableVaultLock = false
-                                    vm.setVaultAccessLockEnabled(true)
+                                savingPwd = true
+                                val verified = reauthVerifiedForPasswordEditor
+                                scope.launch {
+                                    val ok = vm.setAccessPasswordAsync(trimmed, biometricVerified = verified)
+                                    savingPwd = false
+                                    if (ok) {
+                                        if (pendingEnableVaultLock) {
+                                            pendingEnableVaultLock = false
+                                            vm.setVaultAccessLockEnabled(true)
+                                        }
+                                        reauthVerifiedForPasswordEditor = false
+                                        passvaultNotice = accessPwdSavedMsg
+                                        showAccessPasswordDialog = false
+                                    } else {
+                                        val remMs = vm.accessLockoutRemainingMs()
+                                        pwdErr = if (remMs > 0L) {
+                                            val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                                            context.getString(R.string.settings_access_lock_locked_out, secs)
+                                        } else {
+                                            wrongPwdMsg
+                                        }
+                                    }
                                 }
-                                passvaultNotice = accessPwdSavedMsg
-                                showAccessPasswordDialog = false
                             }
                         }
                     },
@@ -681,15 +776,26 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.hasAccessPassword) {
                         TextButton(
+                            enabled = !savingPwd,
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 if (!canRemoveAccessPassword(hasAnyLocks, bioUsable)) {
                                     pwdErr = needUnlockMethodMsg
                                 } else {
-                                    vm.clearAccessPassword()
-                                    pendingEnableVaultLock = false
-                                    passvaultNotice = accessPwdRemovedMsg
-                                    showAccessPasswordDialog = false
+                                    savingPwd = true
+                                    val verified = reauthVerifiedForPasswordEditor
+                                    scope.launch {
+                                        val ok = vm.clearAccessPasswordAsync(biometricVerified = verified)
+                                        savingPwd = false
+                                        if (ok) {
+                                            pendingEnableVaultLock = false
+                                            reauthVerifiedForPasswordEditor = false
+                                            passvaultNotice = accessPwdRemovedMsg
+                                            showAccessPasswordDialog = false
+                                        } else {
+                                            pwdErr = wrongPwdMsg
+                                        }
+                                    }
                                 }
                             },
                         ) {
@@ -700,14 +806,158 @@ fun SettingsScreen(
                         }
                     }
                     TextButton(
+                        enabled = !savingPwd,
                         modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             pendingEnableVaultLock = false
+                            reauthVerifiedForPasswordEditor = false
                             showAccessPasswordDialog = false
                         },
                     ) {
                         Text(stringResource(R.string.settings_api_cancel))
                     }
+                }
+            },
+        )
+    }
+
+    pendingReauthAction?.let { action ->
+        var currentPwd by remember(action) { mutableStateOf("") }
+        var showCurrentPwd by remember(action) { mutableStateOf(false) }
+        var reauthErr by remember(action) { mutableStateOf<String?>(null) }
+        var verifying by remember(action) { mutableStateOf(false) }
+        val bioUsable = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
+        AlertDialog(
+            onDismissRequest = { if (!verifying) pendingReauthAction = null },
+            shape = TgShapes.XXLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    reauthTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        reauthSubtitle,
+                        style = TgTypography.Display.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.hasAccessPassword) {
+                        OutlinedTextField(
+                            value = currentPwd,
+                            onValueChange = {
+                                currentPwd = it
+                                reauthErr = null
+                            },
+                            enabled = !verifying,
+                            label = { Text(stringResource(R.string.settings_access_lock_current_password)) },
+                            singleLine = true,
+                            shape = TgShapes.Large,
+                            visualTransformation = if (showCurrentPwd) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showCurrentPwd = !showCurrentPwd },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        if (showCurrentPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = stringResource(
+                                            if (showCurrentPwd) {
+                                                R.string.settings_hide_password
+                                            } else {
+                                                R.string.settings_show_password
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (bioUsable) {
+                        OutlinedButton(
+                            enabled = !verifying,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            onClick = {
+                                context.findFragmentActivity()?.let { activity ->
+                                    vm.authenticateForBiometricToggle(
+                                        activity = activity,
+                                        title = reauthTitle,
+                                        subtitle = reauthSubtitle,
+                                        onSuccess = {
+                                            pendingReauthAction = null
+                                            executeReauthAction(action)
+                                        },
+                                        onError = { msg -> reauthErr = msg },
+                                    )
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Filled.Fingerprint, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_access_lock_use_biometric))
+                        }
+                    }
+                    reauthErr?.let {
+                        Text(it, style = TgTypography.Caption, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                if (state.hasAccessPassword) {
+                    Button(
+                        enabled = !verifying && currentPwd.isNotBlank(),
+                        shape = TgShapes.Large,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = {
+                            verifying = true
+                            val candidate = currentPwd
+                            scope.launch {
+                                val ok = vm.verifyAccessPassword(candidate)
+                                verifying = false
+                                if (ok) {
+                                    pendingReauthAction = null
+                                    executeReauthAction(action)
+                                } else {
+                                    val remMs = vm.accessLockoutRemainingMs()
+                                    reauthErr = if (remMs > 0L) {
+                                        val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                                        context.getString(R.string.settings_access_lock_locked_out, secs)
+                                    } else {
+                                        wrongPwdMsg
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.settings_ok))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !verifying,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { pendingReauthAction = null },
+                ) {
+                    Text(stringResource(R.string.settings_api_cancel))
                 }
             },
         )
@@ -1405,7 +1655,10 @@ fun SettingsScreen(
                             val bioOk = bioAvail == BiometricHelper.Availability.AVAILABLE && state.accessLockBiometricEnabled
                             if (enabled && !state.hasAccessPassword && !bioOk) {
                                 pendingEnableVaultLock = true
+                                reauthVerifiedForPasswordEditor = false
                                 showAccessPasswordDialog = true
+                            } else if (!enabled && state.vaultAccessLockEnabled) {
+                                requestLockReauth(PendingLockReauthAction.DISABLE_VAULT_LOCK)
                             } else {
                                 vm.setVaultAccessLockEnabled(enabled)
                             }
@@ -1444,6 +1697,8 @@ fun SettingsScreen(
                             val hasLocks = state.vaultAccessLockEnabled || state.lockedFolderCount > 0
                             if (!enabled && !canDisableBiometricUnlock(hasLocks, state.hasAccessPassword)) {
                                 passvaultNotice = needUnlockMethodMsg
+                            } else if (!enabled && hasLocks) {
+                                requestLockReauth(PendingLockReauthAction.DISABLE_BIOMETRIC_UNLOCK)
                             } else {
                                 vm.setAccessLockBiometricEnabled(enabled)
                             }
@@ -1480,7 +1735,14 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
                     .clip(TgShapes.Large)
-                    .clickable { showAccessPasswordDialog = true }
+                    .clickable {
+                        if (state.hasAccessPassword) {
+                            requestLockReauth(PendingLockReauthAction.OPEN_PASSWORD_EDITOR)
+                        } else {
+                            reauthVerifiedForPasswordEditor = false
+                            showAccessPasswordDialog = true
+                        }
+                    }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

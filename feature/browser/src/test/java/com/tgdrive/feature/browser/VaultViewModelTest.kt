@@ -145,6 +145,92 @@ class VaultViewModelTest {
             }
         }
 
+    @Test
+    fun `vault lock fails closed when enabled without biometrics or password and authenticate stays locked`() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            Dispatchers.setMain(testDispatcher)
+            val dispatchers = object : DispatchersProvider {
+                override val io: CoroutineDispatcher = testDispatcher
+                override val default: CoroutineDispatcher = testDispatcher
+                override val main: CoroutineDispatcher = testDispatcher
+                override val unconfined: CoroutineDispatcher = testDispatcher
+            }
+            val fileCacheDao = mockk<FileCacheDao>(relaxed = true) {
+                every { observeEncryptedVaultFiles() } returns MutableStateFlow(listOf(sampleVaultItem(1L, "secret.pdf.tgenc")))
+            }
+            val folderDao = mockk<FolderDao>(relaxed = true) {
+                every { observeAll() } returns MutableStateFlow(emptyList())
+            }
+            val prefs = mockk<AppPreferences>(relaxed = true) {
+                every { data } returns MutableStateFlow(AppPreferencesData(vaultAccessLockEnabled = true))
+            }
+            val biometricHelper = mockk<BiometricHelper>(relaxed = true) {
+                every { availability() } returns BiometricHelper.Availability.NOT_ENROLLED
+            }
+            val accessLockManager = mockk<AccessLockManager>(relaxed = true) {
+                every { hasPassword() } returns false
+                every { verifyPassword(any(), any()) } returns false
+                every { lockoutRemainingMs(any()) } returns 12_500L
+            }
+            val thumbCache = mockk<MediaThumbnailCache>(relaxed = true) {
+                every { thumbnailReady } returns MutableSharedFlow(extraBufferCapacity = 4)
+            }
+            val downloadManager = mockk<DownloadManager>(relaxed = true) {
+                every { state } returns MutableStateFlow(DownloadQueueState())
+            }
+            val cloudSync = mockk<CloudSyncManager>(relaxed = true) {
+                every { cloudMetaVersion } returns MutableStateFlow(0)
+            }
+            val appContext = mockk<Context>(relaxed = true) {
+                every { getString(R.string.access_lock_biometric_unavailable_fallback) } returns "biometric unavailable"
+                every { getString(R.string.access_lock_locked_out, 13L) } returns "locked out 13s"
+            }
+
+            val vm = VaultViewModel(
+                fileCacheDao = fileCacheDao,
+                folderDao = folderDao,
+                trashEntryDao = mockk<TrashEntryDao>(relaxed = true),
+                preferences = prefs,
+                biometricHelper = biometricHelper,
+                accessLockManager = accessLockManager,
+                mediaThumbnailCache = thumbCache,
+                downloadManager = downloadManager,
+                offlinePinStore = mockk<OfflinePinStore>(relaxed = true),
+                uploadManager = mockk<UploadManager>(relaxed = true),
+                backupCrypto = mockk<BackupCrypto>(relaxed = true),
+                passVaultCloudVerifier = mockk<PassVaultCloudVerifier>(relaxed = true),
+                cloudSyncManager = cloudSync,
+                mediaAiIndexer = mockk<MediaAiIndexer>(relaxed = true),
+                audioPlayerController = mockk<AudioPlayerController>(relaxed = true),
+                quickFileActions = mockk<QuickFileActions>(relaxed = true),
+                batchExportManager = mockk<com.tgdrive.core.download.BatchExportManager>(relaxed = true),
+                dispatchers = dispatchers,
+                appContext = appContext,
+            )
+            val collectJob = backgroundScope.launch { vm.state.collect {} }
+            try {
+                runCurrent()
+                assertThat(vm.state.value.ready).isTrue()
+                assertThat(vm.state.value.biometricRequired).isTrue()
+                assertThat(vm.state.value.isUnlocked).isFalse()
+
+                vm.authenticate(mockk(relaxed = true), "Unlock", "Vault")
+                runCurrent()
+                assertThat(vm.state.value.isUnlocked).isFalse()
+                assertThat(vm.state.value.error).isEqualTo("biometric unavailable")
+
+                vm.unlockWithPassword("wrong!")
+                runCurrent()
+                assertThat(vm.state.value.isUnlocked).isFalse()
+                assertThat(vm.state.value.error).isEqualTo("locked out 13s")
+            } finally {
+                collectJob.cancel()
+                vm.viewModelScope.cancel()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun sampleVaultItem(id: Long, fileName: String) = FileCacheEntity(
         messageId = id,
         chatId = 100L,

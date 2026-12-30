@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +91,9 @@ import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -218,12 +222,14 @@ class MainActivity : FragmentActivity() {
 
     @Composable
     private fun BiometricGate(onUnlock: () -> Unit) {
+        val scope = rememberCoroutineScope()
         var error by remember { mutableStateOf<String?>(null) }
         var retryTrigger by remember { mutableIntStateOf(0) }
         val hasAccessPassword = remember { accessLockManager.hasPassword() }
         var showPasswordFallback by remember { mutableStateOf(false) }
         var passwordInput by remember { mutableStateOf("") }
         var revealPassword by remember { mutableStateOf(false) }
+        var verifyingPassword by remember { mutableStateOf(false) }
         val promptTitle = stringResource(R.string.biometric_prompt_title)
         val promptSubtitle = stringResource(R.string.biometric_prompt_subtitle)
         val unavailableMsg = stringResource(R.string.biometric_unavailable_recovery)
@@ -231,13 +237,29 @@ class MainActivity : FragmentActivity() {
         val incorrectPasswordMsg = stringResource(R.string.biometric_password_incorrect)
 
         fun tryPasswordUnlock() {
-            if (passwordInput.isEmpty()) return
-            if (accessLockManager.verifyPassword(passwordInput)) {
-                passwordInput = ""
-                error = null
-                onUnlock()
-            } else {
-                error = incorrectPasswordMsg
+            if (verifyingPassword || passwordInput.isEmpty()) return
+            val candidate = passwordInput
+            verifyingPassword = true
+            scope.launch {
+                val ok = withContext(Dispatchers.Default) {
+                    accessLockManager.verifyPassword(candidate)
+                }
+                verifyingPassword = false
+                if (ok) {
+                    passwordInput = ""
+                    error = null
+                    onUnlock()
+                } else {
+                    val remMs = withContext(Dispatchers.IO) {
+                        accessLockManager.lockoutRemainingMs()
+                    }
+                    error = if (remMs > 0L) {
+                        val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                        getString(R.string.biometric_password_locked_out, secs)
+                    } else {
+                        incorrectPasswordMsg
+                    }
+                }
             }
         }
 
@@ -246,16 +268,8 @@ class MainActivity : FragmentActivity() {
                 when (biometricHelper.availability()) {
                     BiometricHelper.Availability.NO_HARDWARE,
                     BiometricHelper.Availability.NOT_ENROLLED,
+                    BiometricHelper.Availability.UNAVAILABLE,
                     -> {
-                        if (!hasAccessPassword) {
-                            onUnlock()
-                        } else {
-                            showPasswordFallback = true
-                            error = unavailableFallbackMsg
-                        }
-                        return@LaunchedEffect
-                    }
-                    BiometricHelper.Availability.UNAVAILABLE -> {
                         if (hasAccessPassword) {
                             showPasswordFallback = true
                             error = unavailableFallbackMsg

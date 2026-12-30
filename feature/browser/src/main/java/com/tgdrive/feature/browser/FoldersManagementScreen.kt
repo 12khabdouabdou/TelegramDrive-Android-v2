@@ -728,12 +728,20 @@ fun FoldersManagementScreen(
             canUseBiometric = state.accessLockBiometricEnabled && state.biometricAvailable,
             error = confirmUnlockError,
             onVerifyPassword = { candidate ->
-                if (vm.verifyAccessPassword(candidate)) {
-                    vm.setFolderLocked(targetChatId, false)
-                    confirmUnlockTarget = null
-                    confirmUnlockError = null
-                } else {
-                    confirmUnlockError = wrongPwdMsg
+                scope.launch {
+                    if (vm.verifyAccessPassword(candidate)) {
+                        vm.setFolderLocked(targetChatId, false)
+                        confirmUnlockTarget = null
+                        confirmUnlockError = null
+                    } else {
+                        val remMs = vm.accessLockoutRemainingMs()
+                        confirmUnlockError = if (remMs > 0L) {
+                            val secs = ((remMs + 999L) / 1000L).coerceAtLeast(1L)
+                            context.getString(R.string.access_lock_locked_out, secs)
+                        } else {
+                            wrongPwdMsg
+                        }
+                    }
                 }
             },
             onUseBiometric = {
