@@ -730,7 +730,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
             return storageMgr.openProxyFileDescriptor(
                 ParcelFileDescriptor.MODE_READ_ONLY,
                 callback,
-                Handler(proxyThread.looper),
+                nextProxyHandler(),
             )
         }
 
@@ -773,7 +773,7 @@ class TelegramDocumentsProvider : DocumentsProvider() {
                 return storageMgr.openProxyFileDescriptor(
                     ParcelFileDescriptor.MODE_READ_ONLY,
                     callback,
-                    Handler(proxyThread.looper),
+                    nextProxyHandler(),
                 )
             }
         }
@@ -845,7 +845,15 @@ class TelegramDocumentsProvider : DocumentsProvider() {
         )
     }
 
-    private val proxyThread: HandlerThread by lazy {
-        HandlerThread("tgdrive-saf-proxy").apply { start() }
+    private val proxyPoolIndex = java.util.concurrent.atomic.AtomicInteger(0)
+    private val proxyThreads: List<HandlerThread> by lazy {
+        List(4) { idx ->
+            HandlerThread("tgdrive-saf-proxy-$idx").apply { start() }
+        }
+    }
+
+    private fun nextProxyHandler(): Handler {
+        val idx = (proxyPoolIndex.getAndIncrement() and Int.MAX_VALUE) % proxyThreads.size
+        return Handler(proxyThreads[idx].looper)
     }
 }

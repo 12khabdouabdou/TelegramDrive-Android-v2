@@ -1257,4 +1257,122 @@ class UploadManagerTest {
             unmockkStatic(Uri::class)
         }
     }
+
+    @Test
+    fun `REPLACE preserves local cache entry when remote delete fails`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val src = File(tmp, "doc.pdf").apply { writeBytes("new-doc-content".toByteArray()) }
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { maxUploadSizeBytes() } returns TelegramClient.MAX_FILE_SIZE_STANDARD
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } returns UploadResult(messageId = 200L, remoteId = "rem200")
+            coEvery { deleteMessage(42L, 10L) } throws IllegalStateException("remote delete failed")
+        }
+        val dao = mockk<FileCacheDao>(relaxed = true) {
+            coEvery { forChat(42L) } returns listOf(
+                FileCacheEntity(
+                    messageId = 10L,
+                    chatId = 42L,
+                    fileName = "doc.pdf",
+                    fileSize = 10L,
+                    mimeType = "application/pdf",
+                    thumbnailPath = null,
+                    remoteId = "r10",
+                    date = 1L,
+                    virtualPath = "Work",
+                ),
+            )
+        }
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val (manager, _) = createManager(tmp, d, tg, dao, cloudSyncManager = cloudSync)
+        runCurrent()
+
+        manager.enqueueFiles(
+            chatId = 42L,
+            files = listOf(UploadFileItem(fileUri(src), "doc.pdf", "application/pdf", src.length())),
+            options = NormalUploadOptions(
+                virtualPath = "Work",
+                conflictStrategy = UploadConflictStrategy.REPLACE,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { tg.deleteMessage(42L, 10L) }
+        coVerify(exactly = 0) { dao.deleteByIds(any(), any()) }
+        coVerify(exactly = 0) { cloudSync.onFilesDeleted(any(), any(), any()) }
+    }
+
+    @Test
+    fun `ZIP upload failure after part 1 rolls back already uploaded parts`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val f1 = File(tmp, "part_source_1.bin").apply {
+            val rng = java.util.Random(1L)
+            writeBytes(ByteArray(90 * 1024).also { rng.nextBytes(it) })
+        }
+        val f2 = File(tmp, "part_source_2.bin").apply {
+            val rng = java.util.Random(2L)
+            writeBytes(ByteArray(90 * 1024).also { rng.nextBytes(it) })
+        }
+        var uploadCount = 0
+        val tg = mockk<TelegramClient>(relaxed = true) {
+            coEvery { safeZipChunkLimitBytes() } returns 120 * 1024L
+            coEvery { uploadFile(any(), any(), any(), any(), any()) } coAnswers {
+                uploadCount++
+                if (uploadCount == 1) {
+                    UploadResult(messageId = 301L, remoteId = "rem301")
+                } else {
+                    throw IllegalStateException("fatal part 2 failure")
+                }
+            }
+        }
+        val dao = mockk<FileCacheDao>(relaxed = true)
+        val cloudSync = mockk<CloudSyncManager>(relaxed = true)
+        val (manager, _) = createManager(
+            tmp = tmp,
+            dispatcher = d,
+            telegramClient = tg,
+            fileCacheDao = dao,
+            cloudSyncManager = cloudSync,
+            contentStreamBytes = { uri -> File(uri.path!!).readBytes() },
+        )
+        runCurrent()
+
+        manager.enqueueUrisAsZip(
+            files = listOf(
+                UploadFileItem(fileUri(f1), f1.name, "application/octet-stream", f1.length()),
+                UploadFileItem(fileUri(f2), f2.name, "application/octet-stream", f2.length()),
+            ),
+            request = ZipUploadRequest(
+                chatId = 55L,
+                baseName = "RollbackZip",
+                maxPartBytesOverride = 120 * 1024L,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify { tg.deleteMessages(55L, listOf(301L)) }
+        coVerify { dao.deleteByIds(55L, listOf(301L)) }
+        coVerify { cloudSync.onFilesDeleted(55L, listOf(301L), permanent = true) }
+    }
+
+    @Test
+    fun `purgeStaleStaging preserves upload_staging files created after startup`(@TempDir tmp: File) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val stagingDir = File(tmp, "cache/upload_staging").apply { mkdirs() }
+        val (manager, _) = createManager(tmp, d, mockk(relaxed = true), mockk(relaxed = true))
+        runCurrent()
+
+        val liveFile = File(stagingDir, "active_after_startup.bin").apply {
+            writeBytes("live".toByteArray())
+            setLastModified(System.currentTimeMillis() + 5_000L)
+        }
+        val staleFile = File(stagingDir, "old_before_startup.bin").apply {
+            writeBytes("stale".toByteArray())
+            setLastModified(System.currentTimeMillis() - 10_000L)
+        }
+
+        manager.runPurgeStaleStagingForTest()
+
+        assertThat(liveFile.exists()).isTrue()
+        assertThat(staleFile.exists()).isFalse()
+    }
 }

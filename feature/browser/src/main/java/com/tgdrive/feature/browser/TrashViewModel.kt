@@ -104,7 +104,8 @@ class TrashViewModel @Inject constructor(
             busy = ctrl.busy,
             error = ctrl.error,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrashUiState())
+    }.flowOn(dispatchers.default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrashUiState())
 
     fun setQuery(query: String) {
         _query.value = query
@@ -139,6 +140,9 @@ class TrashViewModel @Inject constructor(
                     val restoredVpath = runCatching {
                         cloudSyncManager.getCloudVirtualPath(entry.chatId, entry.messageId)
                     }.getOrNull().orEmpty()
+                    val restoredManifest = runCatching {
+                        cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                    }.getOrNull()
                     FileCacheEntity(
                         messageId = entry.messageId,
                         chatId = entry.chatId,
@@ -152,6 +156,8 @@ class TrashViewModel @Inject constructor(
                         isStarred = entry.isStarred,
                         virtualPath = restoredVpath,
                         isEncryptedVault = BackupCrypto.isEncryptedFileName(entry.fileName),
+                        chunkManifestJson = restoredManifest?.first,
+                        cryptoVersion = restoredManifest?.second ?: 0,
                     )
                 }
                 fileCacheDao.upsertAll(entities)
@@ -232,9 +238,21 @@ class TrashViewModel @Inject constructor(
         viewModelScope.launch(dispatchers.io) {
             _busy.value = true
             try {
+                val deletedByChat = HashMap<Long, MutableList<Long>>()
                 for (entry in targets) {
+                    val partIds = cloudSyncManager.getCloudChunkManifest(entry.chatId, entry.messageId)
+                        ?.first
+                        ?.let { ChunkedFileManifest.fromJson(it)?.parts?.map { p -> p.messageId } }
+                        .orEmpty()
+                    val allIds = (listOf(entry.messageId) + partIds).distinct()
                     try {
-                        telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                        if (allIds.size == 1) {
+                            telegramClient.deleteMessage(entry.chatId, entry.messageId)
+                        } else {
+                            for (chunk in allIds.chunked(100)) {
+                                telegramClient.deleteMessages(entry.chatId, chunk)
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -242,9 +260,10 @@ class TrashViewModel @Inject constructor(
                     }
                     trashEntryDao.deleteById(entry.chatId, entry.messageId)
                     cloudSyncManager.noteTrashRemoved(entry.chatId, entry.messageId)
+                    deletedByChat.getOrPut(entry.chatId) { mutableListOf() }.addAll(allIds)
                 }
-                targets.groupBy { it.chatId }.forEach { (cid, list) ->
-                    runCatching { cloudSyncManager.onFilesDeleted(cid, list.map { it.messageId }, permanent = true) }
+                deletedByChat.forEach { (cid, ids) ->
+                    runCatching { cloudSyncManager.onFilesDeleted(cid, ids.distinct(), permanent = true) }
                 }
                 _selected.value = emptySet()
                 _error.value = null

@@ -424,4 +424,15 @@ class ZipUploaderChunkedTest {
             ZipUploader.listEntriesStrict(corrupt.absolutePath)
         }
     }
+
+    @Test
+    fun `resolveUriSize returns exact file length for file scheme URIs`(@TempDir tmp: File) {
+        val sample = File(tmp, "payload.bin").apply { writeBytes(ByteArray(1234)) }
+        val uri = io.mockk.mockk<android.net.Uri>(relaxed = true) {
+            io.mockk.every { scheme } returns "file"
+            io.mockk.every { path } returns sample.absolutePath
+        }
+        val ctx = io.mockk.mockk<android.content.Context>(relaxed = true)
+        assertThat(ZipUploader.resolveUriSize(ctx, uri)).isEqualTo(1234L)
+    }
 }

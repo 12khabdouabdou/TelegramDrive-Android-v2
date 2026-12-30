@@ -38,6 +38,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -123,6 +124,23 @@ class UploadManager @Inject constructor(
     private val interruptedOnRestartIds = ConcurrentHashMap.newKeySet<String>()
     private val activeReservations = ConcurrentHashMap<String, DuplicateDetector.InFlightReservation>()
     private val restoreDone = CompletableDeferred<Unit>()
+    private val startupTimeMs = System.currentTimeMillis()
+    private val activeStagingDirs = ConcurrentHashMap.newKeySet<String>()
+
+    private fun launchTrackedJob(
+        id: String,
+        block: suspend CoroutineScope.() -> Unit,
+    ): Job {
+        val job = scope.launch(start = CoroutineStart.LAZY, block = block)
+        activeJobs[id] = job
+        job.start()
+        return job
+    }
+
+    private fun isSuperseded(id: String, myJob: Job?): Boolean {
+        val current = activeJobs[id]
+        return current != null && myJob != null && current !== myJob
+    }
 
     val uploads: StateFlow<UploadQueueState> = uploadTracker.state
 
@@ -137,6 +155,7 @@ class UploadManager @Inject constructor(
             try {
                 purgeStaleStaging()
                 restorePendingUploads()
+                purgeOrphanedDurableShareFiles()
             } finally {
                 restoreDone.complete(Unit)
             }
@@ -409,10 +428,11 @@ class UploadManager @Inject constructor(
                             )
                         }
                         if (id in cancelledIds || id in pausedIds) return@mapNotNull null
-                        val job = async {
+                        val job = async(start = CoroutineStart.LAZY) {
                             executeSingleFileTask(id, spec, claimedNames, dupIndex)
                         }
                         activeJobs[id] = job
+                        job.start()
                         job
                     }
                     jobs.map { job ->
@@ -512,10 +532,11 @@ class UploadManager @Inject constructor(
                             )
                         }
                         if (id in cancelledIds || id in pausedIds) return@mapNotNull null
-                        val job = async {
+                        val job = async(start = CoroutineStart.LAZY) {
                             executeSingleFileTask(id, spec, claimedNames, dupIndex)
                         }
                         activeJobs[id] = job
+                        job.start()
                         job
                     }
                     jobs.map { job ->
@@ -567,7 +588,7 @@ class UploadManager @Inject constructor(
             statusDetail = if (request.encryption.enabled) "Preparing encrypted ZIP…" else "Scanning folder…",
             isEncrypted = request.encryption.enabled,
         )
-        val job = scope.launch {
+        launchTrackedJob(id) {
             if (id !in cancelledIds) {
                 persistPendingSpec(
                     id = id,
@@ -579,7 +600,6 @@ class UploadManager @Inject constructor(
             }
             executeZipTask(id, spec)
         }
-        activeJobs[id] = job
         return id
     }
 
@@ -603,7 +623,7 @@ class UploadManager @Inject constructor(
             statusDetail = if (request.encryption.enabled) "Packing & encrypting ${files.size} file(s)…" else "Packing ${files.size} file(s)…",
             isEncrypted = request.encryption.enabled,
         )
-        val job = scope.launch {
+        launchTrackedJob(id) {
             if (id !in cancelledIds) {
                 persistPendingSpec(
                     id = id,
@@ -615,7 +635,6 @@ class UploadManager @Inject constructor(
             }
             executeZipTask(id, spec)
         }
-        activeJobs[id] = job
         return id
     }
 
@@ -650,9 +669,24 @@ class UploadManager @Inject constructor(
         }
         activeReservations.remove(uploadId)?.let { duplicateDetector.releaseInFlight(it) }
         uploadTracker.markCancelled(uploadId, canRetry = false)
-        runCatching {
-            val taskDir = File(File(ctx.cacheDir, STAGING_DIR_NAME), safeTaskDirName(uploadId))
-            if (taskDir.exists()) taskDir.deleteRecursively()
+        if (running == null) {
+            runCatching {
+                val stagingRoot = File(ctx.cacheDir, STAGING_DIR_NAME)
+                val exact = safeTaskDirName(uploadId)
+                val singlePrefix = "${exact}_"
+                val zipPrefix = "zip_${uploadId.take(18)}_"
+                val splitPrefix = "split_${uploadId.take(16)}_"
+                stagingRoot.listFiles()?.forEach { child ->
+                    val name = child.name
+                    if (name == exact ||
+                        name.startsWith(singlePrefix) ||
+                        name.startsWith(zipPrefix) ||
+                        name.startsWith(splitPrefix)
+                    ) {
+                        runCatching { child.deleteRecursively() }
+                    }
+                }
+            }
         }
         cleanupDurableShareFiles(specToCleanup)
         scope.launch { runCatching { pendingUploadDao.deleteById(uploadId) } }
@@ -739,13 +773,13 @@ class UploadManager @Inject constructor(
                     statusDetail = spec.virtualPath.takeIf { it.isNotBlank() },
                     isEncrypted = spec.options.encryption.enabled,
                 )
-                val job = scope.launch {
+                launchTrackedJob(uploadId) {
                     runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.QUEUED.name) }
                     val targetChat = resolveChatId(spec.chatId)
                     if (targetChat == 0L) {
                         uploadTracker.markFailed(uploadId, "Telegram session not ready", canRetry = true)
                         runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.FAILED.name) }
-                        return@launch
+                        return@launchTrackedJob
                     }
                     val resolvedSpec = spec.copy(chatId = targetChat)
                     retrySpecs[uploadId] = resolvedSpec
@@ -764,7 +798,6 @@ class UploadManager @Inject constructor(
                         _completedChatEvents.tryEmit(targetChat)
                     }
                 }
-                activeJobs[uploadId] = job
             }
             is UploadRetrySpec.FolderZip -> {
                 uploadTracker.start(
@@ -775,11 +808,10 @@ class UploadManager @Inject constructor(
                     status = UploadStatus.PACKING,
                     isEncrypted = spec.request.encryption.enabled,
                 )
-                val job = scope.launch {
+                launchTrackedJob(uploadId) {
                     runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.PACKING.name) }
                     executeZipTask(uploadId, spec)
                 }
-                activeJobs[uploadId] = job
             }
             is UploadRetrySpec.UrisZip -> {
                 uploadTracker.start(
@@ -790,11 +822,10 @@ class UploadManager @Inject constructor(
                     status = UploadStatus.PACKING,
                     isEncrypted = spec.request.encryption.enabled,
                 )
-                val job = scope.launch {
+                launchTrackedJob(uploadId) {
                     runCatching { pendingUploadDao.updateStatus(uploadId, UploadStatus.PACKING.name) }
                     executeZipTask(uploadId, spec)
                 }
-                activeJobs[uploadId] = job
             }
         }
     }
@@ -886,6 +917,8 @@ class UploadManager @Inject constructor(
         claimedNames: MutableSet<String>,
         dupIndex: DuplicateDetector.ChatDuplicateIndex,
     ): SingleTaskOutcome {
+        val myJob = currentCoroutineContext()[Job]
+        val attemptToken = UUID.randomUUID().toString().take(8)
         if (id in cancelledIds) {
             uploadTracker.markCancelled(id)
             withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
@@ -1011,7 +1044,10 @@ class UploadManager @Inject constructor(
         )
 
         val stagingDir = File(ctx.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
-        val taskDir = File(stagingDir, safeTaskDirName(id)).apply { mkdirs() }
+        val taskDir = File(stagingDir, "${safeTaskDirName(id)}_$attemptToken").also {
+            activeStagingDirs.add(it.name)
+            it.mkdirs()
+        }
         var stagedFile: File? = null
         var encryptedFile: File? = null
         try {
@@ -1320,6 +1356,8 @@ class UploadManager @Inject constructor(
                         if (options.encryption.enabled) {
                             cloudSyncManager.schedulePushVaultIndex()
                         }
+                        evictTerminalState(id, dropRetrySpec = true)
+                        cleanupDurableShareFiles(spec)
                         withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     }
                     return@withPermit if (splitOk) SingleTaskOutcome.UPLOADED else SingleTaskOutcome.OTHER
@@ -1476,20 +1514,27 @@ class UploadManager @Inject constructor(
                         }
                         val distinctDeleteIds = deletedIds.distinct()
                         if (distinctDeleteIds.isNotEmpty()) {
+                            val remotelyDeletedIds = ArrayList<Long>()
                             if (distinctDeleteIds.size == 1) {
-                                runCatching { telegramClient.deleteMessage(chatId, distinctDeleteIds.first()) }
+                                if (runCatching { telegramClient.deleteMessage(chatId, distinctDeleteIds.first()) }.isSuccess) {
+                                    remotelyDeletedIds += distinctDeleteIds.first()
+                                }
                             } else {
                                 for (chunk in distinctDeleteIds.chunked(100)) {
-                                    runCatching { telegramClient.deleteMessages(chatId, chunk) }
+                                    if (runCatching { telegramClient.deleteMessages(chatId, chunk) }.isSuccess) {
+                                        remotelyDeletedIds += chunk
+                                    }
                                 }
                             }
-                            runCatching { fileCacheDao.deleteByIds(chatId, distinctDeleteIds) }
-                            runCatching {
-                                cloudSyncManager.onFilesDeleted(
-                                    chatId = chatId,
-                                    messageIds = distinctDeleteIds,
-                                    permanent = true,
-                                )
+                            if (remotelyDeletedIds.isNotEmpty()) {
+                                runCatching { fileCacheDao.deleteByIds(chatId, remotelyDeletedIds) }
+                                runCatching {
+                                    cloudSyncManager.onFilesDeleted(
+                                        chatId = chatId,
+                                        messageIds = remotelyDeletedIds,
+                                        permanent = true,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1515,49 +1560,53 @@ class UploadManager @Inject constructor(
                 }
             }
             } catch (e: CancellationException) {
-                val isWifiWait = id in waitingForWifiIds
-                if (id in pausedIds) {
-                    uploadTracker.markPaused(id, detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused")
-                    withContext(NonCancellable) {
-                        runCatching {
-                            pendingUploadDao.updateStatus(
-                                id,
-                                if (isWifiWait) STATUS_WAITING_WIFI else UploadStatus.PAUSED.name,
-                            )
+                if (!isSuperseded(id, myJob)) {
+                    val isWifiWait = id in waitingForWifiIds
+                    if (id in pausedIds) {
+                        uploadTracker.markPaused(id, detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused")
+                        withContext(NonCancellable) {
+                            runCatching {
+                                pendingUploadDao.updateStatus(
+                                    id,
+                                    if (isWifiWait) STATUS_WAITING_WIFI else UploadStatus.PAUSED.name,
+                                )
+                            }
                         }
+                    } else {
+                        waitingForWifiIds.remove(id)
+                        uploadTracker.markCancelled(id)
+                        withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     }
-                } else {
-                    waitingForWifiIds.remove(id)
-                    uploadTracker.markCancelled(id)
-                    withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                 }
                 throw e
             } catch (t: Throwable) {
                 Log.w("UploadManager: single file upload failed (id=$id)", t)
-                waitingForWifiIds.remove(id)
-                uploadTracker.markFailed(id, t.message ?: "Upload failed", canRetry = true)
-                withContext(NonCancellable) {
-                    runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
+                if (!isSuperseded(id, myJob)) {
+                    waitingForWifiIds.remove(id)
+                    uploadTracker.markFailed(id, t.message ?: "Upload failed", canRetry = true)
+                    withContext(NonCancellable) {
+                        runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
+                    }
                 }
                 return SingleTaskOutcome.OTHER
             } finally {
-                activeJobs.remove(id)
-                activeReservations.remove(id)?.let { duplicateDetector.releaseInFlight(it) }
+                val superseded = isSuperseded(id, myJob)
+                if (myJob != null) activeJobs.remove(id, myJob) else activeJobs.remove(id)
+                inFlightReservation?.let { activeReservations.remove(id, it) }
                 duplicateDetector.releaseInFlight(inFlightReservation)
-                if (id in cancelledIds) {
+                if (!superseded && id in cancelledIds) {
                     evictTerminalState(id, dropRetrySpec = true)
                 }
-                if (id !in pausedIds) {
-                    runCatching { stagedFile?.delete() }
-                    runCatching { encryptedFile?.delete() }
-                    runCatching { taskDir.deleteRecursively() }
-                    if (item.uri.scheme == "file") {
-                        runCatching {
-                            val safDir = File(ctx.cacheDir, "saf_drafts").canonicalFile
-                            val srcFile = item.uri.path?.let(::File)?.canonicalFile
-                            if (srcFile != null && srcFile.parentFile == safDir) {
-                                srcFile.delete()
-                            }
+                runCatching { stagedFile?.delete() }
+                runCatching { encryptedFile?.delete() }
+                runCatching { taskDir.deleteRecursively() }
+                activeStagingDirs.remove(taskDir.name)
+                if (!superseded && id !in pausedIds && item.uri.scheme == "file") {
+                    runCatching {
+                        val safDir = File(ctx.cacheDir, "saf_drafts").canonicalFile
+                        val srcFile = item.uri.path?.let(::File)?.canonicalFile
+                        if (srcFile != null && srcFile.parentFile == safDir) {
+                            srcFile.delete()
                         }
                     }
                 }
@@ -1604,7 +1653,10 @@ class UploadManager @Inject constructor(
             detail = if (isStreamableMedia) "Preparing streamable chunks…" else "Splitting oversized file into volumes…",
             isEncrypted = isEncrypted,
         )
-        val splitWorkDir = File(stagingDir, "split_${id.take(16)}").apply { mkdirs() }
+        val splitWorkDir = File(stagingDir, "split_${id.take(16)}_${UUID.randomUUID().toString().take(8)}").also {
+            activeStagingDirs.add(it.name)
+            it.mkdirs()
+        }
         val uploadedMsgIds = mutableListOf<Long>()
         return try {
             if (isStreamableMedia) {
@@ -1870,6 +1922,7 @@ class UploadManager @Inject constructor(
             throw t
         } finally {
             runCatching { splitWorkDir.deleteRecursively() }
+            activeStagingDirs.remove(splitWorkDir.name)
         }
     }
 
@@ -1877,6 +1930,8 @@ class UploadManager @Inject constructor(
         id: String,
         spec: UploadRetrySpec,
     ) {
+        val myJob = currentCoroutineContext()[Job]
+        val attemptToken = UUID.randomUUID().toString().take(8)
         val request = when (spec) {
             is UploadRetrySpec.FolderZip -> spec.request
             is UploadRetrySpec.UrisZip -> spec.request
@@ -1928,14 +1983,34 @@ class UploadManager @Inject constructor(
                 return@withPermit
             }
             val stagingDir = File(ctx.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
-            val zipWorkDir = File(stagingDir, "zip_${id.take(18)}").apply { mkdirs() }
+            val zipWorkDir = File(stagingDir, "zip_${id.take(18)}_$attemptToken").also {
+                activeStagingDirs.add(it.name)
+                it.mkdirs()
+            }
             var manifestFile: File? = null
+            var resolvedChatId = 0L
+            val uploadedParts = mutableListOf<UploadedZipPartRecord>()
+            suspend fun rollbackUploadedParts() {
+                if (resolvedChatId == 0L || uploadedParts.isEmpty()) return
+                withContext(NonCancellable) {
+                    val rollbackIds = uploadedParts.map { it.messageId }.distinct()
+                    for (batch in rollbackIds.chunked(100)) {
+                        runCatching { telegramClient.deleteMessages(resolvedChatId, batch) }
+                    }
+                    runCatching { fileCacheDao.deleteByIds(resolvedChatId, rollbackIds) }
+                    rollbackIds.forEach { msgId ->
+                        runCatching { zipEntryDao.deleteForZip(resolvedChatId, msgId) }
+                    }
+                    runCatching { cloudSyncManager.onFilesDeleted(resolvedChatId, rollbackIds, permanent = true) }
+                }
+            }
             try {
                 val chatId = resolveChatId(request.chatId)
                 if (chatId == 0L) {
                     failAndPersistUpload(id, "Telegram session not ready", canRetry = true)
                     return@withPermit
                 }
+                resolvedChatId = chatId
 
                 val accountChunkCap = runCatching { telegramClient.safeZipChunkLimitBytes() }
                     .getOrDefault(TelegramClient.SAFE_CHUNK_LIMIT_STANDARD)
@@ -1947,7 +2022,6 @@ class UploadManager @Inject constructor(
                 val password = resolveEncryptionPassphrase(request.encryption)
                 val isEncrypted = password != null
                 val excludeList = ZipExcludeMatcher.parse(request.excludePatterns)
-                val uploadedParts = mutableListOf<UploadedZipPartRecord>()
 
                 val summary = when (spec) {
                     is UploadRetrySpec.FolderZip -> {
@@ -2092,37 +2166,48 @@ class UploadManager @Inject constructor(
                 withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                 _completedChatEvents.tryEmit(chatId)
             } catch (e: CancellationException) {
-                val isWifiWait = id in waitingForWifiIds
-                if (id in pausedIds) {
-                    uploadTracker.markPaused(id, detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused")
-                    withContext(NonCancellable) {
-                        runCatching {
-                            pendingUploadDao.updateStatus(
-                                id,
-                                if (isWifiWait) STATUS_WAITING_WIFI else UploadStatus.PAUSED.name,
-                            )
+                val superseded = isSuperseded(id, myJob)
+                if (id !in pausedIds) {
+                    rollbackUploadedParts()
+                }
+                if (!superseded) {
+                    val isWifiWait = id in waitingForWifiIds
+                    if (id in pausedIds) {
+                        uploadTracker.markPaused(id, detail = if (isWifiWait) "Waiting for Wi-Fi…" else "Paused")
+                        withContext(NonCancellable) {
+                            runCatching {
+                                pendingUploadDao.updateStatus(
+                                    id,
+                                    if (isWifiWait) STATUS_WAITING_WIFI else UploadStatus.PAUSED.name,
+                                )
+                            }
                         }
+                    } else {
+                        evictTerminalState(id, dropRetrySpec = true)
+                        uploadTracker.markCancelled(id)
+                        withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                     }
-                } else {
-                    evictTerminalState(id, dropRetrySpec = true)
-                    uploadTracker.markCancelled(id)
-                    withContext(NonCancellable) { runCatching { pendingUploadDao.deleteById(id) } }
                 }
                 throw e
             } catch (t: Throwable) {
                 Log.w("UploadManager: ZIP upload failed", t)
-                waitingForWifiIds.remove(id)
-                uploadTracker.markFailed(id, t.message ?: "ZIP upload failed", canRetry = true)
-                withContext(NonCancellable) {
-                    runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
+                rollbackUploadedParts()
+                if (!isSuperseded(id, myJob)) {
+                    waitingForWifiIds.remove(id)
+                    uploadTracker.markFailed(id, t.message ?: "ZIP upload failed", canRetry = true)
+                    withContext(NonCancellable) {
+                        runCatching { pendingUploadDao.updateStatus(id, UploadStatus.FAILED.name) }
+                    }
                 }
             } finally {
-                activeJobs.remove(id)
-                if (id in cancelledIds) {
+                val superseded = isSuperseded(id, myJob)
+                if (myJob != null) activeJobs.remove(id, myJob) else activeJobs.remove(id)
+                if (!superseded && id in cancelledIds) {
                     evictTerminalState(id, dropRetrySpec = true)
                 }
                 runCatching { manifestFile?.delete() }
                 runCatching { zipWorkDir.deleteRecursively() }
+                activeStagingDirs.remove(zipWorkDir.name)
             }
         }
     }
@@ -2703,10 +2788,15 @@ class UploadManager @Inject constructor(
         }
     }
 
+    internal fun runPurgeStaleStagingForTest() = purgeStaleStaging()
+
     private fun purgeStaleStaging() {
         val uploadDir = File(ctx.cacheDir, STAGING_DIR_NAME)
         if (uploadDir.isDirectory) {
             uploadDir.listFiles()?.forEach { child ->
+                if (child.name in activeStagingDirs || child.lastModified() > startupTimeMs) {
+                    return@forEach
+                }
                 runCatching { child.deleteRecursively() }
             }
         }
@@ -2723,11 +2813,38 @@ class UploadManager @Inject constructor(
         }
     }
 
+    private fun purgeOrphanedDurableShareFiles() {
+        val durableDir = runCatching { File(ctx.filesDir, DURABLE_SHARE_DIR_NAME) }.getOrNull() ?: return
+        if (!durableDir.isDirectory) return
+        val referenced = HashSet<String>()
+        retrySpecs.values.forEach { spec ->
+            val uris: List<Uri> = when (spec) {
+                is UploadRetrySpec.SingleFile -> listOf(spec.file.uri)
+                is UploadRetrySpec.UrisZip -> spec.files.map { it.uri }
+                is UploadRetrySpec.FolderZip -> emptyList()
+            }
+            uris.forEach { uri ->
+                if (uri.scheme == "file") {
+                    runCatching { uri.path?.let(::File)?.canonicalPath }.getOrNull()?.let { referenced.add(it) }
+                }
+            }
+        }
+        val cutoff = System.currentTimeMillis() - ORPHAN_SHARE_TTL_MS
+        durableDir.listFiles()?.forEach { child ->
+            if (!child.isFile) return@forEach
+            val canonical = runCatching { child.canonicalPath }.getOrNull() ?: return@forEach
+            if (canonical !in referenced && child.lastModified() < cutoff) {
+                runCatching { child.delete() }
+            }
+        }
+    }
+
     companion object {
         private const val STATUS_WAITING_WIFI = "WAITING_WIFI"
         private const val STAGING_DIR_NAME = "upload_staging"
         private const val DURABLE_SHARE_DIR_NAME = "pending_share_uploads"
         private const val SHARE_STALE_STAGING_MS = 60L * 60 * 1000
+        private const val ORPHAN_SHARE_TTL_MS = 7L * 24 * 60 * 60 * 1000
         private const val MAX_STAGE_PARALLEL = 2
         private const val MAX_SMALL_PARALLEL = 4
         private const val MAX_SMALL_STAGED_SLOTS = MAX_SMALL_PARALLEL + 1

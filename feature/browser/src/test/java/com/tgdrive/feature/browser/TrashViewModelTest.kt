@@ -53,6 +53,7 @@ class TrashViewModelTest {
         every { cloudSyncManager.getCloudVirtualPath(1L, 10L) } returns "Work/Invoices"
         every { cloudSyncManager.getCloudVirtualPath(1L, 20L) } returns "Photos/Summer"
         every { cloudSyncManager.getCloudVirtualPath(2L, 30L) } returns ""
+        every { cloudSyncManager.getCloudChunkManifest(any(), any()) } returns null
     }
 
     @AfterEach
@@ -153,6 +154,53 @@ class TrashViewModelTest {
         coVerify { trashEntryDao.deleteById(2L, 30L) }
         coVerify { cloudSyncManager.noteTrashRemoved(2L, 30L) }
         assertThat(vm.state.value.selectedKeys).isEmpty()
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `restoreSelected restores chunk manifest and deleteSelectedForever deletes multi-part ids`() = runTest(testDispatcher) {
+        val manifestJson = com.tgdrive.core.telegram.ChunkedFileManifest(
+            fileName = "big.mp4",
+            mimeType = "video/mp4",
+            totalSize = 3000L,
+            sha256 = "aa".repeat(32),
+            isEncrypted = true,
+            parts = listOf(
+                com.tgdrive.core.telegram.ChunkPart(index = 0, messageId = 500L, remoteId = "r0", offset = 0L, size = 1500L, fileName = "p0"),
+                com.tgdrive.core.telegram.ChunkPart(index = 1, messageId = 501L, remoteId = "r1", offset = 1500L, size = 1500L, fileName = "p1"),
+            ),
+        ).toJson()
+        every { cloudSyncManager.getCloudChunkManifest(7L, 500L) } returns (manifestJson to 2)
+        trashFlow.value = listOf(
+            TrashEntryEntity(
+                messageId = 500L,
+                chatId = 7L,
+                fileName = "big.mp4.tgenc",
+                fileSize = 3000L,
+                mimeType = "application/octet-stream",
+                thumbnailPath = null,
+                originalDate = 500L,
+                deletedAt = 9_000L,
+            ),
+        )
+        val vm = TrashViewModel(trashEntryDao, fileCacheDao, telegramClient, cloudSyncManager, dispatchers)
+        val collectJob = backgroundScope.launch(testDispatcher) { vm.state.collect {} }
+
+        vm.toggleSelect(7L, 500L)
+        vm.restoreSelected()
+        advanceUntilIdle()
+
+        val upsertedSlot = slot<List<FileCacheEntity>>()
+        coVerify { fileCacheDao.upsertAll(capture(upsertedSlot)) }
+        assertThat(upsertedSlot.captured.single().chunkManifestJson).isEqualTo(manifestJson)
+        assertThat(upsertedSlot.captured.single().cryptoVersion).isEqualTo(2)
+
+        vm.toggleSelect(7L, 500L)
+        vm.deleteSelectedForever()
+        advanceUntilIdle()
+
+        coVerify { telegramClient.deleteMessages(7L, listOf(500L, 501L)) }
+        coVerify { cloudSyncManager.onFilesDeleted(7L, listOf(500L, 501L), permanent = true) }
         collectJob.cancel()
     }
 }

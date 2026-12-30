@@ -207,9 +207,11 @@ class BatchExportManager @Inject constructor(
 
         keepAliveTrigger?.invoke(ctx)
 
-        activeJob = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             runBatchExport(jobId, cleanRequest)
         }
+        activeJob = job
+        job.start()
     }
 
     fun retryFailed(overridePassphrase: String? = null) {
@@ -249,6 +251,7 @@ class BatchExportManager @Inject constructor(
     }
 
     private suspend fun runBatchExport(jobId: String, request: BatchExportRequest) {
+        val myJob = coroutineContext[Job]
         val sink = createSink(request.destination)
         val items = request.items
         val failures = mutableListOf<BatchExportFailure>()
@@ -387,7 +390,9 @@ class BatchExportManager @Inject constructor(
                 }
             }
         } finally {
-            activeJob = null
+            if (activeJob === myJob) {
+                activeJob = null
+            }
         }
     }
 

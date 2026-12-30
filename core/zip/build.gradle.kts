@@ -25,5 +25,6 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit5.jupiter.api)
     testImplementation(libs.junit5.jupiter.engine)
+    testImplementation(libs.mockk)
     testImplementation(libs.truth)
 }

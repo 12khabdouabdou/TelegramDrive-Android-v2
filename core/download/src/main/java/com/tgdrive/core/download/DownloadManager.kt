@@ -14,9 +14,11 @@ import com.tgdrive.core.telegram.TelegramClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -514,7 +516,9 @@ class DownloadManager @Inject constructor(
                 if (available <= 0) break
                 val key = keyFor(next.chatId, next.id)
                 manuallyPausedKeys.remove(key)
-                jobs[key] = scope.launch { runDownload(next) }
+                val job = scope.launch(start = CoroutineStart.LAZY) { runDownload(next) }
+                jobs[key] = job
+                job.start()
                 available--
             }
         }
@@ -617,6 +621,7 @@ class DownloadManager @Inject constructor(
 
     private suspend fun runDownload(item: DownloadItem) {
         val key = keyFor(item.chatId, item.id)
+        val myJob = currentCoroutineContext()[Job]
         speedSamples[key] = SpeedSample(System.currentTimeMillis(), 0L, 0L)
         updateItem(item.chatId, item.id) {
             it.copy(
@@ -791,10 +796,12 @@ class DownloadManager @Inject constructor(
             persistQueue(immediate = true)
             updateNotification(force = true)
         } finally {
-            jobs.remove(key)
-            speedSamples.remove(key)
-            lastProgressEmitMs.remove(key)
-            lastProgressPersistMark.remove(key)
+            val removed = if (myJob != null) jobs.remove(key, myJob) else (jobs.remove(key) != null)
+            if (removed || jobs[key] == null) {
+                speedSamples.remove(key)
+                lastProgressEmitMs.remove(key)
+                lastProgressPersistMark.remove(key)
+            }
             persistQueue(immediate = true)
             updateNotification(force = true)
             dispatchQueue()
@@ -806,6 +813,7 @@ class DownloadManager @Inject constructor(
         manifest: ChunkedFileManifest,
     ) {
         val key = keyFor(item.chatId, item.id)
+        val myJob = currentCoroutineContext()[Job]
         val safeName = PublicDownloadsExporter.sanitizeFileName(item.fileName, fallback = "download_${item.id}")
         val partTarget = File(downloadsDir, "${item.chatId}_${item.id}_$safeName.part")
         val finalFile = File(downloadsDir, "${item.chatId}_${item.id}_$safeName")
@@ -959,12 +967,14 @@ class DownloadManager @Inject constructor(
             updateNotification(force = true)
         } catch (e: CancellationException) {
             abortedByCancellation = true
-            if (key !in manuallyPausedKeys) {
+            val isCurrentOrCleared = jobs[key] === myJob || jobs[key] == null
+            if (isCurrentOrCleared && key !in manuallyPausedKeys) {
                 runCatching { partTarget.delete() }
             }
             throw e
         } finally {
-            if (!abortedByCancellation && (!completedSuccessfully || finalFile.isFile) && partTarget.exists()) {
+            val isCurrentOrCleared = jobs[key] === myJob || jobs[key] == null
+            if (isCurrentOrCleared && !abortedByCancellation && (!completedSuccessfully || finalFile.isFile) && partTarget.exists()) {
                 runCatching { partTarget.delete() }
             }
         }
