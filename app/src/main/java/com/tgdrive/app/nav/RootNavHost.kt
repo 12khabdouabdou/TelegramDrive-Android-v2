@@ -665,6 +665,7 @@ fun RootNavHost(
     if (state.isAuthorized && state.pendingShareUris.isNotEmpty()) {
         ShareUploadSheet(
             count = state.pendingShareUris.size,
+            items = state.pendingShareItems,
             folders = state.shareFolders,
             inProgress = state.shareUploadInProgress,
             message = state.shareUploadMessage,

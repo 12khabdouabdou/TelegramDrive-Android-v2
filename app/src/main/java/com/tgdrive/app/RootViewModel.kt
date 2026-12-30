@@ -17,6 +17,7 @@ import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.UploadConflictStrategy
 import com.tgdrive.core.download.UploadEncryptionSpec
+import com.tgdrive.core.download.UploadFileItem
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.ZipUploadRequest
 import com.tgdrive.core.download.sync.CloudSyncManager
@@ -85,6 +86,7 @@ data class RootState(
      *  Non-empty -> MainBottomNav shows a target folder + upload dialog.
      *  Cleared by [confirmShareUpload] / [cancelShareUpload]. */
     val pendingShareUris: List<String> = emptyList(),
+    val pendingShareItems: List<UploadFileItem> = emptyList(),
     /** True while a share-upload is in flight. Disables the dialog buttons. */
     val shareUploadInProgress: Boolean = false,
     /** Last share-upload result message (shown briefly in the dialog). */
@@ -453,7 +455,7 @@ class RootViewModel @Inject constructor(
      */
     fun handleShareIntent(intent: android.content.Intent) {
         val action = intent.action ?: return
-        val uris: List<String> = when (action) {
+        val rawUris: List<android.net.Uri> = when (action) {
             android.content.Intent.ACTION_SEND -> {
                 val uri = if (android.os.Build.VERSION.SDK_INT >= 33) {
                     intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
@@ -461,7 +463,7 @@ class RootViewModel @Inject constructor(
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
                 }
-                listOfNotNull(uri?.toString())
+                listOfNotNull(uri)
             }
             android.content.Intent.ACTION_SEND_MULTIPLE -> {
                 val list = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -470,13 +472,35 @@ class RootViewModel @Inject constructor(
                     @Suppress("DEPRECATION")
                     intent.getParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM)
                 }
-                list?.map { it.toString() } ?: emptyList()
+                list.orEmpty()
             }
             else -> emptyList()
         }
-        if (uris.isNotEmpty()) {
-            Log.i("RootViewModel: received ${uris.size} file(s) via share intent")
-            _state.update { it.copy(pendingShareUris = uris, shareUploadMessage = null) }
+        if (rawUris.isEmpty()) return
+        val allowedUris = rawUris.filter { uploadManager.isAllowedExternalShareUri(it) }
+        val rejectedCount = rawUris.size - allowedUris.size
+        if (rejectedCount > 0) {
+            Log.w("RootViewModel: rejected $rejectedCount disallowed share URI(s)")
+        }
+        if (allowedUris.isEmpty()) return
+        val allowedStrings = allowedUris.map { it.toString() }
+        Log.i("RootViewModel: received ${allowedUris.size} file(s) via share intent")
+        _state.update {
+            it.copy(
+                pendingShareUris = allowedStrings,
+                pendingShareItems = emptyList(),
+                shareUploadMessage = null,
+            )
+        }
+        viewModelScope.launch(dispatchers.io) {
+            val resolved = runCatching { uploadManager.resolveFileItems(allowedUris) }.getOrDefault(emptyList())
+            _state.update { current ->
+                if (current.pendingShareUris == allowedStrings) {
+                    current.copy(pendingShareItems = resolved)
+                } else {
+                    current
+                }
+            }
         }
     }
 
@@ -503,7 +527,8 @@ class RootViewModel @Inject constructor(
         compressionMode: ZipCompressionMode = ZipCompressionMode.SMART,
         wifiOnly: Boolean = false,
     ) {
-        val uris = _state.value.pendingShareUris
+        val snapshotState = _state.value
+        val uris = snapshotState.pendingShareUris
         if (uris.isEmpty()) return
         _state.update { it.copy(shareUploadInProgress = true, shareUploadMessage = null) }
         viewModelScope.launch(dispatchers.io) {
@@ -513,9 +538,27 @@ class RootViewModel @Inject constructor(
                     _state.update { it.copy(shareUploadInProgress = false, shareUploadMessage = "Not logged in") }
                     return@launch
                 }
-                val parsedUris = uris.map { android.net.Uri.parse(it) }
-                val durableUris = uploadManager.stageSharedUris(parsedUris)
-                val fileItems = uploadManager.resolveFileItems(durableUris)
+                val allowedUris = uris
+                    .map { android.net.Uri.parse(it) }
+                    .filter { uploadManager.isAllowedExternalShareUri(it) }
+                if (allowedUris.isEmpty()) {
+                    _state.update { it.copy(shareUploadInProgress = false, shareUploadMessage = "No readable shared files") }
+                    return@launch
+                }
+                val cachedItems = snapshotState.pendingShareItems
+                val resolvedItems = if (
+                    cachedItems.size == allowedUris.size &&
+                    cachedItems.zip(allowedUris).all { (item, uri) -> item.uri.toString() == uri.toString() }
+                ) {
+                    cachedItems
+                } else {
+                    uploadManager.resolveFileItems(allowedUris)
+                }
+                val fileItems = uploadManager.stageSharedFileItems(resolvedItems)
+                if (fileItems.isEmpty()) {
+                    _state.update { it.copy(shareUploadInProgress = false, shareUploadMessage = "No readable shared files") }
+                    return@launch
+                }
                 val encSpec = UploadEncryptionSpec(
                     enabled = encryptFiles,
                     useSavedPassphrase = useSavedPassphrase,
@@ -550,6 +593,7 @@ class RootViewModel @Inject constructor(
                 _state.update {
                     it.copy(
                         pendingShareUris = emptyList(),
+                        pendingShareItems = emptyList(),
                         shareUploadInProgress = false,
                         shareUploadMessage = null,
                     )
@@ -569,7 +613,13 @@ class RootViewModel @Inject constructor(
     }
 
     fun cancelShareUpload() {
-        _state.update { it.copy(pendingShareUris = emptyList(), shareUploadMessage = null) }
+        _state.update {
+            it.copy(
+                pendingShareUris = emptyList(),
+                pendingShareItems = emptyList(),
+                shareUploadMessage = null,
+            )
+        }
     }
 
     fun clearShareMessage() {

@@ -185,42 +185,133 @@ class UploadManager @Inject constructor(
     }
 
     /**
+     * Returns true when [uri] is a `content://` URI from an external app (never `file://`
+     * and never an authority owned by this app's package).
+     */
+    fun isAllowedExternalShareUri(uri: Uri): Boolean {
+        if (!uri.scheme.equals("content", ignoreCase = true)) return false
+        val authority = uri.authority?.takeIf { it.isNotBlank() } ?: return false
+        val pkg = ctx.packageName.orEmpty()
+        if (pkg.isNotEmpty() && (authority.equals(pkg, ignoreCase = true) || authority.startsWith("$pkg.", ignoreCase = true))) {
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Validates that [uri] may safely be opened by [UploadManager]:
+     * - `content://` URIs must not target this app's own providers.
+     * - `file://` URIs residing inside this app's private data directories are restricted
+     *   to the canonical staging directories.
+     */
+    fun isAllowedUploadUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        return when (scheme) {
+            "content" -> {
+                val authority = uri.authority?.takeIf { it.isNotBlank() } ?: return false
+                val pkg = ctx.packageName.orEmpty()
+                !(pkg.isNotEmpty() && (authority.equals(pkg, ignoreCase = true) || authority.startsWith("$pkg.", ignoreCase = true)))
+            }
+            "file" -> {
+                val path = uri.path?.takeIf { it.isNotBlank() } ?: return false
+                val target = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+                val pkg = ctx.packageName.orEmpty()
+                val filesDir = ctx.filesDir
+                val cacheDir = ctx.cacheDir
+                val parentDir = filesDir?.parentFile
+                val privateRoots = listOfNotNull(
+                    filesDir,
+                    cacheDir,
+                    ctx.noBackupFilesDir,
+                    ctx.codeCacheDir,
+                    parentDir?.let { File(it, "shared_prefs") },
+                    parentDir?.let { File(it, "databases") },
+                    parentDir?.takeIf { pkg.isNotEmpty() && it.name == pkg },
+                ).filter { it.path.isNotBlank() }
+                    .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+                    .filter { it.path.length > 1 }
+                    .distinct()
+                if (privateRoots.any { isWithinDir(target, it) }) {
+                    val allowedStagingDirs = listOfNotNull(
+                        filesDir?.let { File(it, DURABLE_SHARE_DIR_NAME) },
+                        cacheDir?.let { File(it, "saf_drafts") },
+                        cacheDir?.let { File(it, "crop_tmp") },
+                        cacheDir?.let { File(it, "scan_tmp") },
+                        cacheDir?.let { File(it, "text_edits") },
+                        cacheDir?.let { File(it, "media_edits") },
+                        cacheDir?.let { File(it, "upload_staging") },
+                    ).filter { it.path.isNotBlank() }
+                        .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+                        .filter { it.path.length > 1 }
+                    allowedStagingDirs.any { isWithinDir(target, it) }
+                } else {
+                    true
+                }
+            }
+            else -> false
+        }
+    }
+
+    private fun isWithinDir(child: File, dir: File): Boolean {
+        val raw = dir.path
+        if (raw.isBlank()) return false
+        val trimmed = raw.trimEnd(File.separatorChar)
+        if (trimmed.isEmpty()) return false
+        return child.path.startsWith(trimmed + File.separatorChar)
+    }
+
+    /**
+     * Copies transient shared `content://` URIs into durable storage under `filesDir`
+     * while preserving clean original [UploadFileItem.displayName] and [UploadFileItem.mimeType].
+     * Disallowed or unreadable items are dropped rather than falling back to untrusted URIs.
+     */
+    suspend fun stageSharedFileItems(items: List<UploadFileItem>): List<UploadFileItem> = withContext(dispatchers.io) {
+        if (items.isEmpty()) return@withContext emptyList()
+        val durableDir = File(ctx.filesDir, DURABLE_SHARE_DIR_NAME).apply { mkdirs() }
+        items.mapIndexedNotNull { idx, item ->
+            val srcUri = item.uri
+            if (!isAllowedExternalShareUri(srcUri)) {
+                Log.w("UploadManager: dropped disallowed shared URI")
+                return@mapIndexedNotNull null
+            }
+            val safeName = sanitizeLeafName(item.displayName.ifBlank { "shared_${idx + 1}" })
+            val uid = "${System.currentTimeMillis()}_${idx}_${UUID.randomUUID().toString().take(8)}"
+            val dest = File(durableDir, "${uid}_$safeName")
+            val copied = runCatching {
+                openUriStream(srcUri)?.use { input ->
+                    FileOutputStream(dest).use { out ->
+                        val buf = ByteArray(COPY_BUFFER_BYTES)
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                        }
+                    }
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            if (copied && dest.isFile) {
+                item.copy(
+                    uri = Uri.fromFile(dest),
+                    displayName = safeName,
+                    sizeBytes = dest.length().takeIf { it > 0L } ?: item.sizeBytes,
+                )
+            } else {
+                runCatching { dest.delete() }
+                null
+            }
+        }
+    }
+
+    /**
      * Copies transient shared `content://` URIs into durable storage under `filesDir`
      * so shared uploads survive process kills/restarts without [SecurityException].
      */
     suspend fun stageSharedUris(uris: List<Uri>): List<Uri> = withContext(dispatchers.io) {
-        if (uris.isEmpty()) return@withContext emptyList()
-        val durableDir = File(ctx.filesDir, DURABLE_SHARE_DIR_NAME).apply { mkdirs() }
-        val resolved = resolveFileItems(uris)
-        resolved.mapIndexed { idx, item ->
-            val srcUri = item.uri
-            if (srcUri.scheme == "file") {
-                srcUri
-            } else {
-                val safeName = sanitizeLeafName(item.displayName.ifBlank { "shared_${idx + 1}" })
-                val uid = "${System.currentTimeMillis()}_${idx}_${UUID.randomUUID().toString().take(8)}"
-                val dest = File(durableDir, "${uid}_$safeName")
-                val copied = runCatching {
-                    openUriStream(srcUri)?.use { input ->
-                        FileOutputStream(dest).use { out ->
-                            val buf = ByteArray(COPY_BUFFER_BYTES)
-                            while (true) {
-                                val r = input.read(buf)
-                                if (r <= 0) break
-                                out.write(buf, 0, r)
-                            }
-                        }
-                        true
-                    } ?: false
-                }.getOrDefault(false)
-                if (copied && dest.isFile) {
-                    Uri.fromFile(dest)
-                } else {
-                    runCatching { dest.delete() }
-                    srcUri
-                }
-            }
-        }
+        val allowed = uris.filter(::isAllowedExternalShareUri)
+        if (allowed.isEmpty()) return@withContext emptyList()
+        val resolved = resolveFileItems(allowed)
+        stageSharedFileItems(resolved).map { it.uri }
     }
 
     suspend fun resolveFileItems(uris: List<Uri>): List<UploadFileItem> = withContext(dispatchers.io) {
@@ -2226,7 +2317,11 @@ class UploadManager @Inject constructor(
         if (chatId != 0L) chatId else runCatching { telegramClient.myUserId() }.getOrDefault(0L)
 
     private fun openUriStream(uri: Uri): InputStream? {
-        if (uri.scheme == "file") {
+        if (!isAllowedUploadUri(uri)) {
+            Log.w("UploadManager: rejected disallowed upload URI")
+            return null
+        }
+        if (uri.scheme.equals("file", ignoreCase = true)) {
             val path = uri.path ?: return null
             val f = File(path)
             return if (f.isFile) FileInputStream(f) else null

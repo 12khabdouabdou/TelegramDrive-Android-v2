@@ -708,6 +708,7 @@ class UploadManagerTest {
             val name = "photo_$idx.bin"
             val uri = mockk<Uri>(relaxed = true) {
                 every { scheme } returns "content"
+                every { authority } returns "com.other.provider"
                 every { lastPathSegment } returns name
             }
             UploadFileItem(uri, name, "application/octet-stream", "sample-content-$name".length.toLong())
@@ -1139,5 +1140,121 @@ class UploadManagerTest {
         assertThat(items.first { it.id == 1L }.status).isEqualTo(DownloadStatus.QUEUED)
         assertThat(items.first { it.id == 2L }.status).isEqualTo(DownloadStatus.PAUSED)
         runCurrent()
+    }
+
+    @Test
+    fun `share and upload URI policies block confused-deputy targets and stageSharedFileItems preserves displayName`(
+        @TempDir tmp: File,
+    ) = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val pkg = "com.tgdrive.app"
+        val cacheRoot = File(tmp, "cache").apply { mkdirs() }
+        val filesRoot = File(tmp, "files").apply { mkdirs() }
+        val sharedPrefsDir = File(tmp, "shared_prefs").apply { mkdirs() }
+        val tdlibDb = File(filesRoot, "tgdrive_tdlib/db.sqlite").apply {
+            parentFile?.mkdirs()
+            writeBytes("secret".toByteArray())
+        }
+        val secretPref = File(sharedPrefsDir, "secret.xml").apply {
+            writeBytes("<prefs/>".toByteArray())
+        }
+        val stagedShare = File(filesRoot, "pending_share_uploads/a.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes("img".toByteArray())
+        }
+        val safDraft = File(cacheRoot, "saf_drafts/b.txt").apply {
+            parentFile?.mkdirs()
+            writeBytes("txt".toByteArray())
+        }
+        val extUri = mockk<Uri>(relaxed = true) {
+            every { scheme } returns "content"
+            every { authority } returns "com.other.app.provider"
+            every { lastPathSegment } returns "vacation.jpg"
+        }
+        val ownFileProviderUri = mockk<Uri>(relaxed = true) {
+            every { scheme } returns "content"
+            every { authority } returns "$pkg.fileprovider"
+        }
+        val ownDocsUri = mockk<Uri>(relaxed = true) {
+            every { scheme } returns "content"
+            every { authority } returns "$pkg.documents"
+        }
+        val ctx = mockk<Context>(relaxed = true) {
+            every { packageName } returns pkg
+            every { cacheDir } returns cacheRoot
+            every { filesDir } returns filesRoot
+            every { noBackupFilesDir } returns File(tmp, "no_backup")
+            every { codeCacheDir } returns File(tmp, "code_cache")
+            every { contentResolver.openInputStream(extUri) } answers {
+                java.io.ByteArrayInputStream("payload".toByteArray())
+            }
+        }
+        val testDispatcher = testDispatchers(d)
+        val tracker = UploadTracker(
+            ctx = ctx,
+            queueStore = UploadQueueStore.createForTest(File(filesRoot, "upload_queue_1c.json")),
+            dispatchers = testDispatcher,
+        )
+        val crypto = BackupCrypto(fakeKeystoreHelper())
+        val detector = DuplicateDetector(
+            ctx = ctx,
+            telegramClient = mockk(relaxed = true),
+            fileCacheDao = mockk(relaxed = true),
+            trashEntryDao = mockk(relaxed = true),
+            cloudSyncManager = mockk(relaxed = true),
+            backupCrypto = crypto,
+            dispatchers = testDispatcher,
+        )
+        val manager = UploadManager(
+            ctx = ctx,
+            telegramClient = mockk(relaxed = true),
+            fileCacheDao = mockk(relaxed = true),
+            zipEntryDao = mockk(relaxed = true),
+            pendingUploadDao = mockk(relaxed = true),
+            mediaThumbnailCache = mockk(relaxed = true),
+            uploadTracker = tracker,
+            backupCrypto = crypto,
+            cloudSyncManager = mockk(relaxed = true),
+            duplicateDetector = detector,
+            appPreferences = mockk(relaxed = true) { every { data } returns flowOf(AppPreferencesData()) },
+            networkMonitor = mockk(relaxed = true) {
+                every { isUnmetered } returns MutableStateFlow(true)
+                every { isCurrentlyUnmetered() } returns true
+            },
+            smartRulesEngine = mockk(relaxed = true),
+            dispatchers = testDispatcher,
+        )
+
+        assertThat(manager.isAllowedExternalShareUri(extUri)).isTrue()
+        assertThat(manager.isAllowedExternalShareUri(fileUri(tdlibDb))).isFalse()
+        assertThat(manager.isAllowedExternalShareUri(ownFileProviderUri)).isFalse()
+        assertThat(manager.isAllowedExternalShareUri(ownDocsUri)).isFalse()
+
+        assertThat(manager.isAllowedUploadUri(fileUri(tdlibDb))).isFalse()
+        assertThat(manager.isAllowedUploadUri(fileUri(secretPref))).isFalse()
+        assertThat(manager.isAllowedUploadUri(ownFileProviderUri)).isFalse()
+        assertThat(manager.isAllowedUploadUri(fileUri(stagedShare))).isTrue()
+        assertThat(manager.isAllowedUploadUri(fileUri(safDraft))).isTrue()
+        assertThat(manager.isAllowedUploadUri(extUri)).isTrue()
+
+        mockkStatic(Uri::class)
+        try {
+            every { Uri.fromFile(any()) } answers { fileUri(firstArg()) }
+            val staged = manager.stageSharedFileItems(
+                listOf(
+                    UploadFileItem(uri = extUri, displayName = "vacation.jpg", mimeType = "image/jpeg", sizeBytes = 7L),
+                    UploadFileItem(uri = ownFileProviderUri, displayName = "leak.db", mimeType = "application/octet-stream", sizeBytes = 10L),
+                    UploadFileItem(uri = fileUri(tdlibDb), displayName = "db.sqlite", mimeType = "application/octet-stream", sizeBytes = 6L),
+                ),
+            )
+            assertThat(staged).hasSize(1)
+            assertThat(staged[0].displayName).isEqualTo("vacation.jpg")
+            assertThat(staged[0].mimeType).isEqualTo("image/jpeg")
+            assertThat(staged[0].sizeBytes).isEqualTo(7L)
+            assertThat(staged[0].uri.path).contains("pending_share_uploads")
+            advanceUntilIdle()
+        } finally {
+            unmockkStatic(Uri::class)
+        }
     }
 }

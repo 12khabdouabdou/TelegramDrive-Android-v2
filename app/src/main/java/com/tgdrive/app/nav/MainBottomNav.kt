@@ -90,7 +90,9 @@ import androidx.navigation.navArgument
 import com.tgdrive.app.R
 import com.tgdrive.app.RootViewModel
 import com.tgdrive.app.ShareTargetFolder
+import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.datastore.FileFilter
+import com.tgdrive.core.download.UploadFileItem
 import com.tgdrive.core.ui.UploadSecuritySection
 import com.tgdrive.core.ui.ZipCompressionModeRow
 import com.tgdrive.core.ui.rememberUploadSecurityState
@@ -674,6 +676,7 @@ private fun CompactBottomBar(
 @Composable
 internal fun ShareUploadSheet(
     count: Int,
+    items: List<UploadFileItem> = emptyList(),
     folders: List<ShareTargetFolder>,
     inProgress: Boolean,
     message: String?,
@@ -755,6 +758,52 @@ internal fun ShareUploadSheet(
                 },
                 icon = Icons.Filled.CloudUpload,
             )
+            GlassPanel(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (items.isEmpty()) {
+                        Text(
+                            text = "Resolving files…",
+                            style = TgTypography.Display.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        items.take(4).forEach { item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = item.displayName,
+                                    style = TgTypography.Display.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val sizeLabel = item.sizeBytes.takeIf { it > 0L }?.toHumanSize().orEmpty()
+                                if (sizeLabel.isNotEmpty()) {
+                                    Text(
+                                        text = sizeLabel,
+                                        style = TgTypography.Caption,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        if (items.size > 4) {
+                            Text(
+                                text = "+${items.size - 4} more",
+                                style = TgTypography.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             Text(
                 stringResource(R.string.share_pick_destination),
                 style = TgTypography.Display.labelLarge,
