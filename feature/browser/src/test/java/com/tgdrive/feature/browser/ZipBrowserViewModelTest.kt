@@ -632,4 +632,24 @@ class ZipBrowserViewModelTest {
             zipSessionPasswordStore = zipSessionPasswordStore,
             backupCrypto = backupCrypto,
         )
+
+    @Test
+    fun `safeStageSubdirName and resolveContainedChild prevent path traversal and preserve split volumes`() {
+        assertThat(ZipBrowserViewModel.safeStageSubdirName("...zip")).isEqualTo("archive")
+        assertThat(ZipBrowserViewModel.safeStageSubdirName("../../a.zip")).isEqualTo("a")
+        assertThat(ZipBrowserViewModel.safeStageSubdirName(".zip")).isEqualTo("archive")
+        assertThat(ZipBrowserViewModel.safeStageSubdirName("my_backup.zip")).isEqualTo("my_backup")
+
+        val stageRoot = File(cacheDir, "split_stage").apply { mkdirs() }
+        val escaped = ZipBrowserViewModel.resolveContainedChild(stageRoot, "../../etc/passwd", "fallback")
+        assertThat(escaped.canonicalFile.parentFile).isEqualTo(stageRoot.canonicalFile)
+        assertThat(escaped.name).isEqualTo("passwd")
+
+        val dots = ZipBrowserViewModel.resolveContainedChild(stageRoot, "...", "fallback")
+        assertThat(dots.name).isEqualTo("fallback")
+
+        val part = ZipBrowserViewModel.resolveContainedChild(stageRoot, "backup.z01", "part_0")
+        assertThat(part.name).isEqualTo("backup.z01")
+        assertThat(part.canonicalFile.parentFile).isEqualTo(stageRoot.canonicalFile)
+    }
 }

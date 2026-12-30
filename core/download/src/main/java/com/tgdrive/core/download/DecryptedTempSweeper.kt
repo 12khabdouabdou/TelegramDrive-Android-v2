@@ -15,14 +15,21 @@ import javax.inject.Singleton
 class DecryptedTempSweeper @Inject constructor(
     @ApplicationContext private val ctx: Context,
 ) {
-    private val tempDirs: List<File>
+    private val staticTempDirs: List<File>
         get() = listOf(
             File(ctx.cacheDir, DECRYPTED_DIR),
             File(ctx.cacheDir, ZIP_EXTRACTS_DIR),
+            File(ctx.cacheDir, ENC_THUMB_TMP_DIR),
         )
 
+    private fun dynamicTempDirs(): List<File> =
+        ctx.cacheDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith(HTML_PREVIEW_PREFIX) }
+            .orEmpty()
+
     /**
-     * Removes expired temporary files from `decrypted/` and `zip_extracts/`.
+     * Removes expired temporary files from `decrypted/`, `zip_extracts/`,
+     * `enc_thumb_tmp/`, and dynamic `html_preview_*` directories.
      * - `ttlMinutes < 0`: manual cleanup only -> no-op.
      * - `ttlMinutes == 0`: immediate cleanup of everything except [excludePaths].
      * - `ttlMinutes > 0`: deletes files whose `lastModified` is older than `ttlMinutes`.
@@ -36,9 +43,12 @@ class DecryptedTempSweeper @Inject constructor(
         val cutoffMs = if (ttlMinutes == 0) Long.MAX_VALUE else nowMs - ttlMinutes * 60_000L
         val excludedCanonical = excludePaths.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
         var removed = 0
-        tempDirs.forEach { dir ->
+        staticTempDirs.forEach { dir ->
             if (!dir.isDirectory) return@forEach
             removed += sweepDirRecursive(dir, cutoffMs, excludedCanonical, isRoot = true)
+        }
+        dynamicTempDirs().forEach { dir ->
+            removed += sweepDirRecursive(dir, cutoffMs, excludedCanonical, isRoot = false)
         }
         return removed
     }
@@ -73,7 +83,8 @@ class DecryptedTempSweeper @Inject constructor(
                 file.listFiles()?.forEach(::countTree)
             }
         }
-        tempDirs.forEach { dir -> if (dir.isDirectory) countTree(dir) }
+        staticTempDirs.forEach { dir -> if (dir.isDirectory) countTree(dir) }
+        dynamicTempDirs().forEach { dir -> countTree(dir) }
         return count to bytes
     }
 
@@ -109,5 +120,7 @@ class DecryptedTempSweeper @Inject constructor(
     companion object {
         const val DECRYPTED_DIR = "decrypted"
         const val ZIP_EXTRACTS_DIR = "zip_extracts"
+        const val ENC_THUMB_TMP_DIR = "enc_thumb_tmp"
+        const val HTML_PREVIEW_PREFIX = "html_preview_"
     }
 }

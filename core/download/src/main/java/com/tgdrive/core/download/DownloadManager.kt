@@ -778,7 +778,7 @@ class DownloadManager @Inject constructor(
                 }
                 throw t
             }
-            Log.w("Download failed for ${item.fileName}", t)
+            Log.w("Download failed (chat=${item.chatId}, msg=${item.id})", t)
             updateItem(item.chatId, item.id) {
                 it.copy(
                     status = DownloadStatus.FAILED,

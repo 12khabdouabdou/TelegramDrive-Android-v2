@@ -109,19 +109,38 @@ object TelegramPathTag {
         return ""
     }
 
+    fun sanitizeDisplayName(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val stripped = buildString(raw.length) {
+            for (ch in raw) {
+                when {
+                    ch == '\u0000' -> continue
+                    ch == '\r' || ch == '\n' -> append(' ')
+                    ch.code < 0x20 || ch.code == 0x7F -> continue
+                    else -> append(ch)
+                }
+            }
+        }
+        val leaf = stripped.replace('\\', '/').substringAfterLast('/').trim()
+        if (leaf.isEmpty() || leaf == "." || leaf == ".." || leaf.all { it == '.' || it.isWhitespace() }) {
+            return ""
+        }
+        return leaf.take(255)
+    }
+
     fun parseDisplayName(caption: String?): String {
         if (caption.isNullOrBlank()) return ""
         for (line in caption.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.startsWith(NAME_PREFIX, ignoreCase = true)) {
-                return trimmed.substring(NAME_PREFIX.length).trim()
+                return sanitizeDisplayName(trimmed.substring(NAME_PREFIX.length))
             }
         }
         return ""
     }
 
     fun upsertDisplayNameCaption(existingCaption: String?, newFileName: String): String {
-        val cleanName = newFileName.trim().replace("\n", " ").replace("\r", " ")
+        val cleanName = sanitizeDisplayName(newFileName)
         val preservedLines = existingCaption.orEmpty()
             .lineSequence()
             .map { it.trimEnd() }

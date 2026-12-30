@@ -483,10 +483,12 @@ class ZipBrowserViewModel
                         error = null,
                     )
                 }
-                val stem = currentZipName.substringBeforeLast('.', currentZipName)
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    .ifBlank { "archive" }
-                val stageDir = File(appContext.cacheDir, "split_stage/$stem").apply {
+                val splitStageRoot = File(appContext.cacheDir, "split_stage").apply { mkdirs() }
+                val stageDir = resolveContainedChild(
+                    splitStageRoot,
+                    safeStageSubdirName(currentZipName, fallback = "archive"),
+                    fallbackName = "archive",
+                ).apply {
                     deleteRecursively()
                     mkdirs()
                 }
@@ -548,15 +550,25 @@ class ZipBrowserViewModel
                         _state.update { it.copy(splitPartsDownloaded = idx + 2) }
                     }
 
-                    for ((part, file) in readyVolumes) {
-                        file.copyTo(File(stageDir, part.fileName), overwrite = true)
+                    for ((idx, pair) in readyVolumes.withIndex()) {
+                        val (part, file) = pair
+                        val partTarget = resolveContainedChild(stageDir, part.fileName, fallbackName = "part_$idx")
+                        file.copyTo(partTarget, overwrite = true)
                     }
-                    val stagedEntryName = currentZipName.ifBlank { mainZipFile.name }
-                    val stagedEntryZip = File(stageDir, stagedEntryName)
+                    val stagedEntryZip = resolveContainedChild(
+                        stageDir,
+                        currentZipName.ifBlank { mainZipFile.name },
+                        fallbackName = "archive.zip",
+                    )
+                    val stagedEntryName = stagedEntryZip.name
                     mainZipFile.copyTo(stagedEntryZip, overwrite = true)
 
                     val mergedDir = File(appContext.cacheDir, "split_merged").apply { mkdirs() }
-                    val mergedOut = File(mergedDir, "merged_$stagedEntryName")
+                    val mergedOut = resolveContainedChild(
+                        mergedDir,
+                        "merged_${stagedEntryZip.name}",
+                        fallbackName = "merged_archive.zip",
+                    )
                     val ok = ZipUploader.mergeSplitZip(stagedEntryZip, mergedOut, password ?: cachedPassword)
                     if (!ok || !mergedOut.isFile) {
                         _state.update {
@@ -1139,11 +1151,13 @@ class ZipBrowserViewModel
 
             _state.update { it.copy(extractingAll = true, error = null, statusMessage = null) }
             viewModelScope.launch(dispatchers.io) {
-                val archiveName = currentZipName.ifBlank { File(zipPath).name }
-                    .substringBeforeLast('.')
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    .ifBlank { "Archive" }
-                val stageExtractDir = File(appContext.cacheDir, "zip_extract_all/$archiveName").apply {
+                val extractRoot = File(appContext.cacheDir, "zip_extract_all").apply { mkdirs() }
+                val archiveName = safeStageSubdirName(currentZipName.ifBlank { File(zipPath).name }, fallback = "Archive")
+                val stageExtractDir = resolveContainedChild(
+                    extractRoot,
+                    archiveName,
+                    fallbackName = "Archive",
+                ).apply {
                     deleteRecursively()
                     mkdirs()
                 }
@@ -1317,10 +1331,42 @@ class ZipBrowserViewModel
             _state.value = ZipBrowserUiState(hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase())
         }
 
-        private companion object {
+        internal companion object {
             val THUMB_IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
             val THUMB_VIDEO_EXTS = setOf("mp4", "m4v", "mkv", "mov", "webm", "avi", "3gp")
             val THUMB_PDF_EXTS = setOf("pdf")
+
+            fun safeStageSubdirName(rawName: String, fallback: String = "archive"): String {
+                val leaf = rawName.replace('\\', '/').substringAfterLast('/')
+                val stem = leaf.substringBeforeLast('.', leaf)
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .trimStart('.')
+                    .take(80)
+                return if (stem.isBlank() || stem == "." || stem == "..") fallback else stem
+            }
+
+            fun resolveContainedChild(root: File, rawChildName: String, fallbackName: String = "entry"): File {
+                val stripped = buildString(rawChildName.length) {
+                    for (ch in rawChildName) {
+                        if (ch.code >= 0x20 && ch.code != 0x7F) append(ch)
+                    }
+                }
+                val leaf = stripped.replace('\\', '/')
+                    .substringAfterLast('/')
+                    .trim()
+                    .trimStart('.')
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                    .trim()
+                val safeLeaf = if (leaf.isBlank() || leaf == "." || leaf == "..") fallbackName else leaf
+                val child = File(root, safeLeaf)
+                val rootCanon = root.canonicalFile
+                val childCanon = child.canonicalFile
+                val rootPrefix = rootCanon.path.trimEnd(File.separatorChar) + File.separatorChar
+                if (!childCanon.path.startsWith(rootPrefix)) {
+                    throw SecurityException("Path escapes staging root")
+                }
+                return child
+            }
         }
 
         fun clearError() {
