@@ -30,4 +30,44 @@ class VirtualPathOverlayStoreTest {
         store.clear()
         assertThat(overlayFile.exists()).isFalse()
     }
+
+    @Test
+    fun `concurrent persist and loadInto leaves valid file without leftover temp files`(@TempDir tmp: File) {
+        val overlayFile = File(tmp, "overlay_concurrent.tsv")
+        val store = VirtualPathOverlayStore(overlayFile)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        try {
+            val futures = (1..4).map { worker ->
+                pool.submit {
+                    try {
+                        for (i in 1..25) {
+                            val records = listOf(
+                                CloudSyncCodec.CloudVirtualPathRecord(
+                                    worker.toLong(),
+                                    i.toLong(),
+                                    "Folder/$worker/$i",
+                                    (worker * 1000 + i).toLong(),
+                                ),
+                            )
+                            store.persist(records)
+                            val loaded = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudVirtualPathRecord>()
+                            store.loadInto(loaded)
+                            assertThat(loaded).hasSize(1)
+                        }
+                    } catch (t: Throwable) {
+                        errors.add(t)
+                    }
+                }
+            }
+            futures.forEach { it.get() }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertThat(errors).isEmpty()
+        assertThat(overlayFile.isFile).isTrue()
+        val leftoverTmps = tmp.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
+        assertThat(leftoverTmps).isEmpty()
+    }
 }

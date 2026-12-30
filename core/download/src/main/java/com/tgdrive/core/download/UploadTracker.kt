@@ -34,6 +34,10 @@ class UploadTracker @Inject constructor(
     )
 
     private val persistScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val persistLock = Any()
+    private val persistChannel = kotlinx.coroutines.channels.Channel<List<UploadItem>>(
+        kotlinx.coroutines.channels.Channel.CONFLATED,
+    )
     private val _state = MutableStateFlow(UploadQueueState())
     val state: StateFlow<UploadQueueState> = _state.asStateFlow()
 
@@ -46,6 +50,11 @@ class UploadTracker @Inject constructor(
 
     init {
         restoreFromStore()
+        persistScope.launch {
+            for (snapshot in persistChannel) {
+                synchronized(persistLock) { queueStore.save(snapshot) }
+            }
+        }
     }
 
     internal fun restoreFromStore() {
@@ -402,17 +411,15 @@ class UploadTracker @Inject constructor(
     }
 
     private fun persistAsync() {
-        persistScope.launch {
-            queueStore.save(_state.value.items)
-        }
+        persistChannel.trySend(_state.value.items)
     }
 
     private fun persistNow(asyncIfMain: Boolean) {
         val snapshot = _state.value.items
         if (asyncIfMain && isMainThread()) {
-            persistScope.launch { queueStore.save(snapshot) }
+            persistChannel.trySend(snapshot)
         } else {
-            queueStore.save(snapshot)
+            synchronized(persistLock) { queueStore.save(snapshot) }
         }
     }
 

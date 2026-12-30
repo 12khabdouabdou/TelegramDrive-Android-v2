@@ -326,14 +326,12 @@ fun PdfViewerScreen(
         loading = true
         error = null
         session = null
+        var openedSession: PdfRendererSession? = null
         try {
             val file = File(path)
-            if (!file.isFile || file.length() <= 0L) {
-                error = invalidFileMsg
-                loading = false
-                return@LaunchedEffect
+            val validPdf = withContext(Dispatchers.IO) {
+                file.isFile && file.length() > 0L && isLikelyPdfFile(file)
             }
-            val validPdf = withContext(Dispatchers.IO) { isLikelyPdfFile(file) }
             if (!validPdf) {
                 error = invalidFileMsg
                 loading = false
@@ -344,7 +342,9 @@ fun PdfViewerScreen(
                 try {
                     val renderer = PdfRenderer(fd)
                     val count = renderer.pageCount
-                    PdfRendererSession(fd = fd, renderer = renderer, pageCount = count)
+                    PdfRendererSession(fd = fd, renderer = renderer, pageCount = count).also {
+                        openedSession = it
+                    }
                 } catch (t: Throwable) {
                     runCatching { fd.close() }
                     throw t
@@ -357,6 +357,7 @@ fun PdfViewerScreen(
                 vm.ensurePdfThumbnail(chatId, messageId, path, displayTitle)
             }
         } catch (e: CancellationException) {
+            openedSession?.let { if (session !== it) it.closeAsync() }
             throw e
         } catch (_: SecurityException) {
             error = passwordProtectedMsg
@@ -1170,11 +1171,7 @@ private fun PdfPage(
 
     DisposableEffect(session, path, pageIndex) {
         onDispose {
-            val prev = bitmap
             bitmap = null
-            if (prev != null && !prev.isRecycled) {
-                prev.recycle()
-            }
         }
     }
 
@@ -1204,13 +1201,9 @@ private fun PdfPage(
                 null
             }
         }
-        val prev = bitmap
         if (bmp != null) {
             bitmap = bmp
             renderFailed = false
-            if (prev != null && prev !== bmp && !prev.isRecycled) {
-                prev.recycle()
-            }
         } else {
             renderFailed = true
         }

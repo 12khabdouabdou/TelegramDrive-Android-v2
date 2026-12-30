@@ -85,7 +85,6 @@ fun ImageCropRotateDialog(
 
     DisposableEffect(Unit) {
         onDispose {
-            previewBitmap?.takeIf { !it.isRecycled }?.recycle()
             previewBitmap = null
         }
     }
@@ -102,13 +101,9 @@ fun ImageCropRotateDialog(
                 targetAspect = aspectRatio,
             )
         }
-        val prev = previewBitmap
         previewBitmap = next
         loadingPreview = false
         if (next == null) errorMsg = cropErrorText
-        if (prev != null && prev !== next && !prev.isRecycled) {
-            prev.recycle()
-        }
     }
 
     AlertDialog(

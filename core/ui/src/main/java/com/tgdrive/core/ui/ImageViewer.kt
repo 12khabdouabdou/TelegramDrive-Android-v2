@@ -138,20 +138,12 @@ fun ZoomableImagePage(
 
     DisposableEffect(path) {
         onDispose {
-            val prev = bitmap
             bitmap = null
-            if (prev != null && !prev.isRecycled) {
-                prev.recycle()
-            }
         }
     }
 
     LaunchedEffect(path, isAnimatedFormat) {
-        val prev = bitmap
         bitmap = null
-        if (prev != null && !prev.isRecycled) {
-            prev.recycle()
-        }
         decodeFailed = false
         if (isAnimatedFormat) {
             val exists = withContext(Dispatchers.IO) { File(path).isFile }

@@ -89,22 +89,14 @@ fun VaultGalleryScreen(
 
             DisposableEffect(entity.chatId, entity.messageId) {
                 onDispose {
-                    val prev = bitmap
                     bitmap = null
-                    if (prev != null && !prev.isRecycled) {
-                        prev.recycle()
-                    }
                 }
             }
 
             LaunchedEffect(entity.chatId, entity.messageId) {
                 loading = true
                 val next = decryptToBitmap(entity)
-                val prev = bitmap
                 bitmap = next
-                if (prev != null && prev !== next && !prev.isRecycled) {
-                    prev.recycle()
-                }
                 loading = false
             }
 

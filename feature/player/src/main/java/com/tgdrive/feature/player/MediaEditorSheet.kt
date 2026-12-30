@@ -127,19 +127,12 @@ fun PhotoEditorSheet(
         val decoded = withContext(dispatchers.io) {
             decodePreviewBitmap(sourcePath, baseRotationDeg, maxSide = 1280)
         }
-        val previous = previewBitmap
         previewBitmap = decoded
         previewFailed = decoded == null
-        if (previous != null && previous !== decoded && !previous.isRecycled) {
-            previous.recycle()
-        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            previewBitmap?.let { bmp ->
-                if (!bmp.isRecycled) bmp.recycle()
-            }
             previewBitmap = null
         }
     }

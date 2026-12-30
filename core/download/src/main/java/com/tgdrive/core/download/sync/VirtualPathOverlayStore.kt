@@ -1,7 +1,13 @@
 package com.tgdrive.core.download.sync
 
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Persists local virtual-path overlay mutations in a lightweight TSV sidecar
@@ -12,56 +18,87 @@ internal class VirtualPathOverlayStore(
 ) {
     constructor(file: File) : this({ file })
 
+    private val lock = ReentrantLock()
+
     fun loadInto(target: ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudVirtualPathRecord>) {
-        runCatching {
-            val file = fileProvider()
-            if (!file.isFile || file.length() <= 0L) return
-            file.forEachLine { line ->
-                if (line.isBlank()) return@forEachLine
-                val parts = line.split('\t', limit = 4)
-                if (parts.size < 4) return@forEachLine
-                val chatId = parts[0].toLongOrNull() ?: return@forEachLine
-                val msgId = parts[1].toLongOrNull() ?: return@forEachLine
-                val updatedAt = parts[2].toLongOrNull() ?: 0L
-                val vpath = unescape(parts[3])
-                target[chatId to msgId] = CloudSyncCodec.CloudVirtualPathRecord(
-                    chatId = chatId,
-                    messageId = msgId,
-                    virtualPath = vpath,
-                    updatedAtMs = updatedAt,
-                )
+        lock.withLock {
+            runCatching {
+                val file = fileProvider()
+                if (!file.isFile || file.length() <= 0L) return
+                file.forEachLine { line ->
+                    if (line.isBlank()) return@forEachLine
+                    val parts = line.split('\t', limit = 4)
+                    if (parts.size < 4) return@forEachLine
+                    val chatId = parts[0].toLongOrNull() ?: return@forEachLine
+                    val msgId = parts[1].toLongOrNull() ?: return@forEachLine
+                    val updatedAt = parts[2].toLongOrNull() ?: 0L
+                    val vpath = unescape(parts[3])
+                    target[chatId to msgId] = CloudSyncCodec.CloudVirtualPathRecord(
+                        chatId = chatId,
+                        messageId = msgId,
+                        virtualPath = vpath,
+                        updatedAtMs = updatedAt,
+                    )
+                }
             }
         }
     }
 
     fun persist(records: Collection<CloudSyncCodec.CloudVirtualPathRecord>) {
-        runCatching {
+        lock.withLock {
             val file = fileProvider()
-            file.parentFile?.mkdirs()
-            val snapshot = records.toList()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.bufferedWriter().use { writer ->
-                for (rec in snapshot) {
-                    writer.write(rec.chatId.toString())
-                    writer.write('\t'.code)
-                    writer.write(rec.messageId.toString())
-                    writer.write('\t'.code)
-                    writer.write(rec.updatedAtMs.toString())
-                    writer.write('\t'.code)
-                    writer.write(escape(rec.virtualPath))
-                    writer.newLine()
+            val tmp = File(file.parentFile, "${file.name}.${UUID.randomUUID()}.tmp")
+            try {
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    val snapshot = records.toList()
+                    tmp.bufferedWriter().use { writer ->
+                        for (rec in snapshot) {
+                            writer.write(rec.chatId.toString())
+                            writer.write('\t'.code)
+                            writer.write(rec.messageId.toString())
+                            writer.write('\t'.code)
+                            writer.write(rec.updatedAtMs.toString())
+                            writer.write('\t'.code)
+                            writer.write(escape(rec.virtualPath))
+                            writer.newLine()
+                        }
+                    }
+                    try {
+                        Files.move(
+                            tmp.toPath(),
+                            file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(
+                            tmp.toPath(),
+                            file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } catch (_: Throwable) {
+                        try {
+                            Files.move(
+                                tmp.toPath(),
+                                file.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING,
+                            )
+                        } catch (_: Throwable) {
+                            tmp.copyTo(file, overwrite = true)
+                        }
+                    }
                 }
-            }
-            if (file.exists()) file.delete()
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
+            } finally {
+                if (tmp.exists()) runCatching { tmp.delete() }
             }
         }
     }
 
     fun clear() {
-        runCatching { fileProvider().delete() }
+        lock.withLock {
+            runCatching { fileProvider().delete() }
+        }
     }
 
     companion object {

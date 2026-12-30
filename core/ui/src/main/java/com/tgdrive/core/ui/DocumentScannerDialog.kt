@@ -470,22 +470,14 @@ private fun ScannerPageRow(
     var thumbBitmap by remember(pageUri) { mutableStateOf<Bitmap?>(null) }
     DisposableEffect(pageUri) {
         onDispose {
-            val prev = thumbBitmap
             thumbBitmap = null
-            if (prev != null && !prev.isRecycled) {
-                prev.recycle()
-            }
         }
     }
     LaunchedEffect(pageUri) {
         val next = withContext(Dispatchers.IO) {
             decodeBoundedScanBitmap(context, pageUri, 120)
         }
-        val prev = thumbBitmap
         thumbBitmap = next
-        if (prev != null && prev !== next && !prev.isRecycled) {
-            prev.recycle()
-        }
     }
     var menuExpanded by remember { mutableStateOf(false) }
     val pageLabel = stringResource(R.string.upload_scan_page_label, idx + 1)
