@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -55,7 +56,7 @@ data class HtmlViewerUiState(
     val hasSavedPassphrase: Boolean = false,
     val isSecureContent: Boolean = false,
     val allowExternalNetwork: Boolean = false,
-    val javaScriptEnabled: Boolean = true,
+    val javaScriptEnabled: Boolean = false,
     val blockedExternalCount: Int = 0,
     val missingAssetCount: Int = 0,
     val zipPasswordError: String? = null,
@@ -91,10 +92,15 @@ class HtmlViewerViewModel @Inject constructor(
         ioContext = fetchScope.coroutineContext,
     )
 
-    private val _state = MutableStateFlow(
-        HtmlViewerUiState(hasSavedPassphrase = backupCrypto.hasVaultPassphrase()),
-    )
+    private val _state = MutableStateFlow(HtmlViewerUiState())
     val state: StateFlow<HtmlViewerUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch(dispatchers.io) {
+            val hasPass = runCatching { backupCrypto.hasVaultPassphrase() }.getOrDefault(false)
+            _state.update { it.copy(hasSavedPassphrase = hasPass) }
+        }
+    }
 
     @Volatile private var activeSource: HtmlSource? = null
     private var pendingZipArgs: QuadrupleZipArgs? = null
@@ -358,6 +364,9 @@ class HtmlViewerViewModel @Inject constructor(
     }
 
     fun interceptRequestBlocking(url: String, rangeHeader: String?): ResolvedHtmlResource? {
+        if (!fetchScope.isActive) {
+            return HtmlResourceResolver.errorResponse(503, "Viewer closed")
+        }
         val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return null
         val scheme = parsed.scheme.orEmpty().lowercase()
         if (scheme == "data" || scheme == "blob" || scheme == "about") {
@@ -371,10 +380,19 @@ class HtmlViewerViewModel @Inject constructor(
             return HtmlResourceResolver.errorResponse(403, "External network blocked")
         }
         val source = activeSource ?: return HtmlResourceResolver.errorResponse(503, "Source not ready")
-        val resolved = runBlocking(fetchScope.coroutineContext) {
-            withTimeoutOrNull(30_000L) {
-                resolver.resolveRequest(source, url, rangeHeader)
+        val resolved = try {
+            runBlocking(fetchScope.coroutineContext) {
+                withTimeoutOrNull(30_000L) {
+                    resolver.resolveRequest(
+                        source = source,
+                        requestUrl = url,
+                        rangeHeader = rangeHeader,
+                        allowExternalNetwork = _state.value.allowExternalNetwork,
+                    )
+                }
             }
+        } catch (_: CancellationException) {
+            return HtmlResourceResolver.errorResponse(503, "Viewer closed")
         } ?: HtmlResourceResolver.errorResponse(504, "Timeout loading Telegram asset")
 
         if (resolved.statusCode == 404 && !url.endsWith("/favicon.ico", ignoreCase = true)) {
@@ -420,6 +438,8 @@ class HtmlViewerViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         fetchScope.cancel()
-        resolver.clearSessionCache()
+        CoroutineScope(SupervisorJob() + dispatchers.io).launch {
+            resolver.clearSessionCache()
+        }
     }
 }

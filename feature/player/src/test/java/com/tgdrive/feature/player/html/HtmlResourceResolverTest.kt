@@ -547,4 +547,125 @@ class HtmlResourceResolverTest {
             assertThat(isolatedCopy.absolutePath).isNotEqualTo(htmlFile.absolutePath)
             assertThat(isolatedCopy.readBytes()).isEqualTo(raw)
         }
+
+    @Test
+    fun `unencrypted ChannelSite cannot access locked files encrypted tgenc files or paths outside baseDir`() =
+        runTest {
+            val chatId = 95L
+            val htmlFile = File(tempDir, "public.html").apply { writeText("<h1>Public</h1>") }
+            val otherFile = File(tempDir, "other.txt").apply { writeText("outside secret") }
+            val rows = listOf(
+                FileCacheEntity(
+                    messageId = 1L,
+                    chatId = chatId,
+                    fileName = "index.html",
+                    fileSize = htmlFile.length(),
+                    mimeType = "text/html",
+                    thumbnailPath = null,
+                    remoteId = "rem_pub",
+                    date = 1L,
+                    virtualPath = "site/sub",
+                ),
+                FileCacheEntity(
+                    messageId = 2L,
+                    chatId = chatId,
+                    fileName = "secret.txt.tgenc",
+                    fileSize = 10L,
+                    mimeType = "application/octet-stream",
+                    thumbnailPath = null,
+                    remoteId = "rem_enc",
+                    date = 2L,
+                    virtualPath = "site/sub",
+                    isEncryptedVault = true,
+                ),
+                FileCacheEntity(
+                    messageId = 3L,
+                    chatId = chatId,
+                    fileName = "locked.txt",
+                    fileSize = 10L,
+                    mimeType = "text/plain",
+                    thumbnailPath = null,
+                    remoteId = "rem_lock",
+                    date = 3L,
+                    virtualPath = "site/sub",
+                    isLocked = true,
+                ),
+                FileCacheEntity(
+                    messageId = 4L,
+                    chatId = chatId,
+                    fileName = "outside.txt",
+                    fileSize = otherFile.length(),
+                    mimeType = "text/plain",
+                    thumbnailPath = null,
+                    remoteId = "rem_out",
+                    date = 4L,
+                    virtualPath = "other",
+                ),
+            )
+            every { backupCrypto.hasVaultPassphrase() } returns true
+            coEvery { fileCacheDao.getById(chatId, 1L) } returns rows[0]
+            coEvery { fileCacheDao.forChat(chatId) } returns rows
+            coEvery { telegramClient.openStreamFile("rem_pub") } returns StreamFileInfo(
+                fileId = 501,
+                size = htmlFile.length(),
+                localPath = htmlFile.absolutePath,
+                isCompleted = true,
+            )
+
+            val site = resolver.prepareChannelSite(chatId, 1L)!!
+            val ok = resolver.resolveRequest(site, HtmlResourceResolver.buildEntryUrl(site))
+            assertThat(ok.statusCode).isEqualTo(200)
+            assertThat(ok.headers["X-Content-Type-Options"]).isEqualTo("nosniff")
+            assertThat(ok.headers["Content-Security-Policy"]).contains("default-src 'self'")
+
+            val encAttempt = resolver.resolveRequest(site, "https://tgdrive.local/chat/$chatId/site/sub/secret.txt")
+            assertThat(encAttempt.statusCode).isAnyOf(403, 404)
+            coVerify(exactly = 0) { backupCrypto.decryptFile(any(), any(), any(), any(), any()) }
+
+            val lockedAttempt = resolver.resolveRequest(site, "https://tgdrive.local/chat/$chatId/site/sub/locked.txt")
+            assertThat(lockedAttempt.statusCode).isAnyOf(403, 404)
+
+            val outsideAttempt = resolver.resolveRequest(site, "https://tgdrive.local/chat/$chatId/other/outside.txt")
+            assertThat(outsideAttempt.statusCode).isAnyOf(403, 404)
+        }
+
+    @Test
+    fun `ZipSite blocks local zip entry exceeding max size cap and leaves no temp file`() =
+        runTest {
+            val zipFile = File(tempDir, "bomb.zip")
+            val payload = ByteArray(1024) { 'A'.code.toByte() }
+            Zip4jOutputStream(zipFile.outputStream().buffered()).use { zos ->
+                zos.putNextEntry(
+                    ZipParameters().apply {
+                        fileNameInZip = "index.html"
+                        compressionMethod = CompressionMethod.DEFLATE
+                    },
+                )
+                zos.write(payload)
+                zos.closeEntry()
+            }
+            val strictResolver = HtmlResourceResolver(
+                telegramClient = telegramClient,
+                fileCacheDao = fileCacheDao,
+                trashEntryDao = trashEntryDao,
+                cloudSyncManager = cloudSyncManager,
+                downloadManager = downloadManager,
+                offlinePinStore = null,
+                zipIndexService = zipIndexService,
+                backupCrypto = backupCrypto,
+                cacheRootDir = cacheRoot,
+                ioContext = UnconfinedTestDispatcher(),
+                maxLocalZipEntryBytes = 512L,
+            )
+            val site = strictResolver.prepareZipSite(
+                chatId = 96L,
+                zipMessageId = 700L,
+                entryPath = "index.html",
+                localZipPath = zipFile.absolutePath,
+                password = null,
+            )!!
+            val res = strictResolver.resolveRequest(site, HtmlResourceResolver.buildEntryUrl(site))
+            assertThat(res.statusCode).isEqualTo(404)
+            strictResolver.clearSessionCache()
+        }
 }

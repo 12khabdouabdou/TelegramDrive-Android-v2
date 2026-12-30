@@ -67,6 +67,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tgdrive.core.ui.SecureWindowEffect
 import com.tgdrive.designsystem.components.AuroraGradientProgressBar
@@ -101,6 +104,7 @@ fun HtmlViewerScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     SecureWindowEffect(enabled = state.isSecureContent)
@@ -120,22 +124,30 @@ fun HtmlViewerScreen(
     var pageProgress by remember { mutableIntStateOf(0) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var zipPasswordInput by remember { mutableStateOf("") }
+    var pendingExternalUri by remember { mutableStateOf<Uri?>(null) }
 
     BackHandler(enabled = canGoBackInPage) {
         webViewRef?.goBack()
     }
 
-    val isSecureState by rememberUpdatedState(state.isSecureContent)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
+                Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.let { wv ->
-                wv.stopLoading()
-                if (isSecureState) {
-                    runCatching { wv.clearCache(true) }
-                    runCatching { WebStorage.getInstance().deleteAllData() }
-                }
-                wv.destroy()
+                destroyWebViewSecurely(wv)
             }
             webViewRef = null
         }
@@ -336,13 +348,7 @@ fun HtmlViewerScreen(
                         onTitleReceived = { t -> pageTitle = t },
                         onProgressChanged = { p -> pageProgress = p },
                         onOpenExternalUrl = { externalUri ->
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, externalUri).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    },
-                                )
-                            }
+                            pendingExternalUri = externalUri
                         },
                     )
                 }
@@ -441,6 +447,60 @@ fun HtmlViewerScreen(
             confirmButton = {},
         )
     }
+
+    pendingExternalUri?.let { externalUri ->
+        AlertDialog(
+            onDismissRequest = { pendingExternalUri = null },
+            shape = TgShapes.XXLarge,
+            containerColor = TgGlass.sheetContainerColor,
+            title = {
+                Text(
+                    stringResource(R.string.player_html_external_link_title),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = externalUri.toString(),
+                    style = TgTypography.Display.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        pendingExternalUri = null
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, externalUri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.player_html_external_link_open))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { pendingExternalUri = null },
+                ) {
+                    Text(stringResource(R.string.player_html_cancel))
+                }
+            },
+        )
+    }
+}
+
+private fun destroyWebViewSecurely(webView: WebView) {
+    runCatching { webView.stopLoading() }
+    runCatching { webView.onPause() }
+    runCatching { webView.clearCache(true) }
+    runCatching { WebStorage.getInstance().deleteAllData() }
+    runCatching { webView.destroy() }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -463,6 +523,7 @@ private fun TelegramHtmlWebView(
     val externalState by rememberUpdatedState(onOpenExternalUrl)
     var loadedUrl by remember { mutableStateOf<String?>(null) }
     var appliedGeneration by remember { mutableIntStateOf(-1) }
+    var activeWebView by remember { mutableStateOf<WebView?>(null) }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -473,7 +534,9 @@ private fun TelegramHtmlWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 settings.javaScriptEnabled = javaScriptEnabled
-                settings.domStorageEnabled = true
+                settings.domStorageEnabled = false
+                @Suppress("DEPRECATION")
+                settings.databaseEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 @Suppress("DEPRECATION")
@@ -524,6 +587,9 @@ private fun TelegramHtmlWebView(
                         if (uri.host.equals(HtmlResourceResolver.VIRTUAL_HOST, ignoreCase = true)) {
                             return false
                         }
+                        if (!request.hasGesture()) {
+                            return true
+                        }
                         val scheme = uri.scheme.orEmpty().lowercase()
                         if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") {
                             externalState(uri)
@@ -536,6 +602,7 @@ private fun TelegramHtmlWebView(
                     }
                 }
 
+                activeWebView = this
                 onWebViewCreated(this)
                 loadedUrl = entryUrl
                 appliedGeneration = reloadGeneration
@@ -553,6 +620,12 @@ private fun TelegramHtmlWebView(
             } else if (appliedGeneration != reloadGeneration) {
                 appliedGeneration = reloadGeneration
                 webView.reload()
+            }
+        },
+        onRelease = { webView ->
+            destroyWebViewSecurely(webView)
+            if (activeWebView === webView) {
+                activeWebView = null
             }
         },
     )

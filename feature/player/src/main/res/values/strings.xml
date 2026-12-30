@@ -217,4 +217,6 @@
     <string name="editor_strokes_count">%d stroke(s)</string>
     <string name="editor_draw_hint">Drag on the preview above to annotate or redact.</string>
     <string name="editor_video_duration_label">Duration</string>
+    <string name="player_html_external_link_title">Open external link?</string>
+    <string name="player_html_external_link_open">Open link</string>
 </resources>

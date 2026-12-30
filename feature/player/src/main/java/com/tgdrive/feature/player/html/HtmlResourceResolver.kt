@@ -52,6 +52,8 @@ sealed interface HtmlSource {
         val isEncryptedOrLocked: Boolean,
         val filesByExactPath: Map<String, FileCacheEntity>,
         val filesByLowerPath: Map<String, FileCacheEntity>,
+        val allowLocked: Boolean = false,
+        val allowEncrypted: Boolean = false,
     ) : HtmlSource
 
     data class ZipSite(
@@ -90,6 +92,7 @@ class HtmlResourceResolver(
     private val backupCrypto: BackupCrypto,
     cacheRootDir: File,
     private val ioContext: CoroutineContext,
+    private val maxLocalZipEntryBytes: Long = MAX_LOCAL_ZIP_ENTRY_BYTES,
 ) {
     private val sessionCacheDir = File(cacheRootDir, "html_preview_${System.nanoTime()}").apply { mkdirs() }
     private val assetMutexes = ConcurrentHashMap<String, Mutex>()
@@ -105,16 +108,36 @@ class HtmlResourceResolver(
             .getOrDefault(emptySet())
         if (target.messageId in trashedIds) return null
 
+        val targetIsEncrypted = BackupCrypto.isEncryptedFileName(target.fileName) || target.isEncryptedVault
+        val targetIsLocked = target.isLocked
+        val hasVaultKey = backupCrypto.hasVaultPassphrase()
+
+        val targetLogicalName = if (targetIsEncrypted && hasVaultKey) {
+            BackupCrypto.stripEncryptedExtension(target.fileName)
+        } else {
+            target.fileName
+        }.replace('\\', '/').trim('/')
+        val targetCloudVpath = runCatching {
+            cloudSyncManager.getCloudVirtualPath(resolvedChatId, target.messageId)
+        }.getOrNull().orEmpty()
+        val targetVpath = target.virtualPath.ifBlank { targetCloudVpath }
+            .replace('\\', '/')
+            .trim('/')
+        val entryFullPath = combinePath(targetVpath, targetLogicalName)
+        val baseDir = entryFullPath.substringBeforeLast('/', "")
+
         val allRows = runCatching { fileCacheDao.forChat(resolvedChatId) }.getOrDefault(listOf(target))
         val exactMap = LinkedHashMap<String, FileCacheEntity>(allRows.size * 2)
         val lowerMap = LinkedHashMap<String, FileCacheEntity>(allRows.size * 2)
-        val hasVaultKey = backupCrypto.hasVaultPassphrase()
 
-        var entryFullPath = ""
         for (row in allRows) {
             if (row.messageId in trashedIds) continue
-            val isEncrypted = BackupCrypto.isEncryptedFileName(row.fileName) || row.isEncryptedVault
-            val logicalName = if (isEncrypted && hasVaultKey) {
+            val isTargetRow = row.messageId == target.messageId
+            val rowIsEncrypted = BackupCrypto.isEncryptedFileName(row.fileName) || row.isEncryptedVault
+            if (!isTargetRow && row.isLocked && !targetIsLocked) continue
+            if (!isTargetRow && rowIsEncrypted && !targetIsEncrypted) continue
+
+            val logicalName = if (rowIsEncrypted && hasVaultKey) {
                 BackupCrypto.stripEncryptedExtension(row.fileName)
             } else {
                 row.fileName
@@ -128,26 +151,17 @@ class HtmlResourceResolver(
                 .replace('\\', '/')
                 .trim('/')
             val fullPath = combinePath(vpath, cleanName)
-            if (row.messageId == target.messageId) {
-                entryFullPath = fullPath
-            }
+            if (!isTargetRow && !isWithinBaseDir(baseDir, fullPath)) continue
+
             exactMap.putIfAbsent(fullPath, row)
             lowerMap.putIfAbsent(fullPath.lowercase(Locale.US), row)
         }
 
-        if (entryFullPath.isEmpty()) {
-            val targetName = if (BackupCrypto.isEncryptedFileName(target.fileName) && hasVaultKey) {
-                BackupCrypto.stripEncryptedExtension(target.fileName)
-            } else {
-                target.fileName
-            }.replace('\\', '/').trim('/')
-            val vpath = target.virtualPath.replace('\\', '/').trim('/')
-            entryFullPath = combinePath(vpath, targetName)
+        if (entryFullPath.isNotEmpty()) {
             exactMap.putIfAbsent(entryFullPath, target)
             lowerMap.putIfAbsent(entryFullPath.lowercase(Locale.US), target)
         }
 
-        val baseDir = entryFullPath.substringBeforeLast('/', "")
         val displayTitle = BackupCrypto.stripEncryptedExtension(target.fileName).substringAfterLast('/')
         return HtmlSource.ChannelSite(
             chatId = resolvedChatId,
@@ -155,11 +169,11 @@ class HtmlResourceResolver(
             entryPath = entryFullPath,
             baseDir = baseDir,
             entryTitle = displayTitle,
-            isEncryptedOrLocked = target.isLocked ||
-                target.isEncryptedVault ||
-                BackupCrypto.isEncryptedFileName(target.fileName),
+            isEncryptedOrLocked = targetIsLocked || targetIsEncrypted,
             filesByExactPath = exactMap,
             filesByLowerPath = lowerMap,
+            allowLocked = targetIsLocked,
+            allowEncrypted = targetIsEncrypted,
         )
     }
 
@@ -263,11 +277,17 @@ class HtmlResourceResolver(
                             ?: return@runCatching false
                         val tmp = File(sessionCacheDir, ".tmp_${shaHex(key)}_${System.nanoTime()}")
                         try {
-                            zf.getInputStream(header).use { input ->
+                            val copied = zf.getInputStream(header).use { input ->
                                 tmp.outputStream().buffered().use { out ->
-                                    input.copyTo(out)
+                                    copyBounded(
+                                        input = input,
+                                        out = out,
+                                        maxBytes = maxLocalZipEntryBytes,
+                                        compressedSize = header.compressedSize,
+                                    )
                                 }
                             }
+                            if (!copied) return@runCatching false
                             if (!tmp.renameTo(cacheFile)) {
                                 tmp.copyTo(cacheFile, overwrite = true)
                             }
@@ -307,6 +327,7 @@ class HtmlResourceResolver(
         source: HtmlSource,
         requestUrl: String,
         rangeHeader: String? = null,
+        allowExternalNetwork: Boolean = false,
     ): ResolvedHtmlResource {
         val uri = try {
             URI(requestUrl)
@@ -320,16 +341,16 @@ class HtmlResourceResolver(
         val normalized = normalizeRelativePath(rawPath) ?: return errorResponse(403, "Forbidden")
 
         return when (source) {
-            is HtmlSource.ChannelSite -> resolveChannelRequest(source, normalized, rangeHeader)
-            is HtmlSource.ZipSite -> resolveZipRequest(source, normalized, rangeHeader)
-            is HtmlSource.LocalSingleFile -> resolveLocalSingleRequest(source, normalized, rangeHeader)
+            is HtmlSource.ChannelSite -> resolveChannelRequest(source, normalized, rangeHeader, allowExternalNetwork)
+            is HtmlSource.ZipSite -> resolveZipRequest(source, normalized, rangeHeader, allowExternalNetwork)
+            is HtmlSource.LocalSingleFile -> resolveLocalSingleRequest(source, normalized, rangeHeader, allowExternalNetwork)
         }
     }
 
     suspend fun ensureDecryptedChannelEntry(site: HtmlSource.ChannelSite): File? {
         val entry = site.filesByExactPath[site.entryPath] ?: return null
         val isEncrypted = BackupCrypto.isEncryptedFileName(entry.fileName) || entry.isEncryptedVault
-        if (!isEncrypted) return null
+        if (!isEncrypted || !site.allowEncrypted) return null
         return getOrDecryptChannelEntity(entry)
     }
 
@@ -354,21 +375,31 @@ class HtmlResourceResolver(
         site: HtmlSource.ChannelSite,
         normalizedPath: String,
         rangeHeader: String?,
+        allowExternalNetwork: Boolean,
     ): ResolvedHtmlResource {
         val prefix = "chat/${site.chatId}/"
         val candidateEntity = when {
             normalizedPath == "chat/${site.chatId}" -> findChannelFile(site, site.entryPath)
             normalizedPath.startsWith(prefix) -> {
                 val rel = normalizedPath.removePrefix(prefix)
+                if (!isWithinBaseDir(site.baseDir, rel)) return errorResponse(403, "Forbidden")
                 findChannelFileWithIndex(site, rel)
             }
             else -> {
                 val underBase = combinePath(site.baseDir, normalizedPath)
-                findChannelFileWithIndex(site, underBase) ?: findChannelFileWithIndex(site, normalizedPath)
+                if (!isWithinBaseDir(site.baseDir, underBase)) return errorResponse(403, "Forbidden")
+                findChannelFileWithIndex(site, underBase)
             }
         } ?: return errorResponse(404, "Not Found")
 
+        val isTarget = candidateEntity.messageId == site.entryMessageId
+        if (!isTarget && candidateEntity.isLocked && !site.allowLocked) {
+            return errorResponse(403, "Forbidden")
+        }
         val isEncrypted = BackupCrypto.isEncryptedFileName(candidateEntity.fileName) || candidateEntity.isEncryptedVault
+        if (!isTarget && isEncrypted && !site.allowEncrypted) {
+            return errorResponse(403, "Forbidden")
+        }
         val logicalName = if (isEncrypted) {
             BackupCrypto.stripEncryptedExtension(candidateEntity.fileName)
         } else {
@@ -379,7 +410,7 @@ class HtmlResourceResolver(
         if (isEncrypted) {
             val plainFile = getOrDecryptChannelEntity(candidateEntity)
                 ?: return errorResponse(404, "Encrypted resource unavailable")
-            return serveLocalFile(plainFile, mime, encoding, rangeHeader, isSecure = true)
+            return serveLocalFile(plainFile, mime, encoding, rangeHeader, isSecure = true, allowExternalNetwork = allowExternalNetwork)
         }
 
         val readyLocal = LocalFileResolver.resolve(
@@ -389,12 +420,12 @@ class HtmlResourceResolver(
             messageId = candidateEntity.messageId,
         )?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
         if (readyLocal != null) {
-            return serveLocalFile(readyLocal, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked)
+            return serveLocalFile(readyLocal, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked, allowExternalNetwork = allowExternalNetwork)
         }
 
         val cached = File(sessionCacheDir, "c_${candidateEntity.chatId}_${candidateEntity.messageId}")
         if (cached.isFile && cached.length() > 0L) {
-            return serveLocalFile(cached, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked)
+            return serveLocalFile(cached, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked, allowExternalNetwork = allowExternalNetwork)
         }
 
         val info = openStreamInfoWithRefresh(
@@ -407,7 +438,7 @@ class HtmlResourceResolver(
         if (info.isCompleted && info.localPath.isNotBlank()) {
             val completedFile = File(info.localPath)
             if (completedFile.isFile && completedFile.length() > 0L) {
-                return serveLocalFile(completedFile, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked)
+                return serveLocalFile(completedFile, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked, allowExternalNetwork = allowExternalNetwork)
             }
         }
 
@@ -426,6 +457,7 @@ class HtmlResourceResolver(
                         contentLength = sliceLen,
                         isSecure = site.isEncryptedOrLocked,
                         contentRange = "bytes ${parsedRange.start}-${parsedRange.endInclusive}/$totalSize",
+                        allowExternalNetwork = allowExternalNetwork,
                     ),
                     openStream = {
                         TdLibRangeInputStream(
@@ -447,6 +479,7 @@ class HtmlResourceResolver(
                 headers = baseHeaders(
                     contentLength = totalSize.takeIf { it > 0L },
                     isSecure = site.isEncryptedOrLocked,
+                    allowExternalNetwork = allowExternalNetwork,
                 ),
                 openStream = {
                     TdLibRangeInputStream(
@@ -462,13 +495,14 @@ class HtmlResourceResolver(
 
         val materialized = materializeTelegramAssetToCache(candidateEntity, info, totalSize, cached)
             ?: return errorResponse(502, "Failed to stream asset from Telegram")
-        return serveLocalFile(materialized, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked)
+        return serveLocalFile(materialized, mime, encoding, rangeHeader, isSecure = site.isEncryptedOrLocked, allowExternalNetwork = allowExternalNetwork)
     }
 
     private suspend fun resolveZipRequest(
         site: HtmlSource.ZipSite,
         normalizedPath: String,
         rangeHeader: String?,
+        allowExternalNetwork: Boolean,
     ): ResolvedHtmlResource {
         val prefix = "zip/${site.chatId}/${site.zipMessageId}/"
         val realEntry = when {
@@ -486,20 +520,21 @@ class HtmlResourceResolver(
         val extracted = ensureZipEntryExtracted(site, realEntry)
             ?: return errorResponse(404, "ZIP entry unavailable")
         val (mime, encoding) = guessWebMimeType(realEntry)
-        return serveLocalFile(extracted, mime, encoding, rangeHeader, isSecure = site.isEncrypted)
+        return serveLocalFile(extracted, mime, encoding, rangeHeader, isSecure = site.isEncrypted, allowExternalNetwork = allowExternalNetwork)
     }
 
     private fun resolveLocalSingleRequest(
         source: HtmlSource.LocalSingleFile,
         normalizedPath: String,
         rangeHeader: String?,
+        allowExternalNetwork: Boolean,
     ): ResolvedHtmlResource {
         val expected = "local/${source.displayName.replace('\\', '/').trim('/')}"
         if (!normalizedPath.equals(expected, ignoreCase = true) || !source.file.isFile) {
             return errorResponse(404, "Not Found")
         }
         val (mime, encoding) = guessWebMimeType(source.displayName)
-        return serveLocalFile(source.file, mime, encoding, rangeHeader, isSecure = source.isSecureContent)
+        return serveLocalFile(source.file, mime, encoding, rangeHeader, isSecure = source.isSecureContent, allowExternalNetwork = allowExternalNetwork)
     }
 
     private suspend fun getOrDecryptChannelEntity(entity: FileCacheEntity): File? {
@@ -631,6 +666,7 @@ class HtmlResourceResolver(
         encoding: String?,
         rangeHeader: String?,
         isSecure: Boolean,
+        allowExternalNetwork: Boolean = false,
     ): ResolvedHtmlResource {
         val total = file.length()
         if (!rangeHeader.isNullOrBlank()) {
@@ -645,6 +681,7 @@ class HtmlResourceResolver(
                     contentLength = sliceLen,
                     isSecure = isSecure,
                     contentRange = "bytes ${range.start}-${range.endInclusive}/$total",
+                    allowExternalNetwork = allowExternalNetwork,
                 ),
                 openStream = { BoundedFileInputStream(file, range.start, sliceLen) },
             )
@@ -654,7 +691,11 @@ class HtmlResourceResolver(
             reasonPhrase = "OK",
             mimeType = mime,
             encoding = encoding,
-            headers = baseHeaders(contentLength = total, isSecure = isSecure),
+            headers = baseHeaders(
+                contentLength = total,
+                isSecure = isSecure,
+                allowExternalNetwork = allowExternalNetwork,
+            ),
             openStream = { FileInputStream(file) },
         )
     }
@@ -715,6 +756,9 @@ class HtmlResourceResolver(
         const val VIRTUAL_HOST = "tgdrive.local"
         const val VIRTUAL_ORIGIN = "https://$VIRTUAL_HOST"
         const val MAX_CACHEABLE_ASSET_BYTES = 16L * 1024L * 1024L
+        const val MAX_LOCAL_ZIP_ENTRY_BYTES = 50L * 1024L * 1024L
+        private const val ZIP_RATIO_CHECK_THRESHOLD_BYTES = 10L * 1024L * 1024L
+        private const val MAX_ZIP_COMPRESSION_RATIO = 100L
 
         fun buildEntryUrl(source: HtmlSource): String =
             when (source) {
@@ -820,6 +864,7 @@ class HtmlResourceResolver(
                 headers = mapOf(
                     "Access-Control-Allow-Origin" to VIRTUAL_ORIGIN,
                     "Cache-Control" to "no-store",
+                    "X-Content-Type-Options" to "nosniff",
                 ),
                 openStream = { ByteArrayInputStream(ByteArray(0)) },
             )
@@ -834,6 +879,7 @@ class HtmlResourceResolver(
                     "Content-Range" to "bytes */$totalSize",
                     "Access-Control-Allow-Origin" to VIRTUAL_ORIGIN,
                     "Cache-Control" to "no-store",
+                    "X-Content-Type-Options" to "nosniff",
                 ),
                 openStream = { ByteArrayInputStream(ByteArray(0)) },
             )
@@ -842,10 +888,23 @@ class HtmlResourceResolver(
             contentLength: Long?,
             isSecure: Boolean,
             contentRange: String? = null,
+            allowExternalNetwork: Boolean = false,
         ): Map<String, String> =
             buildMap {
                 put("Access-Control-Allow-Origin", VIRTUAL_ORIGIN)
                 put("Accept-Ranges", "bytes")
+                put("X-Content-Type-Options", "nosniff")
+                put(
+                    "Content-Security-Policy",
+                    if (allowExternalNetwork) {
+                        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+                    } else {
+                        "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; " +
+                            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+                            "media-src 'self' data: blob:; font-src 'self' data: blob:; " +
+                            "connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+                    },
+                )
                 put("Cache-Control", if (isSecure) "no-store" else "private, max-age=300")
                 if (contentLength != null && contentLength >= 0L) {
                     put("Content-Length", contentLength.toString())
@@ -854,6 +913,40 @@ class HtmlResourceResolver(
                     put("Content-Range", contentRange)
                 }
             }
+
+        private fun isWithinBaseDir(baseDir: String, candidatePath: String): Boolean {
+            val cleanBase = baseDir.trim('/')
+            if (cleanBase.isEmpty()) return true
+            val cleanCandidate = candidatePath.trim('/')
+            return cleanCandidate.equals(cleanBase, ignoreCase = true) ||
+                cleanCandidate.startsWith("$cleanBase/", ignoreCase = true)
+        }
+
+        private fun copyBounded(
+            input: InputStream,
+            out: java.io.OutputStream,
+            maxBytes: Long,
+            compressedSize: Long,
+        ): Boolean {
+            val buf = ByteArray(16 * 1024)
+            var written = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n == 0) continue
+                written += n
+                if (written > maxBytes) return false
+                if (compressedSize > 0L &&
+                    written > ZIP_RATIO_CHECK_THRESHOLD_BYTES &&
+                    written / compressedSize > MAX_ZIP_COMPRESSION_RATIO
+                ) {
+                    return false
+                }
+                out.write(buf, 0, n)
+            }
+            out.flush()
+            return true
+        }
 
         private fun combinePath(dir: String, rel: String): String {
             val cleanDir = dir.trim('/')
