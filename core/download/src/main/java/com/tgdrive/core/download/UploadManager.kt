@@ -3,10 +3,8 @@ package com.tgdrive.core.download
 import android.content.Context
 import android.media.ExifInterface
 import android.net.Uri
-import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
@@ -2422,35 +2420,14 @@ class UploadManager @Inject constructor(
         output.flush()
     }
 
-    private fun hasEnoughDiskSpace(dir: File, requiredBytes: Long): Boolean {
-        if (requiredBytes <= 0L) return true
-        val available = try {
-            StatFs(dir.absolutePath).availableBytes.takeIf { it > 0L } ?: dir.usableSpace
-        } catch (_: Throwable) {
-            dir.usableSpace
-        }
-        return available >= requiredBytes + FREE_SPACE_SAFETY_BYTES
-    }
+    private fun hasEnoughDiskSpace(dir: File, requiredBytes: Long): Boolean =
+        UploadStagingCleaner.hasEnoughDiskSpace(dir, requiredBytes)
 
     private fun claimUniqueName(
         virtualPath: String,
         desiredName: String,
         claimedNames: MutableSet<String>,
-    ): String {
-        if (claimedNames.add(logicalFolderKey(virtualPath, desiredName))) return desiredName
-        val isEnc = BackupCrypto.isEncryptedFileName(desiredName)
-        val inner = if (isEnc) BackupCrypto.stripEncryptedExtension(desiredName) else desiredName
-        val dot = inner.lastIndexOf('.')
-        val stem = if (dot > 0) inner.substring(0, dot) else inner
-        val ext = if (dot > 0) inner.substring(dot) else ""
-        var index = 1
-        while (true) {
-            val candidateInner = "$stem ($index)$ext"
-            val candidate = if (isEnc) "$candidateInner${BackupCrypto.ENCRYPTED_EXT}" else candidateInner
-            if (claimedNames.add(logicalFolderKey(virtualPath, candidate))) return candidate
-            index++
-        }
-    }
+    ): String = UploadConflictHelpers.claimUniqueName(virtualPath, desiredName, claimedNames)
 
     private data class ScannedNormalEntry(
         val item: UploadFileItem,
@@ -2679,23 +2656,7 @@ class UploadManager @Inject constructor(
     }
 
     private fun cleanupDurableShareFiles(spec: UploadRetrySpec?) {
-        val uris: List<Uri> = when (spec) {
-            is UploadRetrySpec.SingleFile -> listOf(spec.file.uri)
-            is UploadRetrySpec.UrisZip -> spec.files.map { it.uri }
-            is UploadRetrySpec.FolderZip, null -> emptyList()
-        }
-        if (uris.isEmpty()) return
-        val durableDir = runCatching { File(ctx.filesDir, DURABLE_SHARE_DIR_NAME).canonicalFile }.getOrNull() ?: return
-        uris.forEach { uri ->
-            if (uri.scheme == "file") {
-                runCatching {
-                    val f = uri.path?.let(::File)?.canonicalFile
-                    if (f != null && f.parentFile == durableDir) {
-                        f.delete()
-                    }
-                }
-            }
-        }
+        UploadStagingCleaner.cleanupDurableShareFiles(ctx.filesDir, spec)
     }
 
     private suspend fun restorePendingUploads() {
@@ -2791,128 +2752,40 @@ class UploadManager @Inject constructor(
     internal fun runPurgeStaleStagingForTest() = purgeStaleStaging()
 
     private fun purgeStaleStaging() {
-        val uploadDir = File(ctx.cacheDir, STAGING_DIR_NAME)
-        if (uploadDir.isDirectory) {
-            uploadDir.listFiles()?.forEach { child ->
-                if (child.name in activeStagingDirs || child.lastModified() > startupTimeMs) {
-                    return@forEach
-                }
-                runCatching { child.deleteRecursively() }
-            }
-        }
-        val shareCutoff = System.currentTimeMillis() - SHARE_STALE_STAGING_MS
-        for (dirName in listOf("share_staging", "saf_drafts")) {
-            val staleDir = File(ctx.cacheDir, dirName)
-            if (staleDir.isDirectory) {
-                staleDir.listFiles()?.forEach { child ->
-                    if (child.lastModified() < shareCutoff) {
-                        runCatching { child.deleteRecursively() }
-                    }
-                }
-            }
-        }
+        UploadStagingCleaner.purgeStaleStaging(ctx.cacheDir, activeStagingDirs, startupTimeMs)
     }
 
     private fun purgeOrphanedDurableShareFiles() {
-        val durableDir = runCatching { File(ctx.filesDir, DURABLE_SHARE_DIR_NAME) }.getOrNull() ?: return
-        if (!durableDir.isDirectory) return
-        val referenced = HashSet<String>()
-        retrySpecs.values.forEach { spec ->
-            val uris: List<Uri> = when (spec) {
-                is UploadRetrySpec.SingleFile -> listOf(spec.file.uri)
-                is UploadRetrySpec.UrisZip -> spec.files.map { it.uri }
-                is UploadRetrySpec.FolderZip -> emptyList()
-            }
-            uris.forEach { uri ->
-                if (uri.scheme == "file") {
-                    runCatching { uri.path?.let(::File)?.canonicalPath }.getOrNull()?.let { referenced.add(it) }
-                }
-            }
-        }
-        val cutoff = System.currentTimeMillis() - ORPHAN_SHARE_TTL_MS
-        durableDir.listFiles()?.forEach { child ->
-            if (!child.isFile) return@forEach
-            val canonical = runCatching { child.canonicalPath }.getOrNull() ?: return@forEach
-            if (canonical !in referenced && child.lastModified() < cutoff) {
-                runCatching { child.delete() }
-            }
-        }
+        UploadStagingCleaner.purgeOrphanedDurableShareFiles(ctx.filesDir, retrySpecs.values)
     }
 
     companion object {
         private const val STATUS_WAITING_WIFI = "WAITING_WIFI"
-        private const val STAGING_DIR_NAME = "upload_staging"
-        private const val DURABLE_SHARE_DIR_NAME = "pending_share_uploads"
-        private const val SHARE_STALE_STAGING_MS = 60L * 60 * 1000
-        private const val ORPHAN_SHARE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val STAGING_DIR_NAME = UploadStagingCleaner.STAGING_DIR_NAME
+        private const val DURABLE_SHARE_DIR_NAME = UploadStagingCleaner.DURABLE_SHARE_DIR_NAME
         private const val MAX_STAGE_PARALLEL = 2
         private const val MAX_SMALL_PARALLEL = 4
         private const val MAX_SMALL_STAGED_SLOTS = MAX_SMALL_PARALLEL + 1
         private const val LARGE_FILE_THRESHOLD_BYTES = 100L * 1024 * 1024
         private const val MAX_UPLOAD_ATTEMPTS = 3
         private const val COPY_BUFFER_BYTES = 256 * 1024
-        private const val FREE_SPACE_SAFETY_BYTES = 64L * 1024 * 1024
-        private val FLOOD_WAIT_REGEX = Regex("""FLOOD_WAIT_(\d+)""", RegexOption.IGNORE_CASE)
 
-        fun parseFloodWaitSeconds(message: String?): Long? {
-            if (message.isNullOrBlank()) return null
-            return FLOOD_WAIT_REGEX.find(message)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        }
+        fun parseFloodWaitSeconds(message: String?): Long? =
+            UploadConflictHelpers.parseFloodWaitSeconds(message)
 
-        private fun isTransientError(t: Throwable): Boolean {
-            if (t is java.io.IOException) return true
-            val msg = t.message.orEmpty().lowercase(Locale.US)
-            return "timeout" in msg ||
-                "stalled" in msg ||
-                "connection" in msg ||
-                "network" in msg ||
-                "reset" in msg ||
-                "502" in msg ||
-                "503" in msg ||
-                "500" in msg
-        }
+        private fun isTransientError(t: Throwable): Boolean =
+            UploadConflictHelpers.isTransientError(t)
 
         fun sanitizeLeafName(raw: String): String =
-            raw.substringAfterLast('/')
-                .substringAfterLast('\\')
-                .replace('\u0000', '_')
-                .trim()
-                .ifBlank { "file_${System.currentTimeMillis()}" }
+            UploadConflictHelpers.sanitizeLeafName(raw)
 
         fun normalizeLogicalName(fileName: String): String =
-            DuplicateDetector.canonicalLogicalName(fileName)
+            UploadConflictHelpers.normalizeLogicalName(fileName)
 
         fun logicalFolderKey(virtualPath: String, fileName: String): String =
-            "${DuplicateDetector.normalizeVpath(virtualPath)}\u0000${normalizeLogicalName(fileName)}"
+            UploadConflictHelpers.logicalFolderKey(virtualPath, fileName)
 
-        fun guessMimeType(fileName: String): String {
-            val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
-            if (ext.isNotEmpty()) {
-                runCatching {
-                    MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext)
-                }.getOrNull()?.let { if (it.isNotBlank()) return it }
-            }
-            return when (ext) {
-                "jpg", "jpeg" -> "image/jpeg"
-                "png" -> "image/png"
-                "webp" -> "image/webp"
-                "gif" -> "image/gif"
-                "heic", "heif" -> "image/heic"
-                "mp4" -> "video/mp4"
-                "mkv" -> "video/x-matroska"
-                "mov" -> "video/quicktime"
-                "webm" -> "video/webm"
-                "mp3" -> "audio/mpeg"
-                "m4a" -> "audio/mp4"
-                "wav" -> "audio/wav"
-                "flac" -> "audio/flac"
-                "ogg", "opus" -> "audio/ogg"
-                "pdf" -> "application/pdf"
-                "zip" -> "application/zip"
-                "txt", "log", "md" -> "text/plain"
-                "json" -> "application/json"
-                else -> "application/octet-stream"
-            }
-        }
+        fun guessMimeType(fileName: String): String =
+            UploadConflictHelpers.guessMimeType(fileName)
     }
 }

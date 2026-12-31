@@ -49,9 +49,6 @@ import com.tgdrive.core.ui.ZipUploadOptions
 import com.tgdrive.core.zip.ZipExcludeMatcher
 import com.tgdrive.core.zip.ZipSelectionSummary
 import com.tgdrive.core.zip.ZipUploader
-import com.tgdrive.feature.browser.search.SearchScopeFilter
-import com.tgdrive.feature.browser.search.SmartSearchEngine
-import com.tgdrive.feature.browser.search.SmartSearchHit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -540,134 +537,27 @@ class FolderViewModel
                     null
                 }
 
-                val unlockedItems = rawItems.filterNot { it.isLocked }
-                val inDirectVirtualMode = search.isBlank() && prefs.fileFilter == FileFilter.ALL
-
-                val childCounts = LinkedHashMap<String, Int>()
-                val childThumbs = LinkedHashMap<String, MutableList<SubfolderThumbItem>>()
-                val allVPaths = LinkedHashSet<String>()
-                for (cv in customForChat) {
-                    val normCv = normalizeVirtualPath(cv)
-                    if (normCv.isNotEmpty()) allVPaths.add(normCv)
-                }
-
-                val folderScoped = unlockedItems.filter { item ->
-                    val itemPath = normalizeVirtualPath(item.virtualPath)
-                    if (itemPath.isNotEmpty()) allVPaths.add(itemPath)
-
-                    val childKey = when {
-                        rawVirtualPath.isEmpty() && itemPath.isNotEmpty() -> itemPath.substringBefore('/')
-                        rawVirtualPath.isNotEmpty() && itemPath.startsWith("$rawVirtualPath/") ->
-                            itemPath.removePrefix("$rawVirtualPath/").substringBefore('/')
-                        else -> ""
-                    }
-                    if (childKey.isNotEmpty()) {
-                        childCounts[childKey] = (childCounts[childKey] ?: 0) + 1
-                        val existingThumbs = childThumbs[childKey]
-                        if ((existingThumbs?.size ?: 0) < 4) {
-                            val isEnc = isEncryptedEntity(item)
-                            val candidateThumb: SubfolderThumbItem? = if (isEnc) {
-                                if (encFp != null) {
-                                    val validLocal = item.thumbnailPath?.takeIf { path ->
-                                        path.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true)
-                                    } ?: mediaThumbnailCache.getEncryptedThumbnailPath(item.chatId, item.messageId)
-                                    val hasCloud = validLocal != null ||
-                                        cloudSyncManager.getCloudEncryptedThumbRemoteId(
-                                            item.chatId,
-                                            item.messageId,
-                                        ) != null
-                                    if (hasCloud) {
-                                        SubfolderThumbItem(
-                                            chatId = item.chatId,
-                                            messageId = item.messageId,
-                                            localPath = validLocal,
-                                            isEncrypted = true,
-                                        )
-                                    } else {
-                                        null
-                                    }
-                                } else {
-                                    null
-                                }
-                            } else {
-                                item.thumbnailPath?.takeIf { path ->
-                                    path.isNotBlank() &&
-                                        !path.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true)
-                                }?.let { path ->
-                                    SubfolderThumbItem(
-                                        chatId = item.chatId,
-                                        messageId = item.messageId,
-                                        localPath = path,
-                                        isEncrypted = false,
-                                    )
-                                }
-                            }
-                            if (candidateThumb != null) {
-                                val list = existingThumbs ?: ArrayList<SubfolderThumbItem>(4).also {
-                                    childThumbs[childKey] = it
-                                }
-                                list.add(candidateThumb)
-                            }
-                        }
-                    }
-
-                    when {
-                        inDirectVirtualMode -> itemPath == rawVirtualPath
-                        rawVirtualPath.isNotEmpty() -> matchesSubfolderPrefix(itemPath, rawVirtualPath)
-                        else -> true
-                    }
-                }
-                if (inDirectVirtualMode) {
-                    for (cv in customForChat) {
-                        val normCv = normalizeVirtualPath(cv)
-                        if (normCv.isEmpty()) continue
-                        if (rawVirtualPath.isEmpty()) {
-                            val top = normCv.substringBefore('/')
-                            if (top.isNotEmpty() && top !in childCounts) {
-                                childCounts[top] = 0
-                            }
-                        } else if (normCv.startsWith("$rawVirtualPath/")) {
-                            val directChild = normCv.removePrefix("$rawVirtualPath/").substringBefore('/')
-                            if (directChild.isNotEmpty() && directChild !in childCounts) {
-                                childCounts[directChild] = 0
-                            }
-                        }
-                    }
-                }
-                val childFolders = childCounts.entries
-                    .filter { (folderName, _) ->
-                        search.isBlank() || folderName.contains(search.trim(), ignoreCase = true)
-                    }
-                    .sortedBy { it.key.lowercase() }
-                    .map { it.key to it.value }
-
-                val trimmedSearch = search.trim()
-                val searched =
-                    if (trimmedSearch.isEmpty()) {
-                        folderScoped
-                    } else {
-                        val lowerQ = trimmedSearch.lowercase()
-                        val directMatches = folderScoped.filter { item ->
-                            item.fileName.lowercase().contains(lowerQ) ||
-                                SmartSearchEngine.effectiveFileName(item.fileName).lowercase().contains(lowerQ) ||
-                                item.virtualPath.lowercase().contains(lowerQ) ||
-                                item.userNote.orEmpty().lowercase().contains(lowerQ) ||
-                                item.ocrText.orEmpty().lowercase().contains(lowerQ) ||
-                                item.aiTags.orEmpty().lowercase().contains(lowerQ)
-                        }
-                        val semanticMatches = SmartSearchEngine.search(
-                            query = trimmedSearch,
-                            files = folderScoped,
-                            zipEntries = emptyList(),
-                            scope = SearchScopeFilter.ALL,
-                            includeLocked = isUnlockedNow,
-                        ).filterIsInstance<SmartSearchHit.CloudFileHit>().map { it.entity }
-                        (directMatches + semanticMatches).distinctBy { it.chatId to it.messageId }
-                    }
-                val filtered = applyFilter(searched, prefs.fileFilter)
-                val sorted = applySort(filtered, prefs.fileSort)
+                val scopeResult = FolderSortFilterLogic.scopeFilterAndSort(
+                    rawItems = rawItems,
+                    search = search,
+                    rawVirtualPath = rawVirtualPath,
+                    customForChat = customForChat,
+                    fileFilter = prefs.fileFilter,
+                    fileSort = prefs.fileSort,
+                    isUnlockedNow = isUnlockedNow,
+                    encFp = encFp,
+                    isEncryptedEntity = ::isEncryptedEntity,
+                    resolveEncryptedLocalThumb = { item ->
+                        item.thumbnailPath?.takeIf { path ->
+                            path.endsWith(MediaThumbnailCache.ENCRYPTED_THUMB_EXT, ignoreCase = true)
+                        } ?: mediaThumbnailCache.getEncryptedThumbnailPath(item.chatId, item.messageId)
+                    },
+                    hasCloudEncryptedThumb = { item ->
+                        cloudSyncManager.getCloudEncryptedThumbRemoteId(item.chatId, item.messageId) != null
+                    },
+                )
                 FolderDerivedState(
-                    items = sorted,
+                    items = scopeResult.items,
                     search = search,
                     viewMode = prefs.fileViewMode,
                     fileFilter = prefs.fileFilter,
@@ -675,9 +565,9 @@ class FolderViewModel
                     hasSavedBackupPassphrase = backupCrypto.hasVaultPassphrase(),
                     manualUploadWifiOnly = prefs.manualUploadWifiOnly,
                     currentVirtualPath = rawVirtualPath,
-                    childVirtualFolders = childFolders,
-                    childVirtualFolderThumbs = childThumbs,
-                    allVirtualPaths = allVPaths.sorted(),
+                    childVirtualFolders = scopeResult.childVirtualFolders,
+                    childVirtualFolderThumbs = scopeResult.childVirtualFolderThumbs,
+                    allVirtualPaths = scopeResult.allVirtualPaths,
                     encryptedPreviewFingerprint = encFp,
                     isFolderLockedByPref = isLockedPref,
                     isFolderLockRequired = lockRequired,
@@ -2349,40 +2239,12 @@ class FolderViewModel
             showSnackbar("Created subfolder: $cleanSeg")
         }
 
-        fun computeSubfolderStats(targetVirtualPath: String): SubfolderDeleteStats {
-            val target = normalizeVirtualPath(targetVirtualPath)
-            val leaf = target.substringAfterLast('/', target)
-            if (target.isEmpty()) {
-                return SubfolderDeleteStats("", "", 0, 0)
-            }
-            val nestedFolders = LinkedHashSet<String>()
-            var count = 0
-            for (item in _items.value) {
-                if (item.isLocked) continue
-                val p = normalizeVirtualPath(item.virtualPath)
-                if (matchesSubfolderPrefix(p, target)) {
-                    count++
-                    if (p.length > target.length) {
-                        nestedFolders.add(p)
-                    }
-                }
-            }
-            val chatId = currentChatId
-            if (chatId != null) {
-                for (cv in _createdVirtualFolders.value[chatId].orEmpty()) {
-                    val normCv = normalizeVirtualPath(cv)
-                    if (normCv.startsWith("$target/")) {
-                        nestedFolders.add(normCv)
-                    }
-                }
-            }
-            return SubfolderDeleteStats(
-                virtualPath = target,
-                displayName = leaf,
-                fileCount = count,
-                nestedSubfolderCount = nestedFolders.size,
+        fun computeSubfolderStats(targetVirtualPath: String): SubfolderDeleteStats =
+            FolderSortFilterLogic.computeSubfolderStats(
+                targetVirtualPath = targetVirtualPath,
+                items = _items.value,
+                createdFolders = currentChatId?.let { _createdVirtualFolders.value[it] }.orEmpty(),
             )
-        }
 
         fun deleteVirtualFolder(
             targetVirtualPath: String,
@@ -2513,48 +2375,18 @@ class FolderViewModel
             runCatching { File(appContext.filesDir, CUSTOM_FOLDERS_FILE) }.getOrNull()
 
         private fun loadCustomVirtualFoldersFromDisk() {
-            runCatching {
-                val f = customFoldersStorageFile() ?: return
-                if (!f.isFile || f.length() <= 0L) return
-                val loaded = LinkedHashMap<Long, MutableSet<String>>()
-                f.forEachLine { line ->
-                    if (line.isBlank()) return@forEachLine
-                    val idx = line.indexOf('\t')
-                    if (idx <= 0) return@forEachLine
-                    val cid = line.substring(0, idx).toLongOrNull() ?: return@forEachLine
-                    val vpath = normalizeVirtualPath(line.substring(idx + 1))
-                    if (vpath.isNotEmpty()) {
-                        loaded.getOrPut(cid) { LinkedHashSet() }.add(vpath)
-                    }
-                }
-                if (loaded.isNotEmpty()) {
-                    _createdVirtualFolders.value = loaded
-                }
+            val loaded = FolderSubfolderHelpers.loadCustomVirtualFolders(customFoldersStorageFile())
+            if (loaded.isNotEmpty()) {
+                _createdVirtualFolders.value = loaded
             }
         }
 
         private fun persistCustomVirtualFoldersToDisk() {
-            runCatching {
-                val target = customFoldersStorageFile() ?: return
-                target.parentFile?.mkdirs()
-                val snapshot = _createdVirtualFolders.value
-                val tmp = File(target.parentFile, "$CUSTOM_FOLDERS_FILE.tmp")
-                tmp.bufferedWriter().use { writer ->
-                    for ((cid, paths) in snapshot) {
-                        for (p in paths) {
-                            val norm = normalizeVirtualPath(p)
-                            if (norm.isNotEmpty()) {
-                                writer.write("$cid\t$norm\n")
-                            }
-                        }
-                    }
-                }
-                if (target.exists()) target.delete()
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
-                }
-            }
+            FolderSubfolderHelpers.persistCustomVirtualFolders(
+                target = customFoldersStorageFile(),
+                snapshot = _createdVirtualFolders.value,
+                tmpFileName = "$CUSTOM_FOLDERS_FILE.tmp",
+            )
         }
 
         fun moveSelectedToVirtualPath(targetVirtualPath: String) {
@@ -2809,43 +2641,6 @@ class FolderViewModel
             }
         }
 
-        private fun applyFilter(
-            items: List<FileCacheEntity>,
-            filter: FileFilter,
-        ): List<FileCacheEntity> {
-            if (filter == FileFilter.ALL) return items
-            return items.filter { item ->
-                val bucket = classifyFile(item.mimeType, item.fileName)
-                when (filter) {
-                    FileFilter.ALL -> true
-                    FileFilter.IMAGES -> bucket == FileBucket.IMAGES
-                    FileFilter.VIDEOS -> bucket == FileBucket.VIDEOS
-                    FileFilter.AUDIO -> bucket == FileBucket.AUDIO
-                    FileFilter.DOCUMENTS ->
-                        bucket == FileBucket.PDF ||
-                            bucket == FileBucket.DOCUMENTS
-                    FileFilter.ARCHIVES -> bucket == FileBucket.ARCHIVES
-                }
-            }
-        }
-
-        private fun applySort(
-            items: List<FileCacheEntity>,
-            sort: FileSort,
-        ): List<FileCacheEntity> =
-            items.sortedWith(
-                Comparator { a, b ->
-                    when (sort) {
-                        FileSort.NAME_ASC -> a.fileName.compareTo(b.fileName, ignoreCase = true)
-                        FileSort.NAME_DESC -> b.fileName.compareTo(a.fileName, ignoreCase = true)
-                        FileSort.SIZE_ASC -> a.fileSize.compareTo(b.fileSize)
-                        FileSort.SIZE_DESC -> b.fileSize.compareTo(a.fileSize)
-                        FileSort.DATE_ASC -> a.date.compareTo(b.date)
-                        FileSort.DATE_DESC -> b.date.compareTo(a.date)
-                    }
-                },
-            )
-
         fun setViewMode(mode: FileViewMode) {
             viewModelScope.launch(dispatchers.io) { preferences.update { it.copy(fileViewMode = mode) } }
         }
@@ -2862,13 +2657,8 @@ class FolderViewModel
             bulkDeleteManager.cancelJob(jobId)
         }
 
-        private fun hasThumbnailableKind(entity: FileCacheEntity): Boolean {
-            val ext = entity.fileName.substringAfterLast('.', "").lowercase()
-            return ext in THUMBNAILABLE_EXTS ||
-                entity.mimeType?.startsWith("image/") == true ||
-                entity.mimeType?.startsWith("video/") == true ||
-                entity.mimeType.equals("application/pdf", ignoreCase = true)
-        }
+        private fun hasThumbnailableKind(entity: FileCacheEntity): Boolean =
+            FolderSortFilterLogic.hasThumbnailableKind(entity)
 
         private fun TelegramMessage.toCacheEntity(chatId: Long): FileCacheEntity {
             val tp = thumbnailPath

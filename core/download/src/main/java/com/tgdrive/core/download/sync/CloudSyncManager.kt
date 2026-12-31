@@ -175,38 +175,7 @@ class CloudSyncManager private constructor(
     internal fun isRecentlyUploadedSnapshotId(messageId: Long): Boolean =
         synchronized(recentlyUploadedSnapshotIds) { messageId in recentlyUploadedSnapshotIds }
 
-    private val localStarTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudStarRecord>()
-    private val localRenameTimestamps = ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudRenameRecord>()
-    private val localColorTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderColorRecord>()
-    private val localPinnedFolderTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
-    private val localLockedFolderTimestamps = ConcurrentHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
-    private val localCustomVirtualFolders =
-        ConcurrentHashMap<Pair<Long, String>, CloudSyncCodec.CloudCustomFolderRecord>()
-    private val localTrashTombstones = ConcurrentHashMap<Pair<Long, Long>, Long>()
-    private val localPlaybackTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudPlaybackPositionRecord>()
-    private val localVirtualPathTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudVirtualPathRecord>()
-    private val localLockTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudLockRecord>()
-    private val localNoteTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudNoteRecord>()
-    private val localAlbumTimestamps =
-        ConcurrentHashMap<String, CloudSyncCodec.CloudAlbumRecord>()
-    private val localAlbumItemTimestamps =
-        ConcurrentHashMap<Triple<String, Long, Long>, CloudSyncCodec.CloudAlbumItemRecord>()
-    private val localAiTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
-    private val localVaultAiTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudAiIndexRecord>()
-    private val localEncryptedThumbTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudEncryptedThumbRecord>()
-    private val localContentHashTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
-    private val localVaultContentHashTimestamps =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudContentHashRecord>()
-    private val localChunkManifests =
-        ConcurrentHashMap<Pair<Long, Long>, CloudSyncCodec.CloudChunkManifestRecord>()
+    private val lww = CloudSyncLwwState()
 
     private val syncDir: File
         get() = File(ctx.cacheDir, "cloud_sync").apply { mkdirs() }
@@ -216,7 +185,7 @@ class CloudSyncManager private constructor(
     }
 
     init {
-        virtualPathOverlayStore.loadInto(localVirtualPathTimestamps)
+        virtualPathOverlayStore.loadInto(lww.localVirtualPathTimestamps)
         startRealtimeListeners()
     }
 
@@ -273,13 +242,13 @@ class CloudSyncManager private constructor(
 
     fun noteFolderPinnedOfflineChanged(channelId: Long, enabled: Boolean) {
         val now = System.currentTimeMillis()
-        localPinnedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
+        lww.localPinnedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
         schedulePushMetadata()
     }
 
     fun noteFolderLockedChanged(channelId: Long, enabled: Boolean) {
         val now = System.currentTimeMillis()
-        localLockedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
+        lww.localLockedFolderTimestamps[channelId] = CloudSyncCodec.CloudFolderFlagRecord(channelId, enabled, now)
         schedulePushMetadata()
     }
 
@@ -287,7 +256,7 @@ class CloudSyncManager private constructor(
         val clean = virtualPath.trim('/')
         if (clean.isEmpty()) return
         val now = System.currentTimeMillis()
-        localCustomVirtualFolders[chatId to clean] = CloudSyncCodec.CloudCustomFolderRecord(
+        lww.localCustomVirtualFolders[chatId to clean] = CloudSyncCodec.CloudCustomFolderRecord(
             chatId = chatId,
             virtualPath = clean,
             updatedAtMs = now,
@@ -298,7 +267,7 @@ class CloudSyncManager private constructor(
     }
 
     fun getCustomVirtualFolders(chatId: Long): List<String> =
-        localCustomVirtualFolders.values
+        lww.localCustomVirtualFolders.values
             .filter { it.chatId == chatId && !it.deleted && it.virtualPath.isNotBlank() }
             .map { it.virtualPath }
             .sorted()
@@ -372,32 +341,32 @@ class CloudSyncManager private constructor(
 
     fun noteStarChanged(chatId: Long, messageId: Long, isStarred: Boolean) {
         val now = System.currentTimeMillis()
-        localStarTimestamps[chatId to messageId] =
+        lww.localStarTimestamps[chatId to messageId] =
             CloudSyncCodec.CloudStarRecord(chatId, messageId, isStarred, now)
         schedulePushMetadata()
     }
 
     fun noteFileRenamed(chatId: Long, messageId: Long, newName: String) {
         val now = System.currentTimeMillis()
-        localRenameTimestamps[chatId to messageId] =
+        lww.localRenameTimestamps[chatId to messageId] =
             CloudSyncCodec.CloudRenameRecord(chatId, messageId, newName, now)
         schedulePushMetadata()
     }
 
     fun noteFolderColorChanged(channelId: Long, color: Int) {
         val now = System.currentTimeMillis()
-        localColorTimestamps[channelId] =
+        lww.localColorTimestamps[channelId] =
             CloudSyncCodec.CloudFolderColorRecord(channelId, color, now)
         schedulePushMetadata()
     }
 
     fun noteTrashRemoved(chatId: Long, messageId: Long) {
-        localTrashTombstones[chatId to messageId] = System.currentTimeMillis()
+        lww.localTrashTombstones[chatId to messageId] = System.currentTimeMillis()
         schedulePushMetadata()
     }
 
     fun notePlaybackPositionChanged(chatId: Long, messageId: Long, positionMs: Long) {
-        localPlaybackTimestamps[chatId to messageId] = CloudSyncCodec.CloudPlaybackPositionRecord(
+        lww.localPlaybackTimestamps[chatId to messageId] = CloudSyncCodec.CloudPlaybackPositionRecord(
             chatId = chatId,
             messageId = messageId,
             positionMs = positionMs.coerceAtLeast(0L),
@@ -413,23 +382,23 @@ class CloudSyncManager private constructor(
         schedulePush: Boolean = true,
     ) {
         val clean = virtualPath.trim('/')
-        localVirtualPathTimestamps[chatId to messageId] = CloudSyncCodec.CloudVirtualPathRecord(
+        lww.localVirtualPathTimestamps[chatId to messageId] = CloudSyncCodec.CloudVirtualPathRecord(
             chatId = chatId,
             messageId = messageId,
             virtualPath = clean,
             updatedAtMs = System.currentTimeMillis(),
         )
-        virtualPathOverlayStore.persist(localVirtualPathTimestamps.values)
+        virtualPathOverlayStore.persist(lww.localVirtualPathTimestamps.values)
         if (schedulePush) {
             schedulePushMetadata()
         }
     }
 
     fun getCloudVirtualPath(chatId: Long, messageId: Long): String? =
-        localVirtualPathTimestamps[chatId to messageId]?.virtualPath?.takeIf { it.isNotBlank() }
+        lww.localVirtualPathTimestamps[chatId to messageId]?.virtualPath?.takeIf { it.isNotBlank() }
 
     fun noteLockChanged(chatId: Long, messageId: Long, isLocked: Boolean) {
-        localLockTimestamps[chatId to messageId] = CloudSyncCodec.CloudLockRecord(
+        lww.localLockTimestamps[chatId to messageId] = CloudSyncCodec.CloudLockRecord(
             chatId = chatId,
             messageId = messageId,
             isLocked = isLocked,
@@ -439,7 +408,7 @@ class CloudSyncManager private constructor(
     }
 
     fun noteUserNoteChanged(chatId: Long, messageId: Long, note: String?) {
-        localNoteTimestamps[chatId to messageId] = CloudSyncCodec.CloudNoteRecord(
+        lww.localNoteTimestamps[chatId to messageId] = CloudSyncCodec.CloudNoteRecord(
             chatId = chatId,
             messageId = messageId,
             note = note,
@@ -449,7 +418,7 @@ class CloudSyncManager private constructor(
     }
 
     fun noteAlbumUpserted(album: AlbumEntity) {
-        localAlbumTimestamps[album.id] = CloudSyncCodec.CloudAlbumRecord(
+        lww.localAlbumTimestamps[album.id] = CloudSyncCodec.CloudAlbumRecord(
             id = album.id,
             name = album.name,
             coverChatId = album.coverChatId,
@@ -462,7 +431,7 @@ class CloudSyncManager private constructor(
     }
 
     fun noteAlbumDeleted(albumId: String) {
-        localAlbumTimestamps[albumId] = CloudSyncCodec.CloudAlbumRecord(
+        lww.localAlbumTimestamps[albumId] = CloudSyncCodec.CloudAlbumRecord(
             id = albumId,
             name = "",
             createdAt = 0L,
@@ -473,7 +442,7 @@ class CloudSyncManager private constructor(
     }
 
     fun noteAlbumItemChanged(albumId: String, chatId: Long, messageId: Long, added: Boolean) {
-        localAlbumItemTimestamps[Triple(albumId, chatId, messageId)] = CloudSyncCodec.CloudAlbumItemRecord(
+        lww.localAlbumItemTimestamps[Triple(albumId, chatId, messageId)] = CloudSyncCodec.CloudAlbumItemRecord(
             albumId = albumId,
             chatId = chatId,
             messageId = messageId,
@@ -491,7 +460,7 @@ class CloudSyncManager private constructor(
         exifLat: Double?,
         exifLng: Double?,
     ) {
-        localAiTimestamps[chatId to messageId] = CloudSyncCodec.CloudAiIndexRecord(
+        lww.localAiTimestamps[chatId to messageId] = CloudSyncCodec.CloudAiIndexRecord(
             chatId = chatId,
             messageId = messageId,
             ocrText = ocrText,
@@ -513,7 +482,7 @@ class CloudSyncManager private constructor(
         ocrText: String?,
         aiTags: String?,
     ) {
-        localVaultAiTimestamps[chatId to messageId] = CloudSyncCodec.CloudAiIndexRecord(
+        lww.localVaultAiTimestamps[chatId to messageId] = CloudSyncCodec.CloudAiIndexRecord(
             chatId = chatId,
             messageId = messageId,
             ocrText = ocrText,
@@ -525,7 +494,7 @@ class CloudSyncManager private constructor(
 
     fun noteEncryptedThumbChanged(chatId: Long, messageId: Long, thumbRemoteId: String) {
         if (thumbRemoteId.isBlank()) return
-        localEncryptedThumbTimestamps[chatId to messageId] = CloudSyncCodec.CloudEncryptedThumbRecord(
+        lww.localEncryptedThumbTimestamps[chatId to messageId] = CloudSyncCodec.CloudEncryptedThumbRecord(
             chatId = chatId,
             messageId = messageId,
             thumbRemoteId = thumbRemoteId,
@@ -535,10 +504,10 @@ class CloudSyncManager private constructor(
     }
 
     fun getCloudEncryptedThumbRemoteId(chatId: Long, messageId: Long): String? =
-        localEncryptedThumbTimestamps[chatId to messageId]?.thumbRemoteId
+        lww.localEncryptedThumbTimestamps[chatId to messageId]?.thumbRemoteId
 
     fun getAllCloudEncryptedThumbs(): List<CloudSyncCodec.CloudEncryptedThumbRecord> =
-        localEncryptedThumbTimestamps.values.toList()
+        lww.localEncryptedThumbTimestamps.values.toList()
 
     /**
      * Records a file's plaintext content hash (plus original unencrypted byte size).
@@ -563,10 +532,10 @@ class CloudSyncManager private constructor(
             updatedAtMs = System.currentTimeMillis(),
         )
         if (isPrivateOrEncrypted) {
-            localVaultContentHashTimestamps[chatId to messageId] = rec
+            lww.localVaultContentHashTimestamps[chatId to messageId] = rec
             if (schedulePush) schedulePushVaultIndex()
         } else {
-            localContentHashTimestamps[chatId to messageId] = rec
+            lww.localContentHashTimestamps[chatId to messageId] = rec
             if (schedulePush) schedulePushMetadata()
         }
     }
@@ -577,8 +546,8 @@ class CloudSyncManager private constructor(
     )
 
     fun getCloudContentHash(chatId: Long, messageId: Long): CloudContentHashValue? {
-        val rec = localVaultContentHashTimestamps[chatId to messageId]
-            ?: localContentHashTimestamps[chatId to messageId]
+        val rec = lww.localVaultContentHashTimestamps[chatId to messageId]
+            ?: lww.localContentHashTimestamps[chatId to messageId]
             ?: return null
         return CloudContentHashValue(rec.sha256, rec.originalSize)
     }
@@ -592,7 +561,7 @@ class CloudSyncManager private constructor(
     ) {
         val clean = manifestJson.trim()
         if (clean.isEmpty()) return
-        localChunkManifests[chatId to messageId] = CloudSyncCodec.CloudChunkManifestRecord(
+        lww.localChunkManifests[chatId to messageId] = CloudSyncCodec.CloudChunkManifestRecord(
             chatId = chatId,
             messageId = messageId,
             manifestJson = clean,
@@ -603,7 +572,7 @@ class CloudSyncManager private constructor(
     }
 
     fun getCloudChunkManifest(chatId: Long, messageId: Long): Pair<String, Int>? {
-        val rec = localChunkManifests[chatId to messageId] ?: return null
+        val rec = lww.localChunkManifests[chatId to messageId] ?: return null
         return rec.manifestJson to rec.cryptoVersion
     }
 
@@ -685,7 +654,7 @@ class CloudSyncManager private constructor(
                     .firstOrNull { it.fileName == fileName && it.fileRemoteId.isNotBlank() }
             }.getOrNull() ?: return@withContext null
             val bytes = downloadRemoteThumbBytes(match.fileRemoteId) ?: return@withContext null
-            localEncryptedThumbTimestamps[chatId to messageId] = CloudSyncCodec.CloudEncryptedThumbRecord(
+            lww.localEncryptedThumbTimestamps[chatId to messageId] = CloudSyncCodec.CloudEncryptedThumbRecord(
                 chatId = chatId,
                 messageId = messageId,
                 thumbRemoteId = match.fileRemoteId,
@@ -717,7 +686,7 @@ class CloudSyncManager private constructor(
         }
         if (!permanent) return@withContext
 
-        distinctIds.forEach { localChunkManifests.remove(chatId to it) }
+        distinctIds.forEach { lww.localChunkManifests.remove(chatId to it) }
         val now = System.currentTimeMillis()
         val encDir = File(ctx.cacheDir, "encrypted_thumbs")
         val plainDir = File(ctx.cacheDir, "media_thumbs")
@@ -726,7 +695,7 @@ class CloudSyncManager private constructor(
             val fileName = "${chatId}_${msgId}.tgethumb"
             val encFile = File(encDir, fileName)
             val hasEncryptedThumb =
-                localEncryptedThumbTimestamps[chatId to msgId]?.thumbRemoteId?.isNotBlank() == true ||
+                lww.localEncryptedThumbTimestamps[chatId to msgId]?.thumbRemoteId?.isNotBlank() == true ||
                     encFile.exists()
             if (hasEncryptedThumb) {
                 remoteNames.add(fileName)
@@ -737,7 +706,7 @@ class CloudSyncManager private constructor(
                     name.startsWith("${chatId}_${msgId}.") || name.startsWith("${chatId}_${msgId}_")
                 }?.forEach { runCatching { it.delete() } }
             }
-            localEncryptedThumbTimestamps[chatId to msgId] =
+            lww.localEncryptedThumbTimestamps[chatId to msgId] =
                 CloudSyncCodec.CloudEncryptedThumbRecord(
                     chatId = chatId,
                     messageId = msgId,
@@ -1220,9 +1189,9 @@ class CloudSyncManager private constructor(
         val files = preloadedFiles ?: fileCacheDao.getAll()
         val filesByKey = files.associateBy { it.chatId to it.messageId }
         val stars = files.filter { it.isStarred }.map { f ->
-            localStarTimestamps[f.chatId to f.messageId]
+            lww.localStarTimestamps[f.chatId to f.messageId]
                 ?: CloudSyncCodec.CloudStarRecord(f.chatId, f.messageId, true, 0L)
-        } + localStarTimestamps.values.filter { !it.isStarred || (it.chatId to it.messageId) !in filesByKey }
+        } + lww.localStarTimestamps.values.filter { !it.isStarred || (it.chatId to it.messageId) !in filesByKey }
 
         // Only serialize user-renamed files (80-90% smaller metadata snapshots)
         val renamesMap = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudRenameRecord>()
@@ -1230,13 +1199,13 @@ class CloudSyncManager private constructor(
             renamesMap[entity.chatId to entity.messageId] =
                 CloudSyncCodec.CloudRenameRecord(entity.chatId, entity.messageId, entity.fileName, entity.date)
         }
-        localRenameTimestamps.forEach { (key, rec) -> renamesMap[key] = rec }
+        lww.localRenameTimestamps.forEach { (key, rec) -> renamesMap[key] = rec }
         val renames = renamesMap.values.toList()
 
         val folders = folderDao.getAll()
         val foldersById = folders.associateBy { it.id }
         val colors = folders.map { folder ->
-            localColorTimestamps[folder.channelId]
+            lww.localColorTimestamps[folder.channelId]
                 ?: CloudSyncCodec.CloudFolderColorRecord(folder.channelId, folder.color, folder.createdAt)
         }
 
@@ -1256,7 +1225,7 @@ class CloudSyncManager private constructor(
                 deletedAt = t.deletedAt,
                 purged = false,
             )
-        } + localTrashTombstones.entries
+        } + lww.localTrashTombstones.entries
             .filter { (key, _) -> key !in activeTrashKeys }
             .map { (key, ts) ->
                 CloudSyncCodec.CloudTrashRecord(
@@ -1289,7 +1258,7 @@ class CloudSyncManager private constructor(
         val playbackPositions = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudPlaybackPositionRecord>()
         files.filter { it.playbackPositionMs > 0L }.forEach { f ->
             val key = f.chatId to f.messageId
-            playbackPositions[key] = localPlaybackTimestamps[key]
+            playbackPositions[key] = lww.localPlaybackTimestamps[key]
                 ?: CloudSyncCodec.CloudPlaybackPositionRecord(
                     chatId = f.chatId,
                     messageId = f.messageId,
@@ -1297,37 +1266,37 @@ class CloudSyncManager private constructor(
                     updatedAtMs = f.lastAccessed.takeIf { it > 0L } ?: 1L,
                 )
         }
-        localPlaybackTimestamps.forEach { (key, rec) ->
+        lww.localPlaybackTimestamps.forEach { (key, rec) ->
             playbackPositions[key] = rec
         }
 
         val virtualPaths = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudVirtualPathRecord>()
         files.filter { it.virtualPath.isNotEmpty() }.forEach { f ->
             val key = f.chatId to f.messageId
-            virtualPaths[key] = localVirtualPathTimestamps[key]
+            virtualPaths[key] = lww.localVirtualPathTimestamps[key]
                 ?: CloudSyncCodec.CloudVirtualPathRecord(f.chatId, f.messageId, f.virtualPath, f.date)
         }
-        localVirtualPathTimestamps.forEach { (key, rec) -> virtualPaths[key] = rec }
+        lww.localVirtualPathTimestamps.forEach { (key, rec) -> virtualPaths[key] = rec }
 
         val lockedFlags = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudLockRecord>()
         files.filter { it.isLocked }.forEach { f ->
             val key = f.chatId to f.messageId
-            lockedFlags[key] = localLockTimestamps[key]
+            lockedFlags[key] = lww.localLockTimestamps[key]
                 ?: CloudSyncCodec.CloudLockRecord(f.chatId, f.messageId, true, f.date)
         }
-        localLockTimestamps.forEach { (key, rec) -> lockedFlags[key] = rec }
+        lww.localLockTimestamps.forEach { (key, rec) -> lockedFlags[key] = rec }
 
         val notes = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudNoteRecord>()
         files.filter { !it.userNote.isNullOrBlank() }.forEach { f ->
             val key = f.chatId to f.messageId
-            notes[key] = localNoteTimestamps[key]
+            notes[key] = lww.localNoteTimestamps[key]
                 ?: CloudSyncCodec.CloudNoteRecord(f.chatId, f.messageId, f.userNote, f.date)
         }
-        localNoteTimestamps.forEach { (key, rec) -> notes[key] = rec }
+        lww.localNoteTimestamps.forEach { (key, rec) -> notes[key] = rec }
 
         val albumsMap = LinkedHashMap<String, CloudSyncCodec.CloudAlbumRecord>()
         albumDao.getAll().forEach { a ->
-            albumsMap[a.id] = localAlbumTimestamps[a.id]
+            albumsMap[a.id] = lww.localAlbumTimestamps[a.id]
                 ?: CloudSyncCodec.CloudAlbumRecord(
                     id = a.id,
                     name = a.name,
@@ -1338,15 +1307,15 @@ class CloudSyncManager private constructor(
                     deleted = false,
                 )
         }
-        localAlbumTimestamps.forEach { (id, rec) -> albumsMap[id] = rec }
+        lww.localAlbumTimestamps.forEach { (id, rec) -> albumsMap[id] = rec }
 
         val albumItemsMap = LinkedHashMap<Triple<String, Long, Long>, CloudSyncCodec.CloudAlbumItemRecord>()
         albumDao.getAllItems().forEach { itx ->
             val key = Triple(itx.albumId, itx.chatId, itx.messageId)
-            albumItemsMap[key] = localAlbumItemTimestamps[key]
+            albumItemsMap[key] = lww.localAlbumItemTimestamps[key]
                 ?: CloudSyncCodec.CloudAlbumItemRecord(itx.albumId, itx.chatId, itx.messageId, itx.addedAt, false)
         }
-        localAlbumItemTimestamps.forEach { (key, rec) -> albumItemsMap[key] = rec }
+        lww.localAlbumItemTimestamps.forEach { (key, rec) -> albumItemsMap[key] = rec }
 
         val privateKeys = files
             .filter { isPrivateOrEncryptedForSync(it) }
@@ -1355,7 +1324,7 @@ class CloudSyncManager private constructor(
         filterPublicContentHashFiles(files).forEach { f ->
             val sha = f.contentSha256?.takeIf { it.isNotBlank() } ?: return@forEach
             val key = f.chatId to f.messageId
-            publicContentHashes[key] = localContentHashTimestamps[key]
+            publicContentHashes[key] = lww.localContentHashTimestamps[key]
                 ?: CloudSyncCodec.CloudContentHashRecord(
                     chatId = f.chatId,
                     messageId = f.messageId,
@@ -1364,29 +1333,29 @@ class CloudSyncManager private constructor(
                     updatedAtMs = maxOf(f.date, f.lastAccessed),
                 )
         }
-        localContentHashTimestamps.forEach { (key, rec) ->
+        lww.localContentHashTimestamps.forEach { (key, rec) ->
             if (key !in privateKeys) publicContentHashes[key] = rec
         }
 
         val pinnedFoldersMap = LinkedHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
         folders.forEach { folder ->
-            pinnedFoldersMap[folder.channelId] = localPinnedFolderTimestamps[folder.channelId]
+            pinnedFoldersMap[folder.channelId] = lww.localPinnedFolderTimestamps[folder.channelId]
                 ?: CloudSyncCodec.CloudFolderFlagRecord(folder.channelId, folder.isPinnedOffline, folder.createdAt)
         }
-        localPinnedFolderTimestamps.forEach { (id, rec) -> pinnedFoldersMap[id] = rec }
+        lww.localPinnedFolderTimestamps.forEach { (id, rec) -> pinnedFoldersMap[id] = rec }
 
         val lockedFoldersMap = LinkedHashMap<Long, CloudSyncCodec.CloudFolderFlagRecord>()
         runCatching { preferences.data.first() }.getOrNull()?.lockedFolderIdsAsLong()?.forEach { id ->
-            lockedFoldersMap[id] = localLockedFolderTimestamps[id]
+            lockedFoldersMap[id] = lww.localLockedFolderTimestamps[id]
                 ?: CloudSyncCodec.CloudFolderFlagRecord(id, true, 0L)
         }
-        localLockedFolderTimestamps.forEach { (id, rec) -> lockedFoldersMap[id] = rec }
+        lww.localLockedFolderTimestamps.forEach { (id, rec) -> lockedFoldersMap[id] = rec }
 
         val chunkManifestsMap = LinkedHashMap<Pair<Long, Long>, CloudSyncCodec.CloudChunkManifestRecord>()
         files.forEach { f ->
             val manifest = f.chunkManifestJson?.takeIf { it.isNotBlank() } ?: return@forEach
             val key = f.chatId to f.messageId
-            chunkManifestsMap[key] = localChunkManifests[key]
+            chunkManifestsMap[key] = lww.localChunkManifests[key]
                 ?: CloudSyncCodec.CloudChunkManifestRecord(
                     chatId = f.chatId,
                     messageId = f.messageId,
@@ -1395,7 +1364,7 @@ class CloudSyncManager private constructor(
                     updatedAtMs = maxOf(f.date, f.lastAccessed),
                 )
         }
-        localChunkManifests.forEach { (key, rec) -> chunkManifestsMap[key] = rec }
+        lww.localChunkManifests.forEach { (key, rec) -> chunkManifestsMap[key] = rec }
 
         return CloudSyncCodec.CloudMetaSnapshot(
             version = 1,
@@ -1411,11 +1380,11 @@ class CloudSyncManager private constructor(
             notes = notes.values.toList(),
             albums = albumsMap.values.toList(),
             albumItems = albumItemsMap.values.toList(),
-            encryptedThumbs = localEncryptedThumbTimestamps.values.toList(),
+            encryptedThumbs = lww.localEncryptedThumbTimestamps.values.toList(),
             contentHashes = publicContentHashes.values.toList(),
             pinnedOfflineFolders = pinnedFoldersMap.values.toList(),
             lockedFolders = lockedFoldersMap.values.toList(),
-            customVirtualFolders = localCustomVirtualFolders.values.toList(),
+            customVirtualFolders = lww.localCustomVirtualFolders.values.toList(),
             chunkManifests = chunkManifestsMap.values.toList(),
         )
     }
@@ -1443,7 +1412,7 @@ class CloudSyncManager private constructor(
         filterPublicAiFiles(allFiles).forEach { f ->
             if (f.ocrText != null || f.aiTags != null || f.exifLat != null || f.exifLng != null) {
                 val key = f.chatId to f.messageId
-                aiEntries[key] = localAiTimestamps[key]
+                aiEntries[key] = lww.localAiTimestamps[key]
                     ?: CloudSyncCodec.CloudAiIndexRecord(
                         chatId = f.chatId,
                         messageId = f.messageId,
@@ -1455,7 +1424,7 @@ class CloudSyncManager private constructor(
                     )
             }
         }
-        localAiTimestamps.forEach { (key, rec) ->
+        lww.localAiTimestamps.forEach { (key, rec) ->
             if (key !in privateKeys) aiEntries[key] = rec
         }
         return CloudSyncCodec.CloudSearchIndexSnapshot(
@@ -1473,7 +1442,7 @@ class CloudSyncManager private constructor(
         val existingByKey = (preloadedFiles ?: fileCacheDao.getAll()).associateBy { it.chatId to it.messageId }
         runInTransaction {
             merged.stars.forEach { star ->
-                localStarTimestamps[star.chatId to star.messageId] = star
+                lww.localStarTimestamps[star.chatId to star.messageId] = star
                 val local = existingByKey[star.chatId to star.messageId]
                 if (local != null && local.isStarred != star.isStarred) {
                     runCatching { fileCacheDao.setStarred(star.chatId, star.messageId, star.isStarred) }
@@ -1481,7 +1450,7 @@ class CloudSyncManager private constructor(
             }
 
             merged.renames.forEach { ren ->
-                localRenameTimestamps[ren.chatId to ren.messageId] = ren
+                lww.localRenameTimestamps[ren.chatId to ren.messageId] = ren
                 val local = existingByKey[ren.chatId to ren.messageId]
                 if (local != null && local.fileName != ren.fileName) {
                     runCatching { fileCacheDao.updateFileName(ren.chatId, ren.messageId, ren.fileName) }
@@ -1490,7 +1459,7 @@ class CloudSyncManager private constructor(
 
             val foldersByChannel = folderDao.getAll().associateBy { it.channelId }
             merged.folderColors.forEach { fc ->
-                localColorTimestamps[fc.channelId] = fc
+                lww.localColorTimestamps[fc.channelId] = fc
                 val folder = foldersByChannel[fc.channelId]
                 if (folder != null && folder.color != fc.color) {
                     runCatching { folderDao.updateColor(folder.id, fc.color) }
@@ -1501,7 +1470,7 @@ class CloudSyncManager private constructor(
             val trashedIdsByChat = HashMap<Long, MutableList<Long>>()
             merged.trash.forEach { tr ->
                 if (tr.purged || tr.fileName.isBlank()) {
-                    localTrashTombstones[tr.chatId to tr.messageId] = tr.deletedAt
+                    lww.localTrashTombstones[tr.chatId to tr.messageId] = tr.deletedAt
                     runCatching { trashEntryDao.deleteById(tr.chatId, tr.messageId) }
                 } else {
                     activeTrash += TrashEntryEntity(
@@ -1562,7 +1531,7 @@ class CloudSyncManager private constructor(
 
             val playbackUpdates = ArrayList<FileCacheDao.PlaybackPositionUpdate>()
             merged.playbackPositions.forEach { pos ->
-                localPlaybackTimestamps[pos.chatId to pos.messageId] = pos
+                lww.localPlaybackTimestamps[pos.chatId to pos.messageId] = pos
                 val local = existingByKey[pos.chatId to pos.messageId]
                 if (local != null && local.playbackPositionMs != pos.positionMs) {
                     playbackUpdates.add(FileCacheDao.PlaybackPositionUpdate(pos.chatId, pos.messageId, pos.positionMs))
@@ -1574,7 +1543,7 @@ class CloudSyncManager private constructor(
 
             val virtualPathUpdates = ArrayList<FileCacheDao.VirtualPathUpdate>()
             merged.virtualPaths.forEach { vp ->
-                localVirtualPathTimestamps[vp.chatId to vp.messageId] = vp
+                lww.localVirtualPathTimestamps[vp.chatId to vp.messageId] = vp
                 val local = existingByKey[vp.chatId to vp.messageId]
                 if (local != null && local.virtualPath != vp.virtualPath) {
                     virtualPathUpdates.add(FileCacheDao.VirtualPathUpdate(vp.chatId, vp.messageId, vp.virtualPath))
@@ -1586,7 +1555,7 @@ class CloudSyncManager private constructor(
 
             val lockUpdates = ArrayList<FileCacheDao.LockUpdate>()
             merged.lockedFlags.forEach { lk ->
-                localLockTimestamps[lk.chatId to lk.messageId] = lk
+                lww.localLockTimestamps[lk.chatId to lk.messageId] = lk
                 val local = existingByKey[lk.chatId to lk.messageId]
                 if (local != null && local.isLocked != lk.isLocked) {
                     lockUpdates.add(FileCacheDao.LockUpdate(lk.chatId, lk.messageId, lk.isLocked))
@@ -1598,7 +1567,7 @@ class CloudSyncManager private constructor(
 
             val noteUpdates = ArrayList<FileCacheDao.UserNoteUpdate>()
             merged.notes.forEach { nt ->
-                localNoteTimestamps[nt.chatId to nt.messageId] = nt
+                lww.localNoteTimestamps[nt.chatId to nt.messageId] = nt
                 val local = existingByKey[nt.chatId to nt.messageId]
                 if (local != null && local.userNote != nt.note) {
                     noteUpdates.add(FileCacheDao.UserNoteUpdate(nt.chatId, nt.messageId, nt.note))
@@ -1610,7 +1579,7 @@ class CloudSyncManager private constructor(
 
             val activeAlbumIds = HashSet<String>()
             merged.albums.forEach { al ->
-                localAlbumTimestamps[al.id] = al
+                lww.localAlbumTimestamps[al.id] = al
                 if (al.deleted) {
                     runCatching { albumDao.deleteById(al.id) }
                 } else {
@@ -1631,7 +1600,7 @@ class CloudSyncManager private constructor(
             }
 
             merged.albumItems.forEach { item ->
-                localAlbumItemTimestamps[Triple(item.albumId, item.chatId, item.messageId)] = item
+                lww.localAlbumItemTimestamps[Triple(item.albumId, item.chatId, item.messageId)] = item
                 if (item.removed) {
                     runCatching { albumDao.removeItem(item.albumId, item.chatId, item.messageId) }
                 } else if (item.albumId in activeAlbumIds || albumDao.getById(item.albumId) != null) {
@@ -1649,12 +1618,12 @@ class CloudSyncManager private constructor(
             }
 
             merged.encryptedThumbs.forEach { rec ->
-                localEncryptedThumbTimestamps[rec.chatId to rec.messageId] = rec
+                lww.localEncryptedThumbTimestamps[rec.chatId to rec.messageId] = rec
             }
 
             val contentHashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
             merged.contentHashes.forEach { rec ->
-                localContentHashTimestamps[rec.chatId to rec.messageId] = rec
+                lww.localContentHashTimestamps[rec.chatId to rec.messageId] = rec
                 val local = existingByKey[rec.chatId to rec.messageId]
                 if (local != null &&
                     !isPrivateOrEncryptedForSync(local) &&
@@ -1674,7 +1643,7 @@ class CloudSyncManager private constructor(
                 runCatching { fileCacheDao.updateContentHashes(contentHashUpdates) }
             }
             merged.chunkManifests.forEach { rec ->
-                localChunkManifests[rec.chatId to rec.messageId] = rec
+                lww.localChunkManifests[rec.chatId to rec.messageId] = rec
                 val local = existingByKey[rec.chatId to rec.messageId]
                 if (local != null && local.chunkManifestJson != rec.manifestJson) {
                     runCatching {
@@ -1683,20 +1652,20 @@ class CloudSyncManager private constructor(
                 }
             }
             merged.pinnedOfflineFolders.forEach { pf ->
-                localPinnedFolderTimestamps[pf.channelId] = pf
+                lww.localPinnedFolderTimestamps[pf.channelId] = pf
                 val folder = foldersByChannel[pf.channelId]
                 if (folder != null && folder.isPinnedOffline != pf.enabled) {
                     runCatching { folderDao.setPinnedOffline(pf.channelId, pf.enabled) }
                 }
             }
         }
-        virtualPathOverlayStore.persist(localVirtualPathTimestamps.values)
+        virtualPathOverlayStore.persist(lww.localVirtualPathTimestamps.values)
         if (merged.lockedFolders.isNotEmpty()) {
             runCatching {
                 preferences.update { cur ->
                     var next = cur
                     merged.lockedFolders.forEach { lf ->
-                        localLockedFolderTimestamps[lf.channelId] = lf
+                        lww.localLockedFolderTimestamps[lf.channelId] = lf
                         next = next.withFolderLocked(lf.channelId, lf.enabled)
                     }
                     next
@@ -1706,7 +1675,7 @@ class CloudSyncManager private constructor(
         merged.customVirtualFolders.forEach { cv ->
             val clean = cv.virtualPath.trim('/')
             if (clean.isNotEmpty()) {
-                localCustomVirtualFolders[cv.chatId to clean] = cv.copy(virtualPath = clean)
+                lww.localCustomVirtualFolders[cv.chatId to clean] = cv.copy(virtualPath = clean)
             }
         }
         pruneLwwCaches()
@@ -1742,7 +1711,7 @@ class CloudSyncManager private constructor(
             }
             if (merged.aiEntries.isNotEmpty()) {
                 merged.aiEntries.forEach { ai ->
-                    localAiTimestamps[ai.chatId to ai.messageId] = ai
+                    lww.localAiTimestamps[ai.chatId to ai.messageId] = ai
                     val local = existingByKey[ai.chatId to ai.messageId]
                     if (local != null) {
                         if (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags) {
@@ -1785,7 +1754,7 @@ class CloudSyncManager private constructor(
             if (deletedRemotely) {
                 anyPurged = true
                 runCatching { trashEntryDao.deleteById(item.chatId, item.messageId) }
-                localTrashTombstones[item.chatId to item.messageId] = System.currentTimeMillis()
+                lww.localTrashTombstones[item.chatId to item.messageId] = System.currentTimeMillis()
                 runCatching { onFilesDeleted(item.chatId, listOf(item.messageId), permanent = true) }
             }
         }
@@ -1830,7 +1799,7 @@ class CloudSyncManager private constructor(
         privateFiles.forEach { f ->
             val key = f.chatId to f.messageId
             if (f.ocrText != null || f.aiTags != null) {
-                entries[key] = localVaultAiTimestamps[key]
+                entries[key] = lww.localVaultAiTimestamps[key]
                     ?: CloudSyncCodec.CloudAiIndexRecord(
                         chatId = f.chatId,
                         messageId = f.messageId,
@@ -1841,7 +1810,7 @@ class CloudSyncManager private constructor(
             }
             val sha = f.contentSha256?.takeIf { it.isNotBlank() }
             if (sha != null) {
-                contentHashes[key] = localVaultContentHashTimestamps[key]
+                contentHashes[key] = lww.localVaultContentHashTimestamps[key]
                     ?: CloudSyncCodec.CloudContentHashRecord(
                         chatId = f.chatId,
                         messageId = f.messageId,
@@ -1851,13 +1820,13 @@ class CloudSyncManager private constructor(
                     )
             }
         }
-        localVaultAiTimestamps.forEach { (key, rec) ->
-            if (key in privateKeys || !localAiTimestamps.containsKey(key)) {
+        lww.localVaultAiTimestamps.forEach { (key, rec) ->
+            if (key in privateKeys || !lww.localAiTimestamps.containsKey(key)) {
                 entries[key] = rec
             }
         }
-        localVaultContentHashTimestamps.forEach { (key, rec) ->
-            if (key in privateKeys || !localContentHashTimestamps.containsKey(key)) {
+        lww.localVaultContentHashTimestamps.forEach { (key, rec) ->
+            if (key in privateKeys || !lww.localContentHashTimestamps.containsKey(key)) {
                 contentHashes[key] = rec
             }
         }
@@ -1877,7 +1846,7 @@ class CloudSyncManager private constructor(
         val existingByKey = (preloadedFiles ?: fileCacheDao.getAll()).associateBy { it.chatId to it.messageId }
         runInTransaction {
             merged.entries.forEach { ai ->
-                localVaultAiTimestamps[ai.chatId to ai.messageId] = ai
+                lww.localVaultAiTimestamps[ai.chatId to ai.messageId] = ai
                 val local = existingByKey[ai.chatId to ai.messageId]
                 if (local != null && (local.ocrText != ai.ocrText || local.aiTags != ai.aiTags)) {
                     runCatching { fileCacheDao.updateAiIndex(ai.chatId, ai.messageId, ai.ocrText, ai.aiTags) }
@@ -1885,7 +1854,7 @@ class CloudSyncManager private constructor(
             }
             val hashUpdates = ArrayList<FileCacheDao.ContentHashUpdate>()
             merged.contentHashes.forEach { rec ->
-                localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
+                lww.localVaultContentHashTimestamps[rec.chatId to rec.messageId] = rec
                 val local = existingByKey[rec.chatId to rec.messageId]
                 val localSha = local?.contentSha256
                 if (local != null &&
@@ -1910,27 +1879,7 @@ class CloudSyncManager private constructor(
         pruneLwwCaches()
     }
 
-    private fun pruneLwwCaches() {
-        trimMapByTimestamp(localStarTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localRenameTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localColorTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localPinnedFolderTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localLockedFolderTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localCustomVirtualFolders) { it.updatedAtMs }
-        trimMapByTimestamp(localTrashTombstones) { it }
-        trimMapByTimestamp(localPlaybackTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localVirtualPathTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localLockTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localNoteTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localAlbumTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localAlbumItemTimestamps) { it.addedAt }
-        trimMapByTimestamp(localAiTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localVaultAiTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localEncryptedThumbTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localContentHashTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localVaultContentHashTimestamps) { it.updatedAtMs }
-        trimMapByTimestamp(localChunkManifests) { it.updatedAtMs }
-    }
+    private fun pruneLwwCaches() = lww.pruneLwwCaches()
 
     private suspend fun <T> downloadSnapshotIfChanged(
         systemChatId: Long,
@@ -2007,28 +1956,10 @@ class CloudSyncManager private constructor(
         pushSearchJob = null
         pushVaultJob?.cancel()
         pushVaultJob = null
-        localStarTimestamps.clear()
-        localRenameTimestamps.clear()
-        localColorTimestamps.clear()
-        localPinnedFolderTimestamps.clear()
-        localLockedFolderTimestamps.clear()
-        localCustomVirtualFolders.clear()
-        localTrashTombstones.clear()
+        lww.clearAll()
         cachedSystemChatId = 0L
         knownSystemChatIds.clear()
         synchronized(recentlyUploadedSnapshotIds) { recentlyUploadedSnapshotIds.clear() }
-        localPlaybackTimestamps.clear()
-        localVirtualPathTimestamps.clear()
-        localLockTimestamps.clear()
-        localNoteTimestamps.clear()
-        localAlbumTimestamps.clear()
-        localAlbumItemTimestamps.clear()
-        localAiTimestamps.clear()
-        localVaultAiTimestamps.clear()
-        localEncryptedThumbTimestamps.clear()
-        localContentHashTimestamps.clear()
-        localVaultContentHashTimestamps.clear()
-        localChunkManifests.clear()
         lastSessionSyncMs = 0L
         lastSessionVaultSynced = false
         virtualPathOverlayStore.clear()
@@ -2043,7 +1974,7 @@ class CloudSyncManager private constructor(
         private const val OUTBOX_KIND_SEARCH = "SEARCH"
         private const val OUTBOX_KIND_VAULT = "VAULT"
         private const val PUSH_DEBOUNCE_MS = 8_000L
-        private const val MAX_LWW_ENTRIES = 10_000
+        private const val MAX_LWW_ENTRIES = CloudSyncLwwState.MAX_LWW_ENTRIES
         private const val MAX_TRACKED_SNAPSHOT_IDS = 128
         const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
 
@@ -2063,18 +1994,6 @@ class CloudSyncManager private constructor(
             map: ConcurrentHashMap<K, V>,
             maxSize: Int = MAX_LWW_ENTRIES,
             timestampOf: (V) -> Long,
-        ) {
-            val excess = map.size - maxSize
-            if (excess <= 0) return
-            val oldest = map.entries
-                .asSequence()
-                .map { it.key to timestampOf(it.value) }
-                .sortedBy { it.second }
-                .take(excess)
-                .toList()
-            for ((key, _) in oldest) {
-                map.remove(key)
-            }
-        }
+        ) = CloudSyncLwwState.trimMapByTimestamp(map, maxSize, timestampOf)
     }
 }
