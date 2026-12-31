@@ -185,7 +185,7 @@ private fun SyncLogDetails(
         if (durationMs < 1000L) {
             stringResource(R.string.backup_duration_lt1s)
         } else {
-            formatDuration(durationMs)
+            BackupPathUtils.formatEtaShort(durationMs / 1000L)
         }
     }
 
@@ -398,15 +398,4 @@ private fun DetailRow(
             fontWeight = FontWeight.SemiBold,
         )
     }
-}
-
-private fun formatDuration(ms: Long): String {
-    val seconds = ms / 1000
-    if (seconds < 60) return "${seconds}s"
-    val minutes = seconds / 60
-    val remSec = seconds % 60
-    if (minutes < 60) return "${minutes}m ${remSec}s"
-    val hours = minutes / 60
-    val remMin = minutes % 60
-    return "${hours}h ${remMin}m"
 }

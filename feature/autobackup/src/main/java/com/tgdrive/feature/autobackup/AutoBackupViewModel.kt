@@ -379,24 +379,24 @@ class AutoBackupViewModel @Inject constructor(
         passphrase: String,
         forceReplace: Boolean = false,
     ): PassVaultSaveOutcome = withContext(dispatchers.io) {
-        val clean = passphrase.trim()
-        if (clean.length < 8) return@withContext PassVaultSaveOutcome.FAILED
         try {
-            val verify = if (forceReplace) {
-                PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER
-            } else {
-                passVaultCloudVerifier.verifyAgainstCloud(clean)
+            val saved = com.tgdrive.core.download.PassVaultPassphraseHelper.saveVerifiedPassphrase(
+                passphrase = passphrase,
+                forceReplace = forceReplace,
+                backupCrypto = backupCrypto,
+                passVaultCloudVerifier = passVaultCloudVerifier,
+                mediaThumbnailCache = mediaThumbnailCache,
+            )
+            when (saved.outcome) {
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.INVALID_LENGTH ->
+                    PassVaultSaveOutcome.FAILED
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.CLOUD_MISMATCH ->
+                    PassVaultSaveOutcome.CLOUD_MISMATCH
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.SAVED -> {
+                    _hasVaultPassphrase.value = backupCrypto.hasVaultPassphrase()
+                    PassVaultSaveOutcome.SAVED
+                }
             }
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.MISMATCH) {
-                return@withContext PassVaultSaveOutcome.CLOUD_MISMATCH
-            }
-            backupCrypto.setVaultPassphrase(clean)
-            mediaThumbnailCache.clearDecryptedMemoryCache()
-            _hasVaultPassphrase.value = backupCrypto.hasVaultPassphrase()
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER || forceReplace) {
-                runCatching { passVaultCloudVerifier.publishVerifier(clean) }
-            }
-            PassVaultSaveOutcome.SAVED
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

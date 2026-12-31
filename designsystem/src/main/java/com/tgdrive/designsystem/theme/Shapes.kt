@@ -24,7 +24,6 @@ object TgShapes {
 
     // Backward compat aliases
     val Card = XLarge
-    val CardLarge = XXLarge
     val BottomSheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     val MaterialShapes = Shapes(

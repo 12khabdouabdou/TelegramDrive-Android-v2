@@ -29,6 +29,7 @@ import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.PassVaultPassphraseHelper
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.ai.MediaAiIndexWorker
 import com.tgdrive.core.download.ai.MediaAiIndexer
@@ -233,16 +234,14 @@ class GlobalSearchViewModel
 
         @OptIn(ExperimentalCoilApi::class)
         fun saveVaultPassphrase(passphrase: String) {
-            val clean = passphrase.trim()
-            if (clean.length < 8) return
             viewModelScope.launch(dispatchers.io) {
-                backupCrypto.setVaultPassphrase(clean)
-                _hasSavedBackupPassphrase.value = true
-                _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
-                mediaThumbnailCache.clearDecryptedMemoryCache()
-                runCatching { appContext.imageLoader.memoryCache?.clear() }
-                MediaAiIndexWorker.enqueueSoon(appContext)
-                refreshUnindexedAiCount()
+                if (PassVaultPassphraseHelper.savePassphraseLocally(passphrase, backupCrypto, mediaThumbnailCache)) {
+                    _hasSavedBackupPassphrase.value = true
+                    _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+                    runCatching { appContext.imageLoader.memoryCache?.clear() }
+                    MediaAiIndexWorker.enqueueSoon(appContext)
+                    refreshUnindexedAiCount()
+                }
             }
         }
 

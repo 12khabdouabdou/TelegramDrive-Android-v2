@@ -1,7 +1,6 @@
 package com.tgdrive.designsystem.editorial
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -40,77 +36,6 @@ import androidx.compose.ui.unit.dp
 import com.tgdrive.designsystem.components.TgGlass
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
-
-@Composable
-fun EditorialListItem(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    subtitle: String? = null,
-    onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    trailing: @Composable (() -> Unit)? = null,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = TgShapes.XLarge,
-        color = TgGlass.surfaceColor,
-        border = BorderStroke(1.dp, TgGlass.borderBrush),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.size(40.dp),
-                shape = TgShapes.Large,
-                color = iconTint.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.26f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-            ) {
-                Text(
-                    title,
-                    style = TgTypography.Display.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = TgTypography.Mono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (trailing != null) {
-                trailing()
-            } else if (onClick != null) {
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
 
 @Composable
 fun EditorialSwitchRow(
@@ -233,70 +158,6 @@ fun EditorialEmptyState(
             ) {
                 Text(actionLabel)
             }
-        }
-    }
-}
-
-@Composable
-fun EditorialProgressRow(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    statusText: String,
-    progress: Float? = null,
-    statusTint: Color = MaterialTheme.colorScheme.tertiary,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = TgShapes.XLarge,
-        color = TgGlass.surfaceColor,
-        border = BorderStroke(1.dp, TgGlass.borderBrush),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.size(36.dp),
-                shape = TgShapes.Large,
-                color = iconTint.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.26f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (progress != null) {
-                        CircularProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.size(20.dp),
-                            color = iconTint,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-            Text(
-                title,
-                style = TgTypography.Display.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-            )
-            Text(
-                statusText,
-                style = TgTypography.Mono,
-                color = statusTint,
-                fontWeight = FontWeight.Bold,
-            )
         }
     }
 }

@@ -244,29 +244,32 @@ class SettingsViewModel @Inject constructor(
         passphrase: String,
         forceReplace: Boolean = false,
     ): Result<PassVaultSaveStatus> = withContext(dispatchers.io) {
-        val clean = passphrase.trim()
-        require(clean.length >= 8) { "Passphrase must be at least 8 characters" }
+        require(passphrase.trim().length >= com.tgdrive.core.download.PassVaultPassphraseHelper.MIN_PASSPHRASE_LENGTH) {
+            "Passphrase must be at least 8 characters"
+        }
         _passVaultBusy.value = true
         try {
-            val verify = if (forceReplace) {
-                PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER
-            } else {
-                passVaultCloudVerifier.verifyAgainstCloud(clean)
+            val saved = com.tgdrive.core.download.PassVaultPassphraseHelper.saveVerifiedPassphrase(
+                passphrase = passphrase,
+                forceReplace = forceReplace,
+                backupCrypto = backupCrypto,
+                passVaultCloudVerifier = passVaultCloudVerifier,
+                mediaThumbnailCache = mediaThumbnailCache,
+            )
+            when (saved.outcome) {
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.CLOUD_MISMATCH -> {
+                    _hasCloudVerifier.value = true
+                    Result.success(PassVaultSaveStatus.CLOUD_MISMATCH)
+                }
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.INVALID_LENGTH -> {
+                    Result.failure(IllegalArgumentException("Passphrase must be at least 8 characters"))
+                }
+                com.tgdrive.core.download.PassVaultPassphraseHelper.VerifiedSaveOutcome.SAVED -> {
+                    if (saved.hasCloudVerifier) _hasCloudVerifier.value = true
+                    _vaultVersion.value += 1
+                    Result.success(PassVaultSaveStatus.SAVED)
+                }
             }
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.MISMATCH) {
-                _hasCloudVerifier.value = true
-                return@withContext Result.success(PassVaultSaveStatus.CLOUD_MISMATCH)
-            }
-            backupCrypto.setVaultPassphrase(clean)
-            mediaThumbnailCache.clearDecryptedMemoryCache()
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER || forceReplace) {
-                runCatching { passVaultCloudVerifier.publishVerifier(clean) }
-                    .onSuccess { _hasCloudVerifier.value = true }
-            } else if (verify == PassVaultCloudVerifier.CloudVerifyResult.MATCHED) {
-                _hasCloudVerifier.value = true
-            }
-            _vaultVersion.value += 1
-            Result.success(PassVaultSaveStatus.SAVED)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

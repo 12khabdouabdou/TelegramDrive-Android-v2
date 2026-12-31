@@ -95,6 +95,7 @@ import com.tgdrive.core.download.BatchExportManager
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.MediaThumbnailCache
+import com.tgdrive.core.download.PassVaultPassphraseHelper
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.security.BackupCrypto
 import com.tgdrive.core.telegram.TelegramClient
@@ -498,10 +499,8 @@ class CategoryFilesViewModel @Inject constructor(
     fun clearSnackbar() { _snackbar.value = null }
     fun showMessage(msg: String) { postSnackbar(msg) }
     fun saveVaultPassphrase(passphrase: String) {
-        val clean = passphrase.trim()
-        if (clean.length < 8) return
         viewModelScope.launch(dispatchers.io) {
-            backupCrypto.setVaultPassphrase(clean)
+            PassVaultPassphraseHelper.savePassphraseLocally(passphrase, backupCrypto, mediaThumbnailCache)
         }
     }
     fun downloadFile(item: FileCacheEntity) { postSnackbar(quickFileActions.downloadFile(item)) }

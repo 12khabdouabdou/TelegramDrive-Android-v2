@@ -112,12 +112,6 @@ private data class HomeDashboardStats(
     val recentFiles: List<FileCacheEntity> = emptyList(),
     val starredFiles: List<FileCacheEntity> = emptyList(),
     val offlineFiles: List<FileCacheEntity> = emptyList(),
-    val trashCount: Int = 0,
-    val encryptedVaultCount: Int = 0,
-    val manualUploadWifiOnly: Boolean = false,
-    val hasSavedPassphrase: Boolean = false,
-    val cloudSyncing: Boolean = false,
-    val lastCloudSyncMs: Long = 0L,
 )
 
 @HiltViewModel
@@ -964,11 +958,12 @@ class HomeViewModel
         }
 
         fun saveVaultPassphrase(passphrase: String) {
-            val clean = passphrase.trim()
-            if (clean.length < 8) return
             viewModelScope.launch(dispatchers.io) {
-                backupCrypto.setVaultPassphrase(clean)
-                mediaThumbnailCache.clearDecryptedMemoryCache()
+                com.tgdrive.core.download.PassVaultPassphraseHelper.savePassphraseLocally(
+                    passphrase = passphrase,
+                    backupCrypto = backupCrypto,
+                    mediaThumbnailCache = mediaThumbnailCache,
+                )
             }
         }
 

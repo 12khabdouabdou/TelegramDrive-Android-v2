@@ -111,6 +111,7 @@ import com.tgdrive.core.download.DecryptOutcome
 import com.tgdrive.core.download.DownloadItem
 import com.tgdrive.core.download.DownloadManager
 import com.tgdrive.core.download.DownloadStatus
+import com.tgdrive.core.download.PassVaultPassphraseHelper
 import com.tgdrive.core.download.ShareCopyHelper
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadManager
@@ -163,11 +164,10 @@ class DownloadListViewModel @Inject constructor(
     }
 
     fun saveVaultPassphrase(passphrase: String) {
-        val clean = passphrase.trim()
-        if (clean.length < 8) return
         viewModelScope.launch(dispatchers.io) {
-            backupCrypto.setVaultPassphrase(clean)
-            _hasSavedBackupPassphrase.value = backupCrypto.hasVaultPassphrase()
+            if (PassVaultPassphraseHelper.savePassphraseLocally(passphrase, backupCrypto, mediaThumbnailCache = null)) {
+                _hasSavedBackupPassphrase.value = backupCrypto.hasVaultPassphrase()
+            }
         }
     }
 

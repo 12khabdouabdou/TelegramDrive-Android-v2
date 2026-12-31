@@ -31,42 +31,29 @@ object TgColors {
     val AuroraCyanLight = Color(0x280EA5E9)
     val AuroraIndigoLight = Color(0x1F6366F1)
 
-    // ── Cards (backward compat — maps to surface-container) ──
-    val Card = SurfaceContainer
     val Border = Color(0xFF334155)
 
     // ── Dark Accents ──
     val Primary = Color(0xFF38BDF8)            // luminous Telegram cyan
     val OnPrimaryContainerDark = Color(0xFFBAE6FD)
-    val PrimaryContainer = OnPrimaryContainerDark // backward-compat alias
     val PrimaryContainerDark = Color(0xFF0C253A)
     val OnPrimary = Color(0xFF041222)
     val Secondary = Color(0xFF818CF8)          // electric indigo
     val OnSecondary = Color(0xFF0B0D2B)
-    val SecondaryContainer = Color(0xFF1C2047)
     val SecondaryContainerDark = Color(0xFF1C2047)
     val OnSecondaryContainerDark = Color(0xFFE0E7FF)
     val Tertiary = Color(0xFF34D399)           // emerald — strictly Verified / Synced / Done
     val OnTertiary = Color(0xFF022C22)
-    val TertiaryContainer = Color(0xFF34D399)
     val TertiaryContainerDark = Color(0xFF092B22)
     val OnTertiaryContainerDark = Color(0xFFA7F3D0)
     val Error = Color(0xFFF87171)
     val OnError = Color(0xFF3B0A0A)
     val ErrorContainer = Color(0xFF2D1215)
     val OnErrorContainer = Color(0xFFFECACA)
-    val Success = Tertiary
-
-    // ── Legacy accent aliases (backward compat) ──
-    val AccentBlue = Primary
-    val AccentTeal = Tertiary
-    val AccentAmber = Color(0xFFFBBF24)
-    val ErrorRed = Error
 
     // ── Dark Text ──
     val TextPrimary = Color(0xFFF1F5F9)
     val TextMuted = Color(0xFF94A3B8)
-    val OnSurfaceVariant = Color(0xFF94A3B8)
 
     // ── Light Palette (airy frost glass tonal ladder, WCAG AA) ──
     val LightBackground = Color(0xFFF0F5FC)
@@ -80,7 +67,6 @@ object TgColors {
     val LightGlassPanelBorder = Color(0xFFCEDAEB)
     val GlassBorderTopLight = Color(0xFFFFFFFF)
     val GlassBorderBottomLight = Color(0xFFCBD9EC)
-    val LightCard = LightSurfaceContainer
     val LightBorder = Color(0xFF64748B)
     val LightTextPrimary = Color(0xFF0B1526)
     val LightTextMuted = Color(0xFF475569)

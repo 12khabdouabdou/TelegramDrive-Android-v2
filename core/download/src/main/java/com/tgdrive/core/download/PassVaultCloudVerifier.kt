@@ -109,6 +109,8 @@ class PassVaultCloudVerifier @Inject constructor(
                     runCatching { dest.delete() }
                     downloadedFile?.let { f -> runCatching { f.delete() } }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 Log.w("PassVaultCloudVerifier: verifyAgainstCloud failed", t)
                 CloudVerifyResult.ERROR

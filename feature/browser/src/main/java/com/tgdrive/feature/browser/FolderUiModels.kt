@@ -64,7 +64,6 @@ data class FolderUiState(
     val viewMode: FileViewMode = FileViewMode.GRID,
     val fileFilter: FileFilter = FileFilter.ALL,
     val fileSort: FileSort = FileSort.DATE_DESC,
-    val uploads: List<UploadItem> = emptyList(),
     val pendingReviewFiles: List<UploadFileItem> = emptyList(),
     val pendingZipTreeUri: android.net.Uri? = null,
     val pendingZipFolderName: String? = null,

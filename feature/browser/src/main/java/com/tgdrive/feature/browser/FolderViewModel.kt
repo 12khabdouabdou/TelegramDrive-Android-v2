@@ -31,6 +31,7 @@ import com.tgdrive.core.download.FileTransferOps
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.NormalUploadOptions
 import com.tgdrive.core.download.OfflinePinStore
+import com.tgdrive.core.download.PassVaultPassphraseHelper
 import com.tgdrive.core.download.UploadEncryptionSpec
 import com.tgdrive.core.download.UploadItem
 import com.tgdrive.core.download.UploadManager
@@ -788,7 +789,6 @@ class FolderViewModel
                     viewMode = derived.viewMode,
                     fileFilter = derived.fileFilter,
                     fileSort = derived.fileSort,
-                    uploads = emptyList(),
                     pendingReviewFiles = overlays.reviewFiles,
                     pendingZipTreeUri = overlays.zipFolder.first,
                     pendingZipFolderName = overlays.zipFolder.second,
@@ -2085,13 +2085,11 @@ class FolderViewModel
         }
 
         fun saveVaultPassphrase(passphrase: String) {
-            val clean = passphrase.trim()
-            if (clean.length < 8) return
             viewModelScope.launch(dispatchers.io) {
-                backupCrypto.setVaultPassphrase(clean)
-                mediaThumbnailCache.clearDecryptedMemoryCache()
-                _passphraseVersion.value += 1
-                _thumbRefreshNonce.value += 1
+                if (PassVaultPassphraseHelper.savePassphraseLocally(passphrase, backupCrypto, mediaThumbnailCache)) {
+                    _passphraseVersion.value += 1
+                    _thumbRefreshNonce.value += 1
+                }
             }
         }
 

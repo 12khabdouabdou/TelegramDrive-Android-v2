@@ -36,6 +36,7 @@ import com.tgdrive.core.download.ExportDestination
 import com.tgdrive.core.download.MediaThumbnailCache
 import com.tgdrive.core.download.OfflinePinStore
 import com.tgdrive.core.download.PassVaultCloudVerifier
+import com.tgdrive.core.download.PassVaultPassphraseHelper
 import com.tgdrive.core.download.UploadManager
 import com.tgdrive.core.download.ai.MediaAiIndexWorker
 import com.tgdrive.core.download.ai.MediaAiIndexer
@@ -765,17 +766,15 @@ class VaultViewModel @Inject constructor(
 
     @OptIn(ExperimentalCoilApi::class)
     fun saveVaultPassphraseQuietly(passphrase: String) {
-        val clean = passphrase.trim()
-        if (clean.length < 8) return
         viewModelScope.launch(dispatchers.io) {
-            backupCrypto.setVaultPassphrase(clean)
-            mediaThumbnailCache.clearDecryptedMemoryCache()
-            runCatching { appContext.imageLoader.memoryCache?.clear() }
-            _hasVaultPassphrase.value = true
-            _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
-            _thumbRefreshNonce.value += 1
-            MediaAiIndexWorker.enqueueSoon(appContext)
-            refreshUnindexedAiCount()
+            if (PassVaultPassphraseHelper.savePassphraseLocally(passphrase, backupCrypto, mediaThumbnailCache)) {
+                runCatching { appContext.imageLoader.memoryCache?.clear() }
+                _hasVaultPassphrase.value = true
+                _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+                _thumbRefreshNonce.value += 1
+                MediaAiIndexWorker.enqueueSoon(appContext)
+                refreshUnindexedAiCount()
+            }
         }
     }
 
@@ -784,34 +783,38 @@ class VaultViewModel @Inject constructor(
         passphrase: String,
         forceReplace: Boolean = false,
     ): Result<VaultPassphraseSaveStatus> = withContext(dispatchers.io) {
-        val clean = passphrase.trim()
-        require(clean.length >= 8) { "Passphrase must be at least 8 characters" }
+        require(passphrase.trim().length >= PassVaultPassphraseHelper.MIN_PASSPHRASE_LENGTH) {
+            "Passphrase must be at least 8 characters"
+        }
         _passphraseBusy.value = true
         try {
-            val verify = if (forceReplace) {
-                PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER
-            } else {
-                passVaultCloudVerifier.verifyAgainstCloud(clean)
+            val res = PassVaultPassphraseHelper.saveVerifiedPassphrase(
+                passphrase = passphrase,
+                forceReplace = forceReplace,
+                backupCrypto = backupCrypto,
+                passVaultCloudVerifier = passVaultCloudVerifier,
+                mediaThumbnailCache = mediaThumbnailCache,
+            )
+            when (res.outcome) {
+                PassVaultPassphraseHelper.VerifiedSaveOutcome.CLOUD_MISMATCH -> {
+                    _hasCloudVerifier.value = true
+                    Result.success(VaultPassphraseSaveStatus.CLOUD_MISMATCH)
+                }
+                PassVaultPassphraseHelper.VerifiedSaveOutcome.INVALID_LENGTH ->
+                    Result.failure(IllegalArgumentException("Passphrase must be at least 8 characters"))
+                PassVaultPassphraseHelper.VerifiedSaveOutcome.SAVED -> {
+                    runCatching { appContext.imageLoader.memoryCache?.clear() }
+                    _hasVaultPassphrase.value = true
+                    _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
+                    _thumbRefreshNonce.value += 1
+                    if (res.hasCloudVerifier) {
+                        _hasCloudVerifier.value = true
+                    }
+                    MediaAiIndexWorker.enqueueSoon(appContext)
+                    refreshUnindexedAiCount()
+                    Result.success(VaultPassphraseSaveStatus.SAVED)
+                }
             }
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.MISMATCH) {
-                _hasCloudVerifier.value = true
-                return@withContext Result.success(VaultPassphraseSaveStatus.CLOUD_MISMATCH)
-            }
-            backupCrypto.setVaultPassphrase(clean)
-            mediaThumbnailCache.clearDecryptedMemoryCache()
-            runCatching { appContext.imageLoader.memoryCache?.clear() }
-            _hasVaultPassphrase.value = true
-            _passphraseFingerprint.value = backupCrypto.passphraseFingerprint()
-            _thumbRefreshNonce.value += 1
-            if (verify == PassVaultCloudVerifier.CloudVerifyResult.NO_CLOUD_VERIFIER || forceReplace) {
-                runCatching { passVaultCloudVerifier.publishVerifier(clean) }
-                    .onSuccess { _hasCloudVerifier.value = true }
-            } else if (verify == PassVaultCloudVerifier.CloudVerifyResult.MATCHED) {
-                _hasCloudVerifier.value = true
-            }
-            MediaAiIndexWorker.enqueueSoon(appContext)
-            refreshUnindexedAiCount()
-            Result.success(VaultPassphraseSaveStatus.SAVED)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
