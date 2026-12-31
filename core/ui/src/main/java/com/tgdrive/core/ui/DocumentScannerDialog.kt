@@ -75,6 +75,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -348,8 +351,9 @@ fun DocumentScannerDialog(
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
+                val cropMarginDesc = stringResource(R.string.upload_scan_crop_margin, cropMarginPct)
                 Text(
-                    text = stringResource(R.string.upload_scan_crop_margin, cropMarginPct),
+                    text = cropMarginDesc,
                     style = TgTypography.Caption.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -358,6 +362,13 @@ fun DocumentScannerDialog(
                     onValueChange = { cropMarginPct = it.toInt().coerceIn(0, 20) },
                     valueRange = 0f..20f,
                     enabled = !generating,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = cropMarginDesc
+                            stateDescription = "$cropMarginPct%"
+                        },
                 )
             }
 

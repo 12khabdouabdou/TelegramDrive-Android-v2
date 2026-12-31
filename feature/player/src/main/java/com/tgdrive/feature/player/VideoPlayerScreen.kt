@@ -104,6 +104,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -640,7 +641,6 @@ private fun VideoPlayerBody(
     val fillShortText = stringResource(R.string.player_video_resize_fill_short)
 
     val isBuffering = playbackState == Player.STATE_BUFFERING
-    val displayPosMs = if (isScrubbing) scrubPosMs else currentPosMs
     val seekSliderDesc = stringResource(R.string.player_video_seek_slider)
     val aspectShortLabel = when (resizeMode) {
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> zoomShortText
@@ -1238,73 +1238,23 @@ private fun VideoPlayerBody(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        val safeDur = durationMs.coerceAtLeast(1L)
-                        val progressFrac = (displayPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-                        val bufferedFrac = (bufferedPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = formatVideoTimestamp(displayPosMs),
-                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                // Subtle buffered range bar under the Slider track
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp)
-                                        .height(4.dp)
-                                        .clip(TgShapes.Pill)
-                                        .background(Color.White.copy(alpha = 0.16f)),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(bufferedFrac)
-                                            .fillMaxHeight()
-                                            .clip(TgShapes.Pill)
-                                            .background(Color.White.copy(alpha = 0.34f)),
-                                    )
-                                }
-                                Slider(
-                                    value = progressFrac,
-                                    enabled = durationMs > 0L,
-                                    onValueChange = { frac ->
-                                        isScrubbing = true
-                                        scrubPosMs = (frac * safeDur).toLong().coerceIn(0L, safeDur)
-                                        controlsInteractionStamp++
-                                    },
-                                    onValueChangeFinished = {
-                                        exo.seekTo(scrubPosMs)
-                                        currentPosMs = scrubPosMs
-                                        isScrubbing = false
-                                        controlsInteractionStamp++
-                                    },
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = TgColors.Primary,
-                                        activeTrackColor = TgColors.Primary,
-                                        inactiveTrackColor = Color.Transparent,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .semantics { contentDescription = seekSliderDesc },
-                                )
-                            }
-                            Text(
-                                text = formatVideoTimestamp(durationMs),
-                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
-                                color = TgColors.TextMuted,
-                            )
-                        }
+                        VideoTransportScrubberRow(
+                            durationMs = durationMs,
+                            seekSliderDesc = seekSliderDesc,
+                            positionProvider = { if (isScrubbing) scrubPosMs else currentPosMs },
+                            bufferedProvider = { bufferedPosMs },
+                            onScrubChange = { nextMs ->
+                                isScrubbing = true
+                                scrubPosMs = nextMs
+                                controlsInteractionStamp++
+                            },
+                            onScrubFinished = {
+                                exo.seekTo(scrubPosMs)
+                                currentPosMs = scrubPosMs
+                                isScrubbing = false
+                                controlsInteractionStamp++
+                            },
+                        )
 
                         Row(
                             modifier = Modifier
@@ -2009,5 +1959,81 @@ private fun copyExternalSubtitle(
     } catch (t: Throwable) {
         Log.w("VideoPlayer: failed loading subtitle URI", t)
         null
+    }
+}
+
+@Composable
+private fun VideoTransportScrubberRow(
+    durationMs: Long,
+    seekSliderDesc: String,
+    positionProvider: () -> Long,
+    bufferedProvider: () -> Long,
+    onScrubChange: (Long) -> Unit,
+    onScrubFinished: () -> Unit,
+) {
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val displayPosMs = positionProvider()
+    val bufferedPosMs = bufferedProvider()
+    val progressFrac = (displayPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+    val bufferedFrac = (bufferedPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = formatVideoTimestamp(displayPosMs),
+            style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Subtle buffered range bar under the Slider track
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .height(4.dp)
+                    .clip(TgShapes.Pill)
+                    .background(Color.White.copy(alpha = 0.16f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(bufferedFrac)
+                        .fillMaxHeight()
+                        .clip(TgShapes.Pill)
+                        .background(Color.White.copy(alpha = 0.34f)),
+                )
+            }
+            Slider(
+                value = progressFrac,
+                enabled = durationMs > 0L,
+                onValueChange = { frac ->
+                    onScrubChange((frac * safeDur).toLong().coerceIn(0L, safeDur))
+                },
+                onValueChangeFinished = onScrubFinished,
+                colors = SliderDefaults.colors(
+                    thumbColor = TgColors.Primary,
+                    activeTrackColor = TgColors.Primary,
+                    inactiveTrackColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = seekSliderDesc
+                        stateDescription = "${formatVideoTimestamp(displayPosMs)} / ${formatVideoTimestamp(durationMs)}"
+                    },
+            )
+        }
+        Text(
+            text = formatVideoTimestamp(durationMs),
+            style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+            color = TgColors.TextMuted,
+        )
     }
 }

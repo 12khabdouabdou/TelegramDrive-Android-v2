@@ -76,6 +76,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.core.common.SnackbarEvent
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.classifyFile
 import com.tgdrive.core.common.isHtmlFile
@@ -158,8 +159,9 @@ class CategoryFilesViewModel @Inject constructor(
     private val _selected = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
     private val _systemChatId = MutableStateFlow<Long?>(null)
     private val _savedChatId = MutableStateFlow(0L)
-    private val _snackbar = MutableStateFlow<String?>(null)
-    val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+    private val _snackbar = MutableStateFlow<SnackbarEvent?>(null)
+    val snackbar: StateFlow<SnackbarEvent?> = _snackbar.asStateFlow()
+        private fun postSnackbar(message: String?) { _snackbar.value = message?.let(::SnackbarEvent) }
 
     private val decryptFlow = DecryptFlowCoordinator(
         scope = viewModelScope,
@@ -177,8 +179,8 @@ class CategoryFilesViewModel @Inject constructor(
                 messageId = messageId,
             )
         },
-        onSavedMessage = { msg -> _snackbar.value = msg },
-        onMissingRemoteId = { _snackbar.value = "File has no remote ID" },
+        onSavedMessage = { msg -> postSnackbar(msg) },
+        onMissingRemoteId = { postSnackbar("File has no remote ID") },
     )
     internal val decryptDialog: StateFlow<DecryptDialogState?> = decryptFlow.dialog
     internal val decryptedOpenEvent: StateFlow<DecryptedOpenEvent?> = decryptFlow.openEvent
@@ -316,14 +318,14 @@ class CategoryFilesViewModel @Inject constructor(
         if (targets.isEmpty()) return
         targets.forEach { quickFileActions.downloadFile(it) }
         _selected.value = emptySet()
-        _snackbar.value = appContext.getString(R.string.vault_download_enqueued_count, targets.size)
+        postSnackbar(appContext.getString(R.string.vault_download_enqueued_count, targets.size))
     }
 
     fun prepareExportForSelection(categoryTitle: String): BatchExportDraft? {
         val selected = _selected.value
         val targets = state.value.items.filter { (it.chatId to it.messageId) in selected }
         if (targets.isEmpty()) {
-            _snackbar.value = appContext.getString(R.string.browser_export_empty)
+            postSnackbar(appContext.getString(R.string.browser_export_empty))
             return null
         }
         return BatchExportDraft(
@@ -341,7 +343,7 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch {
             targets.forEach { quickFileActions.toggleStar(it) }
             _selected.value = emptySet()
-            _snackbar.value = appContext.getString(R.string.browser_starred_count, targets.size)
+            postSnackbar(appContext.getString(R.string.browser_starred_count, targets.size))
         }
     }
 
@@ -352,7 +354,7 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch {
             targets.forEach { quickFileActions.togglePinOffline(it) }
             _selected.value = emptySet()
-            _snackbar.value = appContext.getString(R.string.browser_pinned_offline_count, targets.size)
+            postSnackbar(appContext.getString(R.string.browser_pinned_offline_count, targets.size))
         }
     }
 
@@ -363,7 +365,7 @@ class CategoryFilesViewModel @Inject constructor(
         viewModelScope.launch {
             targets.forEach { quickFileActions.trashItem(it) }
             _selected.value = emptySet()
-            _snackbar.value = appContext.getString(R.string.trash_moved_snackbar, targets.size)
+            postSnackbar(appContext.getString(R.string.trash_moved_snackbar, targets.size))
         }
     }
 
@@ -375,7 +377,7 @@ class CategoryFilesViewModel @Inject constructor(
             var lastMsg: String? = null
             targets.forEach { lastMsg = quickFileActions.moveItemToChat(it, targetChatId, targetVirtualPath) }
             _selected.value = emptySet()
-            _snackbar.value = lastMsg
+            postSnackbar(lastMsg)
         }
     }
 
@@ -438,7 +440,7 @@ class CategoryFilesViewModel @Inject constructor(
             }
             bucket == FileBucket.AUDIO -> {
                 viewModelScope.launch {
-                    quickFileActions.playAudio(file)?.let { _snackbar.value = it }
+                    quickFileActions.playAudio(file)?.let { postSnackbar(it) }
                 }
             }
             bucket == FileBucket.PDF -> {
@@ -494,7 +496,7 @@ class CategoryFilesViewModel @Inject constructor(
     fun dismissDecryptDialog() = decryptFlow.dismiss()
     fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
     fun clearSnackbar() { _snackbar.value = null }
-    fun showMessage(msg: String) { _snackbar.value = msg }
+    fun showMessage(msg: String) { postSnackbar(msg) }
     fun saveVaultPassphrase(passphrase: String) {
         val clean = passphrase.trim()
         if (clean.length < 8) return
@@ -502,22 +504,22 @@ class CategoryFilesViewModel @Inject constructor(
             backupCrypto.setVaultPassphrase(clean)
         }
     }
-    fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
-    fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item) } }
-    fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.togglePinOffline(item) } }
-    fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) } }
-    fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } } }
-    fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.trashItem(item) } }
-    fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note) } }
-    fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked) } }
-    fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName) } }
+    fun downloadFile(item: FileCacheEntity) { postSnackbar(quickFileActions.downloadFile(item)) }
+    fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.toggleStar(item)) } }
+    fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.togglePinOffline(item)) } }
+    fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.copyToDownloads(item)) } }
+    fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { postSnackbar(it) } } }
+    fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.trashItem(item)) } }
+    fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { postSnackbar(quickFileActions.saveNote(item, note)) } }
+    fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { postSnackbar(quickFileActions.setLocked(item, locked)) } }
+    fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { postSnackbar(quickFileActions.renameFile(item, newName)) } }
     fun moveFileToFolder(
         item: FileCacheEntity,
         targetChatId: Long,
         targetVirtualPath: String = "",
     ) {
         viewModelScope.launch {
-            _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+            postSnackbar(quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath))
         }
     }
     fun copyFileToFolder(
@@ -526,7 +528,7 @@ class CategoryFilesViewModel @Inject constructor(
         targetVirtualPath: String = "",
     ) {
         viewModelScope.launch {
-            _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+            postSnackbar(quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath))
         }
     }
     suspend fun loadSubfoldersForChat(chatId: Long): List<String> =
@@ -534,7 +536,7 @@ class CategoryFilesViewModel @Inject constructor(
     fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
         quickFileActions.createSubfolderInChat(chatId, fullVirtualPath)
     }
-    fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
+    fun shareLink(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.shareLink(item)) } }
     suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
         runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
 
@@ -610,9 +612,9 @@ fun CategoryFilesScreen(
         }
     }
 
-    LaunchedEffect(snackbarMsg) {
-        val msg = snackbarMsg ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+    LaunchedEffect(snackbarMsg?.id) {
+        val event = snackbarMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(event.message)
         vm.clearSnackbar()
     }
 

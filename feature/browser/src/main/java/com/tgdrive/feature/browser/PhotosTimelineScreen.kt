@@ -334,7 +334,10 @@ fun PhotosTimelineScreen(
                             }
                             Box {
                                 IconButton(onClick = { showSelectionMenu = true }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = null)
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.browser_action_more),
+                                    )
                                 }
                                 DropdownMenu(
                                     expanded = showSelectionMenu,

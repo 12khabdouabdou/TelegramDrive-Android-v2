@@ -282,7 +282,7 @@ fun FileUploadReviewDialog(
                                         ) {
                                             Icon(
                                                 Icons.Filled.MoreVert,
-                                                contentDescription = null,
+                                                contentDescription = stringResource(R.string.upload_more_options),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }

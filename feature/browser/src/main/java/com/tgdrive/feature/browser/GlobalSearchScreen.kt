@@ -152,9 +152,9 @@ fun GlobalSearchScreen(
         SmartSearchEngine.parseQuery(query, knownFolderNames = folderNames.values)
     }
 
-    LaunchedEffect(snackbarMessage) {
-        val msg = snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+    LaunchedEffect(snackbarMessage?.id) {
+        val event = snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(event.message)
         vm.clearSnackbar()
     }
 

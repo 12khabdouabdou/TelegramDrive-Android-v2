@@ -854,7 +854,10 @@ fun BatchExportResultDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(state.failures) { failure ->
+                        items(
+                            state.failures,
+                            key = { "${it.chatId}_${it.messageId}_${it.fileName}_${it.relativePath}" },
+                        ) { failure ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

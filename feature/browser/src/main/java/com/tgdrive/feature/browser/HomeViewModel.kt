@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tgdrive.core.common.CrashLogStore
+import com.tgdrive.core.common.SnackbarEvent
 import com.tgdrive.core.common.DispatchersProvider
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
@@ -147,8 +148,9 @@ class HomeViewModel
         private val _lockConfigVersion = MutableStateFlow(0)
         private val _loading = MutableStateFlow(false)
         private val _error = MutableStateFlow<String?>(null)
-        private val _snackbar = MutableStateFlow<String?>(null)
-        val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+        private val _snackbar = MutableStateFlow<SnackbarEvent?>(null)
+        val snackbar: StateFlow<SnackbarEvent?> = _snackbar.asStateFlow()
+        private fun postSnackbar(message: String?) { _snackbar.value = message?.let(::SnackbarEvent) }
         private val _savedChatId = MutableStateFlow(0L)
         private val _dashboard = MutableStateFlow(HomeDashboardStats())
         private val _folderSort = MutableStateFlow(FolderListSort.DEFAULT)
@@ -181,8 +183,8 @@ class HomeViewModel
                     messageId = messageId,
                 )
             },
-            onSavedMessage = { msg -> _snackbar.value = msg },
-            onMissingRemoteId = { _snackbar.value = "File has no remote ID" },
+            onSavedMessage = { msg -> postSnackbar(msg) },
+            onMissingRemoteId = { postSnackbar("File has no remote ID") },
         )
         val decryptDialog: StateFlow<DecryptDialogState?> = decryptFlow.dialog
         val decryptedOpenEvent: StateFlow<DecryptedOpenEvent?> = decryptFlow.openEvent
@@ -282,7 +284,7 @@ class HomeViewModel
                         } else {
                             "Moved ${comp.deletedCount} file(s) from ${comp.label} to Trash"
                         }
-                        _snackbar.value = msg
+                        postSnackbar(msg)
                     }
                 }
             }
@@ -305,7 +307,7 @@ class HomeViewModel
             copied: List<com.tgdrive.core.telegram.TelegramMessage>,
         ) {
             if (copied.isEmpty()) {
-                _snackbar.value = "No files copied to $destTitle"
+                postSnackbar("No files copied to $destTitle")
                 return
             }
             viewModelScope.launch(dispatchers.io) {
@@ -326,7 +328,7 @@ class HomeViewModel
                 runCatching { fileCacheDao.upsertAll(entities) }
                 runCatching { cloudSyncManager.schedulePushMetadata() }
                 refreshDashboard()
-                _snackbar.value = "Copied ${copied.size} file(s) to $destTitle"
+                postSnackbar("Copied ${copied.size} file(s) to $destTitle")
             }
         }
 
@@ -574,7 +576,7 @@ class HomeViewModel
                         onOpenImage(file.chatId, file.messageId)
                     }
                     bucket == FileBucket.AUDIO -> {
-                        quickFileActions.playAudio(file)?.let { _snackbar.value = it }
+                        quickFileActions.playAudio(file)?.let { postSnackbar(it) }
                     }
                     bucket == FileBucket.PDF -> {
                         enqueueIfNeeded()
@@ -631,47 +633,47 @@ class HomeViewModel
         }
         fun dismissDecryptDialog() = decryptFlow.dismiss()
         fun clearDecryptedOpenEvent() = decryptFlow.clearOpenEvent()
-        fun showMessage(msg: String) { _snackbar.value = msg }
-        fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
+        fun showMessage(msg: String) { postSnackbar(msg) }
+        fun downloadFile(item: FileCacheEntity) { postSnackbar(quickFileActions.downloadFile(item)) }
         fun toggleStar(item: FileCacheEntity) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.toggleStar(item)
+                postSnackbar(quickFileActions.toggleStar(item))
                 refreshDashboard()
             }
         }
         fun togglePinOffline(item: FileCacheEntity) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.togglePinOffline(item)
+                postSnackbar(quickFileActions.togglePinOffline(item))
                 refreshDashboard()
             }
         }
         fun copyFileToDownloads(item: FileCacheEntity) {
-            viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) }
+            viewModelScope.launch { postSnackbar(quickFileActions.copyToDownloads(item)) }
         }
         fun sendFileCopy(item: FileCacheEntity, uiContext: Context) {
-            viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } }
+            viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { postSnackbar(it) } }
         }
         fun deleteFile(item: FileCacheEntity) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.trashItem(item)
+                postSnackbar(quickFileActions.trashItem(item))
                 refreshDashboard()
             }
         }
         fun saveFileNote(item: FileCacheEntity, note: String) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.saveNote(item, note)
+                postSnackbar(quickFileActions.saveNote(item, note))
                 refreshDashboard()
             }
         }
         fun setFileLocked(item: FileCacheEntity, locked: Boolean) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.setLocked(item, locked)
+                postSnackbar(quickFileActions.setLocked(item, locked))
                 refreshDashboard()
             }
         }
         fun renameFileItem(item: FileCacheEntity, newName: String) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.renameFile(item, newName)
+                postSnackbar(quickFileActions.renameFile(item, newName))
                 refreshDashboard()
             }
         }
@@ -681,7 +683,7 @@ class HomeViewModel
             targetVirtualPath: String = "",
         ) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+                postSnackbar(quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath))
                 refreshDashboard()
             }
         }
@@ -692,7 +694,7 @@ class HomeViewModel
             targetVirtualPath: String = "",
         ) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+                postSnackbar(quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath))
                 refreshDashboard()
             }
         }
@@ -704,7 +706,7 @@ class HomeViewModel
             cloudSyncManager.noteCustomVirtualFolderChanged(chatId, fullVirtualPath, deleted = false)
         }
         fun shareFileLink(item: FileCacheEntity) {
-            viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) }
+            viewModelScope.launch { postSnackbar(quickFileActions.shareLink(item)) }
         }
         suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
             runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())
@@ -882,7 +884,7 @@ class HomeViewModel
             when (action) {
                 is FileReviewAction.NormalUpload -> {
                     uploadManager.enqueueFiles(chatId, action.files, action.options)
-                    _snackbar.value = "Uploading ${action.files.size} file(s) in background"
+                    postSnackbar("Uploading ${action.files.size} file(s) in background")
                 }
                 is FileReviewAction.PackAsZip -> {
                     val encEnabled = action.options.useSavedPassphrase || !action.options.password.isNullOrBlank()
@@ -902,7 +904,7 @@ class HomeViewModel
                             wifiOnly = action.options.wifiOnly,
                         ),
                     )
-                    _snackbar.value = "Packing ${action.files.size} file(s) into ${action.options.name}.zip"
+                    postSnackbar("Packing ${action.files.size} file(s) into ${action.options.name}.zip")
                 }
             }
         }
@@ -990,7 +992,7 @@ class HomeViewModel
                     wifiOnly = options.wifiOnly,
                 ),
             )
-            _snackbar.value = "Archiving ${options.name}.zip in background"
+            postSnackbar("Archiving ${options.name}.zip in background")
         }
 
         fun dismissZipDialog() {
@@ -1010,7 +1012,7 @@ class HomeViewModel
         ): BatchExportDraft? = kotlinx.coroutines.withContext(dispatchers.io) {
             val items = fileCacheDao.forChat(chatId).filterNot { it.isLocked }
             if (items.isEmpty()) {
-                _snackbar.value = appContext.getString(R.string.browser_export_empty)
+                postSnackbar(appContext.getString(R.string.browser_export_empty))
                 return@withContext null
             }
             val cleanTitle = title.ifBlank { "TelegramDrive" }

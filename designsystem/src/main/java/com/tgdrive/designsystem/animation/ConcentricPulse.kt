@@ -33,6 +33,28 @@ fun ConcentricPulse(
     rings: Int = 3,
     coreRadius: Dp = 6.dp,
 ) {
+    val reducedMotion = rememberReducedMotion()
+    if (reducedMotion) {
+        Box(
+            modifier = modifier.size(maxRadius * 2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(maxRadius * 2)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val corePx = coreRadius.toPx()
+                val maxPx = maxRadius.toPx()
+                drawCircle(color = color, radius = corePx, center = center)
+                drawCircle(
+                    color = color.copy(alpha = 0.35f),
+                    radius = (corePx + maxPx) * 0.5f,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "pulse")
 
     val phases = (0 until rings).map { i ->

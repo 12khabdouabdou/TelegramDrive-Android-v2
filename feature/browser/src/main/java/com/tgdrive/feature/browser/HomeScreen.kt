@@ -204,9 +204,9 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(snackbarMsg) {
-        val msg = snackbarMsg ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+    LaunchedEffect(snackbarMsg?.id) {
+        val event = snackbarMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(event.message)
         vm.clearSnackbar()
     }
 

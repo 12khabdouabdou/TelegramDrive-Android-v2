@@ -76,6 +76,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tgdrive.core.common.DispatchersProvider
@@ -372,24 +375,35 @@ fun PhotoEditorSheet(
                                     }
                                 }
                             }
+                            val straightenLabel = stringResource(R.string.editor_straighten_label)
+                            val straightenValue = String.format(Locale.US, "%+.1f°", straightenDeg)
                             Slider(
                                 value = straightenDeg,
                                 onValueChange = { straightenDeg = it },
                                 valueRange = -15f..15f,
                                 enabled = !saving,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        contentDescription = straightenLabel
+                                        stateDescription = straightenValue
+                                    },
                             )
+                            val cropMarginLabel = stringResource(R.string.editor_crop_margin_label)
+                            val cropMarginValue = "${(cropMargin * 45).toInt()}%"
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = stringResource(R.string.editor_crop_margin_label),
+                                    text = cropMarginLabel,
                                     style = TgTypography.Caption,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "${(cropMargin * 45).toInt()}%",
+                                    text = cropMarginValue,
                                     style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
@@ -400,6 +414,13 @@ fun PhotoEditorSheet(
                                 onValueChange = { cropMargin = it },
                                 valueRange = 0f..0.75f,
                                 enabled = !saving,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        contentDescription = cropMarginLabel
+                                        stateDescription = cropMarginValue
+                                    },
                             )
                         }
                     }
@@ -679,12 +700,25 @@ fun VideoEditorSheet(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    val trimRangeDesc = stringResource(
+                        R.string.editor_video_trim_range,
+                        startMs / 1000.0,
+                        endMs / 1000.0,
+                        totalSec,
+                    )
                     RangeSlider(
                         value = range,
                         onValueChange = { next ->
                             if (next.endInclusive - next.start >= 0.05f) range = next
                         },
                         enabled = durationMs > 0L && !exporting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = trimRangeDesc
+                                stateDescription = String.format(Locale.US, "%.1fs", clipSec)
+                            },
                     )
                 }
             }

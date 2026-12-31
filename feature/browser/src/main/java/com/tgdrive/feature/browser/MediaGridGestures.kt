@@ -203,6 +203,7 @@ internal fun BoxScope.SimpleFastScrollBar(
     if (itemCount < 18) return
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val currentLabelForIndex by rememberUpdatedState(labelForIndex)
     var trackHeightPx by remember { mutableIntStateOf(1) }
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -238,7 +239,7 @@ internal fun BoxScope.SimpleFastScrollBar(
                             .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
                         if (idx != lastIndex) {
                             lastIndex = idx
-                            activeLabel = labelForIndex(idx)
+                            activeLabel = currentLabelForIndex(idx)
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scope.launch { gridState.scrollToItem(idx) }
                         }

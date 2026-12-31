@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,13 @@ import com.tgdrive.designsystem.theme.LocalDarkTheme
 import com.tgdrive.designsystem.theme.TgColors
 import com.tgdrive.designsystem.theme.TgShapes
 import com.tgdrive.designsystem.theme.TgTypography
+
+private val DarkBorderBrush: Brush = Brush.verticalGradient(
+    listOf(TgColors.GlassBorderTopDark, TgColors.GlassBorderBottomDark),
+)
+private val LightBorderBrush: Brush = Brush.verticalGradient(
+    listOf(TgColors.GlassBorderTopLight, TgColors.GlassBorderBottomLight),
+)
 
 /**
  * Shared Midnight Glass surface, specular border, and luminous gradient tokens.
@@ -96,23 +104,19 @@ object TgGlass {
         }
 
     val borderBrush: Brush
-        @Composable get() = if (LocalDarkTheme.current) {
-            Brush.verticalGradient(
-                listOf(TgColors.GlassBorderTopDark, TgColors.GlassBorderBottomDark),
-            )
-        } else {
-            Brush.verticalGradient(
-                listOf(TgColors.GlassBorderTopLight, TgColors.GlassBorderBottomLight),
-            )
-        }
+        @Composable get() = if (LocalDarkTheme.current) DarkBorderBrush else LightBorderBrush
 
     val primaryGradientBrush: Brush
-        @Composable get() = Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primary,
-                MaterialTheme.colorScheme.secondary,
-            ),
-        )
+        @Composable get() {
+            val primary = MaterialTheme.colorScheme.primary
+            val secondary = MaterialTheme.colorScheme.secondary
+            return remember(primary, secondary) {
+                Brush.linearGradient(colors = listOf(primary, secondary))
+            }
+        }
+
+    val warningColor: Color
+        @Composable get() = com.tgdrive.designsystem.theme.warningColor(LocalDarkTheme.current)
 }
 
 /**

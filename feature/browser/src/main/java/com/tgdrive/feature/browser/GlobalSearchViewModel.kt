@@ -8,6 +8,7 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.tgdrive.core.audio.AudioPlayerController
 import com.tgdrive.core.common.DispatchersProvider
+import com.tgdrive.core.common.SnackbarEvent
 import com.tgdrive.core.common.FileBucket
 import com.tgdrive.core.common.Log
 import com.tgdrive.core.common.classifyFile
@@ -143,8 +144,9 @@ class GlobalSearchViewModel
         private val _passphraseFingerprint = MutableStateFlow<String?>(null)
         val passphraseFingerprint: StateFlow<String?> = _passphraseFingerprint.asStateFlow()
 
-        private val _snackbar = MutableStateFlow<String?>(null)
-        val snackbar: StateFlow<String?> = _snackbar.asStateFlow()
+        private val _snackbar = MutableStateFlow<SnackbarEvent?>(null)
+        val snackbar: StateFlow<SnackbarEvent?> = _snackbar.asStateFlow()
+        private fun postSnackbar(message: String?) { _snackbar.value = message?.let(::SnackbarEvent) }
 
         private val decryptFlow = DecryptFlowCoordinator(
             scope = viewModelScope,
@@ -162,8 +164,8 @@ class GlobalSearchViewModel
                     messageId = messageId,
                 )
             },
-            onSavedMessage = { msg -> _snackbar.value = msg },
-            onMissingRemoteId = { _snackbar.value = "File has no remote ID" },
+            onSavedMessage = { msg -> postSnackbar(msg) },
+            onMissingRemoteId = { postSnackbar("File has no remote ID") },
         )
         val decryptDialog: StateFlow<DecryptDialogState?> = decryptFlow.dialog
         val decryptedOpenEvent: StateFlow<DecryptedOpenEvent?> = decryptFlow.openEvent
@@ -225,7 +227,7 @@ class GlobalSearchViewModel
                         createdAtMs = System.currentTimeMillis(),
                     ),
                 )
-                _snackbar.value = "Pinned smart folder '$label'"
+                postSnackbar("Pinned smart folder '$label'")
             }
         }
 
@@ -655,7 +657,7 @@ class GlobalSearchViewModel
                 return
             }
             if (item.remoteId.isEmpty()) {
-                _snackbar.value = "File has no remote ID"
+                postSnackbar("File has no remote ID")
                 return
             }
             downloadManager.enqueue(
@@ -688,9 +690,9 @@ class GlobalSearchViewModel
                         }
                     }
                 } else if (terminal?.status == DownloadStatus.FAILED) {
-                    _snackbar.value = terminal.errorMessage ?: "Audio download failed"
+                    postSnackbar(terminal.errorMessage ?: "Audio download failed")
                 } else if (terminal?.status == DownloadStatus.PAUSED) {
-                    _snackbar.value = terminal.errorMessage ?: "Download paused (waiting for Wi-Fi)"
+                    postSnackbar(terminal.errorMessage ?: "Download paused (waiting for Wi-Fi)")
                 }
             }
         }
@@ -742,26 +744,26 @@ class GlobalSearchViewModel
         }
 
         fun showMessage(msg: String) {
-            _snackbar.value = msg
+            postSnackbar(msg)
         }
 
         fun isDownloaded(item: FileCacheEntity): Boolean = quickFileActions.isDownloaded(item)
-        fun downloadFile(item: FileCacheEntity) { _snackbar.value = quickFileActions.downloadFile(item) }
-        fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.toggleStar(item); retry() } }
-        fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.togglePinOffline(item); retry() } }
-        fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.copyToDownloads(item) } }
-        fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { _snackbar.value = it } } }
-        fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.trashItem(item); retry() } }
-        fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { _snackbar.value = quickFileActions.saveNote(item, note); retry() } }
-        fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { _snackbar.value = quickFileActions.setLocked(item, locked); retry() } }
-        fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { _snackbar.value = quickFileActions.renameFile(item, newName); retry() } }
+        fun downloadFile(item: FileCacheEntity) { postSnackbar(quickFileActions.downloadFile(item)) }
+        fun toggleStar(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.toggleStar(item)); retry() } }
+        fun togglePinOffline(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.togglePinOffline(item)); retry() } }
+        fun copyToDownloads(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.copyToDownloads(item)) } }
+        fun sendCopy(item: FileCacheEntity, uiContext: Context) { viewModelScope.launch { quickFileActions.sendCopy(item, uiContext) { postSnackbar(it) } } }
+        fun deleteFile(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.trashItem(item)); retry() } }
+        fun saveNote(item: FileCacheEntity, note: String) { viewModelScope.launch { postSnackbar(quickFileActions.saveNote(item, note)); retry() } }
+        fun setLocked(item: FileCacheEntity, locked: Boolean) { viewModelScope.launch { postSnackbar(quickFileActions.setLocked(item, locked)); retry() } }
+        fun renameFile(item: FileCacheEntity, newName: String) { viewModelScope.launch { postSnackbar(quickFileActions.renameFile(item, newName)); retry() } }
         fun moveFileToFolder(
             item: FileCacheEntity,
             targetChatId: Long,
             targetVirtualPath: String = "",
         ) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath)
+                postSnackbar(quickFileActions.moveItemToChat(item, targetChatId, targetVirtualPath))
                 retry()
             }
         }
@@ -771,7 +773,7 @@ class GlobalSearchViewModel
             targetVirtualPath: String = "",
         ) {
             viewModelScope.launch {
-                _snackbar.value = quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath)
+                postSnackbar(quickFileActions.copyItemToChat(item, targetChatId, targetVirtualPath))
                 retry()
             }
         }
@@ -780,7 +782,7 @@ class GlobalSearchViewModel
         fun createSubfolderInChat(chatId: Long, fullVirtualPath: String) {
             quickFileActions.createSubfolderInChat(chatId, fullVirtualPath)
         }
-        fun shareLink(item: FileCacheEntity) { viewModelScope.launch { _snackbar.value = quickFileActions.shareLink(item) } }
+        fun shareLink(item: FileCacheEntity) { viewModelScope.launch { postSnackbar(quickFileActions.shareLink(item)) } }
         fun startDecryptItem(item: FileCacheEntity) = startDecryptFlow(item)
         suspend fun listFoldersForMove(): List<com.tgdrive.core.telegram.TelegramFolder> =
             runCatching { telegramClient.listFolders() }.getOrDefault(emptyList())

@@ -63,6 +63,7 @@ fun InlineVideoPlayerView(
     ioDispatcher: CoroutineDispatcher? = null,
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
     val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
     val currentOnRelease by rememberUpdatedState(onRelease)
@@ -73,7 +74,7 @@ fun InlineVideoPlayerView(
         source.messageId,
         source.chunkManifestJson,
     ) {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(appContext).build().apply {
             val localFile = source.localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
             if (localFile != null) {
                 setMediaItem(MediaItem.fromUri(localFile.toUri()))
@@ -193,6 +194,9 @@ fun InlineVideoPlayerView(
             if (view.player !== player) {
                 view.player = player
             }
+        },
+        onRelease = { view ->
+            view.player = null
         },
         modifier = modifier,
     )

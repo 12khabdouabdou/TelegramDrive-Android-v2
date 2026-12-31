@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,6 +145,119 @@ fun AudioPlayerScaffold(
     }
 }
 
+@Stable
+private class AudioPlaybackClock {
+    var positionMs by mutableIntStateOf(0)
+    var durationMs by mutableIntStateOf(1)
+    var isSeeking by mutableStateOf(false)
+    var seekFraction by mutableFloatStateOf(0f)
+}
+
+@Composable
+private fun AudioMiniTimeReadout(clock: AudioPlaybackClock) {
+    val displayedPosMs = if (clock.isSeeking) (clock.seekFraction * clock.durationMs).toInt() else clock.positionMs
+    Text(
+        text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(clock.durationMs)}",
+        style = TgTypography.Mono,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun AudioMiniSeekSlider(
+    clock: AudioPlaybackClock,
+    controller: AudioPlayerController,
+) {
+    val seekDesc = stringResource(R.string.player_audio_seek)
+    val displayedPosMs = if (clock.isSeeking) (clock.seekFraction * clock.durationMs).toInt() else clock.positionMs
+    val seekStateDesc = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(clock.durationMs)}"
+    Slider(
+        value = clock.seekFraction.coerceIn(0f, 1f),
+        onValueChange = {
+            clock.isSeeking = true
+            clock.seekFraction = it
+        },
+        onValueChangeFinished = {
+            controller.seekTo((clock.seekFraction * clock.durationMs).toInt())
+            clock.isSeeking = false
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 0.dp)
+            .semantics {
+                contentDescription = seekDesc
+                stateDescription = seekStateDesc
+            },
+    )
+}
+
+@Composable
+private fun AudioExpandedSeekCard(
+    clock: AudioPlaybackClock,
+    controller: AudioPlayerController,
+    primary: Color,
+) {
+    val seekDesc = stringResource(R.string.player_audio_seek)
+    val curMs = if (clock.isSeeking) (clock.seekFraction * clock.durationMs).toInt() else clock.positionMs
+    val seekStateDesc = "${formatAudioMs(curMs)} / ${formatAudioMs(clock.durationMs)}"
+    GlassPanel {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Slider(
+                value = clock.seekFraction.coerceIn(0f, 1f),
+                onValueChange = {
+                    clock.isSeeking = true
+                    clock.seekFraction = it
+                },
+                onValueChangeFinished = {
+                    val target = (clock.seekFraction * clock.durationMs).toInt().coerceIn(0, clock.durationMs)
+                    controller.seekTo(target)
+                    clock.positionMs = target
+                    clock.isSeeking = false
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = primary,
+                    activeTrackColor = primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = seekDesc
+                        stateDescription = seekStateDesc
+                    },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatAudioMs(curMs),
+                    style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = formatAudioMs(clock.durationMs),
+                    style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Reusable docked mini audio bar with speed chip, transport controls, seek scrubber,
  * and sleep-timer/queue sheet. Can be docked above a bottom navigation bar with
@@ -155,10 +271,7 @@ fun MiniAudioPlayerBar(
 ) {
     val controller = vm.controller
     val state by controller.state.collectAsStateWithLifecycle()
-    var positionMs by remember { mutableIntStateOf(0) }
-    var durationMs by remember { mutableIntStateOf(1) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekFraction by remember { mutableFloatStateOf(0f) }
+    val clock = remember { AudioPlaybackClock() }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showExpandedSheet by remember { mutableStateOf(false) }
 
@@ -166,19 +279,19 @@ fun MiniAudioPlayerBar(
         val maxDur = controller.duration().coerceAtLeast(1)
         val target = (controller.currentPosition() + deltaMs).coerceIn(0, maxDur)
         controller.seekTo(target)
-        durationMs = maxDur
-        positionMs = target
-        seekFraction = (target.toFloat() / maxDur.toFloat()).coerceIn(0f, 1f)
+        clock.durationMs = maxDur
+        clock.positionMs = target
+        clock.seekFraction = (target.toFloat() / maxDur.toFloat()).coerceIn(0f, 1f)
     }
 
     LaunchedEffect(state.path, state.isPlaying) {
         if (state.path == null) return@LaunchedEffect
         val initPos = controller.currentPosition().coerceAtLeast(0)
         val initDur = controller.duration().coerceAtLeast(1)
-        positionMs = initPos
-        durationMs = initDur
-        if (!isSeeking) {
-            seekFraction = (initPos.toFloat() / initDur.toFloat()).coerceIn(0f, 1f)
+        clock.positionMs = initPos
+        clock.durationMs = initDur
+        if (!clock.isSeeking) {
+            clock.seekFraction = (initPos.toFloat() / initDur.toFloat()).coerceIn(0f, 1f)
         }
         if (!state.isPlaying) {
             if (initDur <= 1) {
@@ -189,10 +302,10 @@ fun MiniAudioPlayerBar(
                     val dur = controller.duration().coerceAtLeast(1)
                     if (dur > 1) {
                         val pos = controller.currentPosition().coerceAtLeast(0)
-                        positionMs = pos
-                        durationMs = dur
-                        if (!isSeeking) {
-                            seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                        clock.positionMs = pos
+                        clock.durationMs = dur
+                        if (!clock.isSeeking) {
+                            clock.seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                         }
                         break
                     }
@@ -204,10 +317,10 @@ fun MiniAudioPlayerBar(
             delay(250L)
             val pos = controller.currentPosition().coerceAtLeast(0)
             val dur = controller.duration().coerceAtLeast(1)
-            positionMs = pos
-            durationMs = dur
-            if (!isSeeking) {
-                seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            clock.positionMs = pos
+            clock.durationMs = dur
+            if (!clock.isSeeking) {
+                clock.seekFraction = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             }
         }
     }
@@ -290,13 +403,7 @@ fun MiniAudioPlayerBar(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
-                            val displayedPosMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
-                            Text(
-                                text = "${formatAudioMs(displayedPosMs)} / ${formatAudioMs(durationMs)}",
-                                style = TgTypography.Mono,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+                            AudioMiniTimeReadout(clock = clock)
                         }
                     }
                     Icon(
@@ -425,28 +532,7 @@ fun MiniAudioPlayerBar(
                     }
                 }
             }
-            val seekDesc = stringResource(R.string.player_audio_seek)
-            Slider(
-                value = seekFraction.coerceIn(0f, 1f),
-                onValueChange = {
-                    isSeeking = true
-                    seekFraction = it
-                },
-                onValueChangeFinished = {
-                    controller.seekTo((seekFraction * durationMs).toInt())
-                    isSeeking = false
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 12.dp, vertical = 0.dp)
-                    .semantics { contentDescription = seekDesc },
-            )
+            AudioMiniSeekSlider(clock = clock, controller = controller)
         }
         }
     }
@@ -565,50 +651,11 @@ fun MiniAudioPlayerBar(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                GlassPanel {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Slider(
-                            value = seekFraction.coerceIn(0f, 1f),
-                            onValueChange = {
-                                isSeeking = true
-                                seekFraction = it
-                            },
-                            onValueChangeFinished = {
-                                val target = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
-                                controller.seekTo(target)
-                                positionMs = target
-                                isSeeking = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = primary,
-                                activeTrackColor = primary,
-                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            val curMs = if (isSeeking) (seekFraction * durationMs).toInt() else positionMs
-                            Text(
-                                text = formatAudioMs(curMs),
-                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = formatAudioMs(durationMs),
-                                style = TgTypography.Mono.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                AudioExpandedSeekCard(
+                    clock = clock,
+                    controller = controller,
+                    primary = primary,
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -869,8 +916,10 @@ fun MiniAudioPlayerBar(
                         .heightIn(max = 260.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(state.queue.size) { idx ->
-                        val track = state.queue[idx]
+                    itemsIndexed(
+                        state.queue,
+                        key = { idx, track -> "${idx}_${track.path}" },
+                    ) { idx, track ->
                         val isCurrent = idx == state.currentIndex
                         val rowContent: @Composable () -> Unit = {
                             Row(

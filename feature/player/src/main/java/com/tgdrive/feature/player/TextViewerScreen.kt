@@ -1029,15 +1029,19 @@ internal fun prettyPrintJson(raw: String): String = runCatching {
     }
 }.getOrDefault(raw)
 
+private val JSON_TOKEN_REGEX = Regex(
+    """("(?:\\.|[^"\\])*")\s*:|("(?:\\.|[^"\\])*")|(\b-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\btrue\b|\bfalse\b|\bnull\b)""",
+)
+private val INLINE_MARKDOWN_REGEX = Regex("""(\*\*[^*]+\*\*|`[^`]+`)""")
+
 private fun highlightJsonText(
     pretty: String,
     keyColor: Color,
     stringColor: Color,
     numberColor: Color,
 ): AnnotatedString = buildAnnotatedString {
-    val tokenRegex = Regex("""("(?:\\.|[^"\\])*")\s*:|("(?:\\.|[^"\\])*")|(\b-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\btrue\b|\bfalse\b|\bnull\b)""")
     var cursor = 0
-    for (m in tokenRegex.findAll(pretty)) {
+    for (m in JSON_TOKEN_REGEX.findAll(pretty)) {
         if (m.range.first > cursor) append(pretty.substring(cursor, m.range.first))
         when {
             m.groups[1] != null -> {
@@ -1088,9 +1092,8 @@ private fun renderSimpleMarkdown(md: String): AnnotatedString = buildAnnotatedSt
 }
 
 private fun AnnotatedString.Builder.appendInlineMarkdown(line: String) {
-    val inlineRegex = Regex("""(\*\*[^*]+\*\*|`[^`]+`)""")
     var cursor = 0
-    for (m in inlineRegex.findAll(line)) {
+    for (m in INLINE_MARKDOWN_REGEX.findAll(line)) {
         if (m.range.first > cursor) append(line.substring(cursor, m.range.first))
         val tok = m.value
         if (tok.startsWith("**") && tok.endsWith("**") && tok.length >= 4) {

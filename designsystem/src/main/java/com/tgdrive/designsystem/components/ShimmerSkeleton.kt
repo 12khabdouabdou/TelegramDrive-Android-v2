@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -38,10 +40,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
+import com.tgdrive.designsystem.animation.rememberReducedMotion
 import com.tgdrive.designsystem.theme.TgShapes
 
 @Composable
 fun rememberShimmerProgress(): State<Float> {
+    if (rememberReducedMotion()) {
+        return remember { mutableFloatStateOf(Float.NaN) }
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
     return transition.animateFloat(
         initialValue = -1f,
@@ -73,9 +79,12 @@ fun Modifier.shimmerEffect(
     )
     onDrawBehind {
         drawRect(color = baseColor)
-        clipRect {
-            translate(left = progressState.value * width) {
-                drawRect(brush = highlightBrush)
+        val p = progressState.value
+        if (!p.isNaN()) {
+            clipRect {
+                translate(left = p * width) {
+                    drawRect(brush = highlightBrush)
+                }
             }
         }
     }

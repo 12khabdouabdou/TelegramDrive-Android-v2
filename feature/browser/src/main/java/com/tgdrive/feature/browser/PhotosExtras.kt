@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -401,7 +406,7 @@ internal fun MonthJumpSheet(
                 modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(months) { (label, count, anchor) ->
+                items(months, key = { (label, _, anchor) -> "$label:$anchor" }) { (label, count, anchor) ->
                     Surface(
                         shape = TgShapes.Large,
                         color = TgGlass.surfaceColor,
@@ -925,6 +930,8 @@ internal fun SimilarShotsDialog(
                                             val tf = remember(shot.thumbnailPath) {
                                                 shot.thumbnailPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
                                             }
+                                            val keepLabel = stringResource(R.string.photos_similar_keep_label)
+                                            val keepState = if (isKept) "Kept" else "Marked for trash"
                                             Box(
                                                 modifier = Modifier
                                                     .size(72.dp)
@@ -935,20 +942,28 @@ internal fun SimilarShotsDialog(
                                                         shape = TgShapes.Medium,
                                                     )
                                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                                    .clickable {
-                                                        keepKeys = if (isKept) {
-                                                            val othersKept = g.items.any { (it.chatId to it.messageId) != shotKey && (it.chatId to it.messageId) in keepKeys }
-                                                            if (othersKept) keepKeys - shotKey else keepKeys
-                                                        } else {
-                                                            keepKeys + shotKey
-                                                        }
-                                                    },
+                                                    .semantics {
+                                                        contentDescription = "${shot.fileName}, $keepLabel"
+                                                        stateDescription = keepState
+                                                    }
+                                                    .toggleable(
+                                                        value = isKept,
+                                                        role = Role.Checkbox,
+                                                        onValueChange = {
+                                                            keepKeys = if (isKept) {
+                                                                val othersKept = g.items.any { (it.chatId to it.messageId) != shotKey && (it.chatId to it.messageId) in keepKeys }
+                                                                if (othersKept) keepKeys - shotKey else keepKeys
+                                                            } else {
+                                                                keepKeys + shotKey
+                                                            }
+                                                        },
+                                                    ),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 if (tf != null) {
                                                     AsyncImage(
                                                         model = tf,
-                                                        contentDescription = shot.fileName,
+                                                        contentDescription = null,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
@@ -957,7 +972,7 @@ internal fun SimilarShotsDialog(
                                                 }
                                                 Icon(
                                                     imageVector = if (isKept) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                                                    contentDescription = stringResource(R.string.photos_similar_keep_label),
+                                                    contentDescription = null,
                                                     tint = if (isKept) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)

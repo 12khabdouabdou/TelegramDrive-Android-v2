@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -60,6 +62,17 @@ val FolderColorPalette: List<Int> = listOf(
     0xFF60A5FA.toInt(),
     0xFFE879F9.toInt(),
     0xFF06B6D4.toInt(),
+)
+
+val FolderColorNames: Map<Int, String> = mapOf(
+    0xFF38BDF8.toInt() to "Sky blue",
+    0xFF818CF8.toInt() to "Indigo",
+    0xFF34D399.toInt() to "Emerald",
+    0xFFFBBF24.toInt() to "Amber",
+    0xFFFB7185.toInt() to "Rose",
+    0xFF60A5FA.toInt() to "Blue",
+    0xFFE879F9.toInt() to "Fuchsia",
+    0xFF06B6D4.toInt() to "Cyan",
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -132,10 +145,12 @@ fun CreateFolderSheet(
                 FolderColorPalette.forEach { argb ->
                     val selected = state.color == argb
                     val swatchColor = Color(argb)
+                    val colorName = FolderColorNames[argb] ?: "Folder color"
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
+                            .semantics { contentDescription = colorName }
                             .selectable(
                                 selected = selected,
                                 enabled = !state.loading,

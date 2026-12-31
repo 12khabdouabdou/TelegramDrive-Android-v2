@@ -75,6 +75,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -1188,18 +1191,20 @@ fun SettingsScreen(
             var sliderBytes by remember(state.cacheLimitBytes) {
                 mutableFloatStateOf(state.cacheLimitBytes.toFloat())
             }
+            val cacheLimitLabel = stringResource(R.string.settings_cache_limit)
+            val cacheLimitValue = sliderBytes.toLong().toHumanSize()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.settings_cache_limit),
+                    text = cacheLimitLabel,
                     style = TgTypography.Display.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = sliderBytes.toLong().toHumanSize(),
+                    text = cacheLimitValue,
                     style = TgTypography.Mono,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
@@ -1214,24 +1219,32 @@ fun SettingsScreen(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
                 ),
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = cacheLimitLabel
+                        stateDescription = cacheLimitValue
+                    },
             )
             Spacer(Modifier.height(10.dp))
             var thumbSliderBytes by remember(state.thumbnailCacheLimitBytes) {
                 mutableFloatStateOf(state.thumbnailCacheLimitBytes.toFloat())
             }
+            val thumbLimitLabel = stringResource(R.string.settings_thumb_cache_limit)
+            val thumbLimitValue = thumbSliderBytes.toLong().toHumanSize()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.settings_thumb_cache_limit),
+                    text = thumbLimitLabel,
                     style = TgTypography.Display.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = thumbSliderBytes.toLong().toHumanSize(),
+                    text = thumbLimitValue,
                     style = TgTypography.Mono,
                     color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.Bold,
@@ -1246,7 +1259,13 @@ fun SettingsScreen(
                     thumbColor = MaterialTheme.colorScheme.secondary,
                     activeTrackColor = MaterialTheme.colorScheme.secondary,
                 ),
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = thumbLimitLabel
+                        stateDescription = thumbLimitValue
+                    },
             )
             Spacer(Modifier.height(6.dp))
             Row(

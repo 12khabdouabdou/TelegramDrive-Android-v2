@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +84,7 @@ import com.tgdrive.core.common.toHumanSize
 import com.tgdrive.core.db.entity.FolderEntity
 import com.tgdrive.core.download.BatchExportDraft
 import com.tgdrive.core.ui.BatchExportHost
+import com.tgdrive.core.ui.FolderColorNames
 import com.tgdrive.core.ui.FolderColorPalette
 import com.tgdrive.designsystem.components.AuroraFloatingActionButton
 import com.tgdrive.designsystem.components.AuroraIconTile
@@ -558,6 +561,7 @@ fun FoldersManagementScreen(
                             rowColors.forEach { hex ->
                                 val selected = folder.color == hex
                                 val swatchColor = Color(hex)
+                                val colorName = FolderColorNames[hex] ?: "Folder color"
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -570,6 +574,7 @@ fun FoldersManagementScreen(
                                                 Modifier
                                             },
                                         )
+                                        .semantics { contentDescription = colorName }
                                         .selectable(
                                             selected = selected,
                                             role = Role.RadioButton,

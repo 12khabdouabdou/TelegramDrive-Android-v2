@@ -81,10 +81,10 @@ object TgColors {
     val GlassBorderTopLight = Color(0xFFFFFFFF)
     val GlassBorderBottomLight = Color(0xFFCBD9EC)
     val LightCard = LightSurfaceContainer
-    val LightBorder = Color(0xFF94A3B8)
+    val LightBorder = Color(0xFF64748B)
     val LightTextPrimary = Color(0xFF0B1526)
     val LightTextMuted = Color(0xFF475569)
-    val LightPrimary = Color(0xFF0284C7)
+    val LightPrimary = Color(0xFF0369A1)
     val LightOnPrimary = Color(0xFFFFFFFF)
     val LightPrimaryContainer = Color(0xFFE0F2FE)
     val LightOnPrimaryContainer = Color(0xFF0C4A6E)
@@ -92,12 +92,19 @@ object TgColors {
     val LightOnSecondary = Color(0xFFFFFFFF)
     val LightSecondaryContainer = Color(0xFFE0E7FF)
     val LightOnSecondaryContainer = Color(0xFF312E81)
-    val LightTertiary = Color(0xFF059669)
+    val LightTertiary = Color(0xFF047857)
     val LightOnTertiary = Color(0xFFFFFFFF)
     val LightTertiaryContainer = Color(0xFFD1FAE5)
     val LightOnTertiaryContainer = Color(0xFF065F46)
-    val LightError = Color(0xFFDC2626)
+    val LightError = Color(0xFFB91C1C)
     val LightOnError = Color(0xFFFFFFFF)
     val LightErrorContainer = Color(0xFFFEE2E2)
     val LightOnErrorContainer = Color(0xFF991B1B)
+
+    // ── Theme-aware Warning tokens (WCAG AA on dark and light surfaces) ──
+    val WarningDark = Color(0xFFFBBF24)
+    val WarningLight = Color(0xFFB45309)
 }
+
+fun warningColor(darkTheme: Boolean): Color =
+    if (darkTheme) TgColors.WarningDark else TgColors.WarningLight

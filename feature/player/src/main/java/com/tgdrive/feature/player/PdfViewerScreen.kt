@@ -925,7 +925,7 @@ fun PdfViewerScreen(
                                     bottom = bottomNavPad + 88.dp,
                                 ),
                             ) {
-                                items(pageCount) { pageIndex ->
+                                items(pageCount, key = { it }) { pageIndex ->
                                     PdfPage(
                                         session = activeSession,
                                         path = path,
@@ -1105,7 +1105,7 @@ fun PdfViewerScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(validBookmarks) { bmPage ->
+                                items(validBookmarks, key = { it }) { bmPage ->
                                     EditorialPillChip(
                                         selected = bmPage == currentPage,
                                         onClick = {
