@@ -310,10 +310,11 @@ fun ZipBrowserScreen(
                 ),
             )
         },
-    ) { _ ->
+    ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 MidnightViewerTopBar(

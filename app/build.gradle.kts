@@ -125,6 +125,12 @@ android {
             isReturnDefaultValues = true
         }
     }
+
+    lint {
+        checkDependencies = true
+        abortOnError = true
+        baseline = file("lint-baseline.xml")
+    }
 }
 
 dependencies {

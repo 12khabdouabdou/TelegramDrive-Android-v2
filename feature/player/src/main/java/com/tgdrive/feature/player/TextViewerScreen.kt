@@ -316,8 +316,12 @@ fun TextViewerScreen(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = navPad)) },
-    ) { _ ->
-        Column(modifier = Modifier.fillMaxSize()) {
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
             var showOverflowMenu by remember { mutableStateOf(false) }
             val resolvedHeaderTitle = initialTitle?.takeIf { it.isNotBlank() }
                 ?: cachedEntry?.fileName

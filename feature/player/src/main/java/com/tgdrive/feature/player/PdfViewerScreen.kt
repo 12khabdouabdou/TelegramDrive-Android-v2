@@ -405,10 +405,11 @@ fun PdfViewerScreen(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = bottomNavPad)) },
-    ) { _ ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                .padding(innerPadding),
         ) {
             var showOverflowMenu by remember { mutableStateOf(false) }
             val currentLocalPath = localPath

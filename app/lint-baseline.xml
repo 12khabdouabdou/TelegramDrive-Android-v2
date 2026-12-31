@@ -1,0 +1,1644 @@
+<?xml version='1.0' encoding='utf-8'?>
+<issues format="6" by="lint 8.7.3" type="baseline" client="gradle" dependencies="true" name="AGP (8.7.3)" variant="all" version="8.7.3">
+
+    <issue id="ObsoleteLintCustomCheck" message="Library lint checks out of date;&#10;these checks **will be skipped**!&#10;&#10;Lint found an issue registry (`androidx.navigation.common.lint.NavigationCommonIssueRegistry`)&#10;which was compiled against an older version of lint&#10;than this one. This is usually fine, but not in this&#10;case; some basic verification shows that the lint&#10;check jar references (for example) the following API&#10;which is no longer valid in this version of lint:&#10;com.android.tools.lint.checks.infrastructure.LintDetectorTest#kotlin(java.lang.String): com.android.tools.lint.checks.infrastructure.TestFile&#10;(Referenced from androidx/navigation/lint/common/LintUtilKt.class)&#10;&#10;Therefore, this lint check library is **not** included&#10;in analysis. This affects the following lint checks:&#10;`EmptyNavDeepLink`,`WrongStartDestinationType`&#10;&#10;Recompile the checks against the latest version, or if&#10;this is a check bundled with a third-party library, see&#10;if there is a more recent version available.&#10;&#10;Version of Lint API this lint check is using is 14.&#10;The Lint API version currently running is 16 (8.7+).">
+        <location file="build/intermediates/lint-cache/lintReportDebug/migrated-jars/androidx.navigation.common.lint.NavigationCommonIssueRegistry-3d526261eadfd16f..jar" />
+    </issue>
+
+    <issue id="ObsoleteLintCustomCheck" message="Library lint checks out of date;&#10;these checks **will be skipped**!&#10;&#10;Lint found an issue registry (`androidx.navigation.compose.lint.NavigationComposeIssueRegistry`)&#10;which was compiled against an older version of lint&#10;than this one. This is usually fine, but not in this&#10;case; some basic verification shows that the lint&#10;check jar references (for example) the following API&#10;which is no longer valid in this version of lint:&#10;com.android.tools.lint.checks.infrastructure.LintDetectorTest#kotlin(java.lang.String): com.android.tools.lint.checks.infrastructure.TestFile&#10;(Referenced from androidx/navigation/lint/common/LintUtilKt.class)&#10;&#10;Therefore, this lint check library is **not** included&#10;in analysis. This affects the following lint checks:&#10;`ComposableDestinationInComposeScope`,`ComposableNavGraphInComposeScope`,`UnrememberedGetBackStackEntry`,`WrongStartDestinationType`&#10;&#10;Recompile the checks against the latest version, or if&#10;this is a check bundled with a third-party library, see&#10;if there is a more recent version available.&#10;&#10;Version of Lint API this lint check is using is 14.&#10;The Lint API version currently running is 16 (8.7+).">
+        <location file="build/intermediates/lint-cache/lintReportDebug/migrated-jars/androidx.navigation.compose.lint.NavigationComposeIssueRegistry-0eba33012d8b022c..jar" />
+    </issue>
+
+    <issue id="ObsoleteLintCustomCheck" message="Library lint checks out of date;&#10;these checks **will be skipped**!&#10;&#10;Lint found an issue registry (`androidx.navigation.runtime.lint.NavigationRuntimeIssueRegistry`)&#10;which was compiled against an older version of lint&#10;than this one. This is usually fine, but not in this&#10;case; some basic verification shows that the lint&#10;check jar references (for example) the following API&#10;which is no longer valid in this version of lint:&#10;com.android.tools.lint.checks.infrastructure.LintDetectorTest#kotlin(java.lang.String): com.android.tools.lint.checks.infrastructure.TestFile&#10;(Referenced from androidx/navigation/lint/common/LintUtilKt.class)&#10;&#10;Therefore, this lint check library is **not** included&#10;in analysis. This affects the following lint checks:&#10;`DeepLinkInActivityDestination`,`WrongStartDestinationType`,`WrongNavigateRouteType`&#10;&#10;Recompile the checks against the latest version, or if&#10;this is a check bundled with a third-party library, see&#10;if there is a more recent version available.&#10;&#10;Version of Lint API this lint check is using is 14.&#10;The Lint API version currently running is 16 (8.7+).">
+        <location file="build/intermediates/lint-cache/lintReportDebug/migrated-jars/androidx.navigation.runtime.lint.NavigationRuntimeIssueRegistry-b42dcf0e5b11d978..jar" />
+    </issue>
+
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="                prefs.edit().putString(KEY_CANARY, &quot;ok&quot;).commit()" errorLine2="                                                         ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/security/KeystoreHelper.kt" line="74" column="58" />
+    </issue>
+
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="                prefs.edit().putString(KEY_CANARY, &quot;ok&quot;).commit()" errorLine2="                                                         ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/security/KeystoreHelper.kt" line="87" column="58" />
+    </issue>
+
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="            editor.commit()" errorLine2="                   ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/security/KeystoreHelper.kt" line="172" column="20" />
+    </issue>
+
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="                editor.commit()" errorLine2="                       ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/security/KeystoreHelper.kt" line="187" column="24" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/common/BitmapUtils.kt" line="9" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/ui/DocumentScannerDialog.kt" line="13" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/ui/ImageCropRotateDialog.kt" line="7" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/download/ai/MediaAiIndexer.kt" line="10" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/autobackup/StagingManager.kt" line="7" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/download/UploadManager.kt" line="4" column="8" />
+    </issue>
+
+    <issue id="ExifInterface" message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead" errorLine1="import android.media.ExifInterface" errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/player/VideoPlayerViewModel.kt" line="7" column="8" />
+    </issue>
+
+    <issue id="InlinedApi" message="Field requires API level 30 (current min is 26): `android.media.ExifInterface#TAG_OFFSET_TIME_ORIGINAL`" errorLine1="            ExifInterface.TAG_OFFSET_TIME_ORIGINAL," errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/autobackup/StagingManager.kt" line="606" column="13" />
+    </issue>
+
+    <issue id="OldTargetApi" message="Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the `android.os.Build.VERSION_CODES` javadoc for details." errorLine1="        targetSdk = 35" errorLine2="        ~~~~~~~~~~~~~~">
+        <location file="build.gradle.kts" line="22" column="9" />
+    </issue>
+
+    <issue id="UnusedAttribute" message="Attribute `targetCellWidth` is only used in API level 31 and higher (current min is 26)" errorLine1="    android:targetCellWidth=&quot;4&quot;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/xml/widget_tgdrive_info.xml" line="5" column="5" />
+    </issue>
+
+    <issue id="UnusedAttribute" message="Attribute `targetCellHeight` is only used in API level 31 and higher (current min is 26)" errorLine1="    android:targetCellHeight=&quot;2&quot;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/xml/widget_tgdrive_info.xml" line="6" column="5" />
+    </issue>
+
+    <issue id="BatteryLife" message="Use of `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` violates the Play Store Content Policy regarding acceptable use cases, as described in https://developer.android.com/training/monitoring-device-state/doze-standby.html" errorLine1="    val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)" errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/autobackup/AutoBackupScreen.kt" line="1684" column="40" />
+    </issue>
+
+    <issue id="PictureInPictureIssue" message="An activity in this app supports picture-in-picture and the targetSdkVersion is 31 or above; it is therefore strongly recommended to call both `setAutoEnterEnabled(true)` and `setSourceRectHint(...)`" errorLine1="    &lt;application" errorLine2="     ~~~~~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="49" column="6" />
+    </issue>
+
+    <issue id="SelectedPhotoAccess" message="Your app is currently not handling Selected Photos Access introduced in Android 14+" errorLine1="    &lt;uses-permission android:name=&quot;android.permission.READ_MEDIA_IMAGES&quot; /&gt;" errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="16" column="36" />
+    </issue>
+
+    <issue id="SelectedPhotoAccess" message="Your app is currently not handling Selected Photos Access introduced in Android 14+" errorLine1="    &lt;uses-permission android:name=&quot;android.permission.READ_MEDIA_VIDEO&quot; /&gt;" errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/AndroidManifest.xml" line="17" column="36" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.application than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.application than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.application than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.library than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.library than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="AndroidGradlePluginVersion" message="A newer version of com.android.library than 8.7.3 is available: 9.5.3" errorLine1="agp = &quot;8.7.3&quot;" errorLine2="      ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="2" column="7" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.sqlite:sqlite than 2.4.0 is available: 2.7.1" errorLine1="    api(&quot;androidx.sqlite:sqlite:2.4.0&quot;)" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="build.gradle.kts" line="39" column="9" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.sqlite:sqlite-framework than 2.4.0 is available: 2.7.1" errorLine1="    api(&quot;androidx.sqlite:sqlite-framework:2.4.0&quot;)" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="build.gradle.kts" line="40" column="9" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-navigation-compose than 1.2.0 is available: 1.4.0" errorLine1="hiltNavCompose = &quot;1.2.0&quot;" errorLine2="                 ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="6" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-navigation-compose than 1.2.0 is available: 1.4.0" errorLine1="hiltNavCompose = &quot;1.2.0&quot;" errorLine2="                 ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="6" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-navigation-compose than 1.2.0 is available: 1.4.0" errorLine1="hiltNavCompose = &quot;1.2.0&quot;" errorLine2="                 ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="6" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-compiler than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-compiler than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-compiler than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-work than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-work than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.hilt:hilt-work than 1.2.0 is available: 1.4.0" errorLine1="hiltWork = &quot;1.2.0&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="7" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose:compose-bom than 2024.09.03 is available: 2026.12.00" errorLine1="composeBom = &quot;2024.09.03&quot;" errorLine2="             ~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="8" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose:compose-bom than 2024.09.03 is available: 2026.12.00" errorLine1="composeBom = &quot;2024.09.03&quot;" errorLine2="             ~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="8" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose:compose-bom than 2024.09.03 is available: 2026.12.00" errorLine1="composeBom = &quot;2024.09.03&quot;" errorLine2="             ~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="8" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.activity:activity-compose than 1.9.2 is available: 1.13.1" errorLine1="activityCompose = &quot;1.9.2&quot;" errorLine2="                  ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="9" column="19" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.activity:activity-compose than 1.9.2 is available: 1.13.1" errorLine1="activityCompose = &quot;1.9.2&quot;" errorLine2="                  ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="9" column="19" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.activity:activity-compose than 1.9.2 is available: 1.13.1" errorLine1="activityCompose = &quot;1.9.2&quot;" errorLine2="                  ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="9" column="19" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-viewmodel-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-viewmodel-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.lifecycle:lifecycle-viewmodel-compose than 2.8.6 is available: 2.11.1" errorLine1="lifecycle = &quot;2.8.6&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="10" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.navigation:navigation-compose than 2.8.1 is available: 2.10.2" errorLine1="navCompose = &quot;2.8.1&quot;" errorLine2="             ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="11" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.navigation:navigation-compose than 2.8.1 is available: 2.10.2" errorLine1="navCompose = &quot;2.8.1&quot;" errorLine2="             ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="11" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.navigation:navigation-compose than 2.8.1 is available: 2.10.2" errorLine1="navCompose = &quot;2.8.1&quot;" errorLine2="             ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="11" column="14" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-compiler than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-compiler than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-compiler than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-ktx than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-ktx than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-ktx than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-runtime than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-runtime than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-runtime than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-testing than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-testing than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.room:room-testing than 2.7.0 is available: 2.8.5" errorLine1="room = &quot;2.7.0&quot;" errorLine2="       ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="13" column="8" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore-preferences than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore-preferences than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.datastore:datastore-preferences than 1.1.1 is available: 1.3.0" errorLine1="datastore = &quot;1.1.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="14" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-runtime-ktx than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-runtime-ktx than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-runtime-ktx than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-testing than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-testing than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.work:work-testing than 2.10.0 is available: 2.12.0" errorLine1="workManager = &quot;2.10.0&quot;" errorLine2="              ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="15" column="15" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-common than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-common than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-common than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-exoplayer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-exoplayer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-exoplayer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-transformer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-transformer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-transformer than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-ui than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-ui than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.media3:media3-ui than 1.4.1 is available: 1.11.2" errorLine1="exoplayer = &quot;1.4.1&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="17" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.security:security-crypto than 1.1.0-alpha06 is available: 1.1.0" errorLine1="securityCrypto = &quot;1.1.0-alpha06&quot;" errorLine2="                 ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="21" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.security:security-crypto than 1.1.0-alpha06 is available: 1.1.0" errorLine1="securityCrypto = &quot;1.1.0-alpha06&quot;" errorLine2="                 ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="21" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.security:security-crypto than 1.1.0-alpha06 is available: 1.1.0" errorLine1="securityCrypto = &quot;1.1.0-alpha06&quot;" errorLine2="                 ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="21" column="18" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.biometric:biometric than 1.2.0-alpha05 is available: 1.4.0" errorLine1="biometric = &quot;1.2.0-alpha05&quot;" errorLine2="            ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="22" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.biometric:biometric than 1.2.0-alpha05 is available: 1.4.0" errorLine1="biometric = &quot;1.2.0-alpha05&quot;" errorLine2="            ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="22" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.biometric:biometric than 1.2.0-alpha05 is available: 1.4.0" errorLine1="biometric = &quot;1.2.0-alpha05&quot;" errorLine2="            ~~~~~~~~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="22" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.documentfile:documentfile than 1.0.1 is available: 1.1.0" errorLine1="documentfile = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="23" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.documentfile:documentfile than 1.0.1 is available: 1.1.0" errorLine1="documentfile = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="23" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.documentfile:documentfile than 1.0.1 is available: 1.1.0" errorLine1="documentfile = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="23" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-ktx than 1.13.1 is available: 1.20.0" errorLine1="coreKtx = &quot;1.13.1&quot;" errorLine2="          ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="30" column="11" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-ktx than 1.13.1 is available: 1.20.0" errorLine1="coreKtx = &quot;1.13.1&quot;" errorLine2="          ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="30" column="11" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-ktx than 1.13.1 is available: 1.20.0" errorLine1="coreKtx = &quot;1.13.1&quot;" errorLine2="          ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="30" column="11" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-splashscreen than 1.0.1 is available: 1.2.0" errorLine1="splashscreen = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="32" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-splashscreen than 1.0.1 is available: 1.2.0" errorLine1="splashscreen = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="32" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.core:core-splashscreen than 1.0.1 is available: 1.2.0" errorLine1="splashscreen = &quot;1.0.1&quot;" errorLine2="               ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="32" column="16" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.appcompat:appcompat than 1.7.0 is available: 1.8.0" errorLine1="appcompat = &quot;1.7.0&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="33" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.appcompat:appcompat than 1.7.0 is available: 1.8.0" errorLine1="appcompat = &quot;1.7.0&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="33" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.appcompat:appcompat than 1.7.0 is available: 1.8.0" errorLine1="appcompat = &quot;1.7.0&quot;" errorLine2="            ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="33" column="13" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of com.google.android.material:material than 1.12.0 is available: 1.14.0" errorLine1="material = &quot;1.12.0&quot;" errorLine2="           ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="34" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of com.google.android.material:material than 1.12.0 is available: 1.14.0" errorLine1="material = &quot;1.12.0&quot;" errorLine2="           ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="34" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of com.google.android.material:material than 1.12.0 is available: 1.14.0" errorLine1="material = &quot;1.12.0&quot;" errorLine2="           ~~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="34" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test:core than 1.6.1 is available: 1.7.0" errorLine1="androidxTestCore = &quot;1.6.1&quot;" errorLine2="                   ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="37" column="20" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test:core than 1.6.1 is available: 1.7.0" errorLine1="androidxTestCore = &quot;1.6.1&quot;" errorLine2="                   ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="37" column="20" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test:core than 1.6.1 is available: 1.7.0" errorLine1="androidxTestCore = &quot;1.6.1&quot;" errorLine2="                   ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="37" column="20" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0" errorLine1="androidxJunit = &quot;1.2.1&quot;" errorLine2="                ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="38" column="17" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0" errorLine1="androidxJunit = &quot;1.2.1&quot;" errorLine2="                ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="38" column="17" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0" errorLine1="androidxJunit = &quot;1.2.1&quot;" errorLine2="                ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="38" column="17" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0" errorLine1="espresso = &quot;3.6.1&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="39" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0" errorLine1="espresso = &quot;3.6.1&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="39" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0" errorLine1="espresso = &quot;3.6.1&quot;" errorLine2="           ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="39" column="12" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose.ui:ui-test-manifest than 1.7.3 is available: 1.13.1" errorLine1="composeUiTestManifest = &quot;1.7.3&quot;" errorLine2="                        ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="40" column="25" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose.ui:ui-test-manifest than 1.7.3 is available: 1.13.1" errorLine1="composeUiTestManifest = &quot;1.7.3&quot;" errorLine2="                        ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="40" column="25" />
+    </issue>
+
+    <issue id="GradleDependency" message="A newer version of androidx.compose.ui:ui-test-manifest than 1.7.3 is available: 1.13.1" errorLine1="composeUiTestManifest = &quot;1.7.3&quot;" errorLine2="                        ~~~~~~~">
+        <location file="../gradle/libs.versions.toml" line="40" column="25" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/browser/FolderChromeComponents.kt" line="277" column="5" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/ui/InlineVideoPlayerView.kt" line="56" column="5" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/ui/MediaGalleryViewer.kt" line="59" column="5" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="fun OfflineBanner(visible: Boolean, queuedOps: Int = 0, modifier: Modifier = Modifier) {" errorLine2="                                                        ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/designsystem/components/OfflineBanner.kt" line="33" column="57" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/designsystem/components/ShimmerSkeleton.kt" line="109" column="5" />
+    </issue>
+
+    <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/designsystem/components/ShimmerSkeleton.kt" line="164" column="5" />
+    </issue>
+
+    <issue id="ProduceStateDoesNotAssignValue" message="produceState calls should assign `value` inside the producer lambda" errorLine1="    val summary by produceState&lt;HygieneSummary?&gt;(initialValue = null, key1 = media) {" errorLine2="                   ~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/browser/LibraryHygieneScreen.kt" line="95" column="20" />
+    </issue>
+
+    <issue id="ProduceStateDoesNotAssignValue" message="produceState calls should assign `value` inside the producer lambda" errorLine1="    val markdownParagraphs by produceState&lt;List&lt;AnnotatedString&gt;&gt;(" errorLine2="                              ~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/player/TextViewerScreen.kt" line="245" column="31" />
+    </issue>
+
+    <issue id="ProduceStateDoesNotAssignValue" message="produceState calls should assign `value` inside the producer lambda" errorLine1="    val prettyJsonLines by produceState&lt;List&lt;AnnotatedString&gt;&gt;(" errorLine2="                           ~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/player/TextViewerScreen.kt" line="263" column="28" />
+    </issue>
+
+    <issue id="Typos" message="Did you mean &quot;TGE!&quot; instead of &quot;TGE1&quot;?" errorLine1="    &lt;string name=&quot;decrypt_legacy_vault_unsupported&quot;&gt;This file was encrypted with the removed Device Vault Key (TGE1) format and cannot be decrypted with a passphrase.&lt;/string&gt;" errorLine2="                                                                                                               ^">
+        <location file="src/main/res/values/strings.xml" line="53" column="112" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;operations&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;ds_offline_queued_many&quot;&gt;%1$d operations queued — will resume when back online&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="6" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;results&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_search_results_many&quot;&gt;%1$d results&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="13" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;attempts&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;auth_code_attempts_remaining&quot;&gt;%1$d attempts remaining&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="14" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;upload_zip_preview_summary&quot;&gt;%1$d file(s) · %2$s · ~%3$d part(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="18" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_storage_summary&quot;&gt;%1$s cached · %2$d files · Unlimited via Telegram&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="24" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_running&quot;&gt;Backing up %1$d of %2$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="27" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_success&quot;&gt;Backup complete: %1$d uploaded, %2$d skipped&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="28" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_partial&quot;&gt;Backup partially failed: %1$d uploaded, %2$d failed&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="29" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;upload_review_title&quot;&gt;Upload %1$d file(s) · %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="35" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_status_count&quot;&gt;%1$d uploaded · %2$d skipped · %3$d scanned&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="37" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;share_upload_title_many&quot;&gt;Upload %1$d files?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="40" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;share_upload_body_many&quot;&gt;Upload %1$d files to Saved Messages?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="42" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;match&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;player_text_matches&quot;&gt;%d match(es)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="43" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_running&quot;&gt;Backing up %1$d of %2$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="44" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_selected_count&quot;&gt;%1$d selected&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="45" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_success&quot;&gt;Backup complete: %1$d uploaded, %2$d skipped&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="45" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;notif_backup_partial&quot;&gt;Backup partially failed: %1$d uploaded, %2$d failed&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="46" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;failed&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;transfers_export_failed_summary&quot;&gt;%1$d failed · %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="62" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;settings_cache_pins_desc&quot;&gt;%1$d file(s) · preserved when clearing temporary cache&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="65" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_delete_confirm_title_many&quot;&gt;Delete %1$d files?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="65" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_delete_confirm_body_many&quot;&gt;Delete %1$d selected files permanently from Telegram? This cannot be undone.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="67" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_phase_scanning_sub&quot;&gt;Folder %1$d / %2$d · %3$d files found&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="68" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;local&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_phase_diffing_sub&quot;&gt;Checking %1$d local files against Telegram&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="70" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;active&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;transfers_summary_active_items&quot;&gt;%1$d active · %2$s / %3$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="71" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_phase_finalizing_sub&quot;&gt;%1$d uploaded · %2$d skipped · %3$d total&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="74" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_phase_done_sub&quot;&gt;%1$d uploaded · %2$d skipped · %3$d failed&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="77" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;uploaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_phase_cancelled_sub&quot;&gt;%1$d of %2$d uploaded before cancel&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="79" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;temporary&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;settings_passvault_wiped_count&quot;&gt;Removed %1$d temporary decrypted item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="97" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;free_up_space_summary&quot;&gt;%1$d file(s) safely backed up · %2$s reclaimable&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="100" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;free_up_space_done&quot;&gt;Freed %1$s (%2$d file(s))&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="102" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;cached&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;settings_passvault_temp_stats&quot;&gt;%1$d cached item(s) · %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="105" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_files_count&quot;&gt;%1$d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="106" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;free_up_space_confirm_msg&quot;&gt;%1$d file(s) (%2$s) will be removed from your device storage. Your cloud copies on Telegram remain safe.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="106" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;subfolder&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_subfolders_count&quot;&gt;%1$d subfolder(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="107" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;encrypted&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_encrypted_count&quot;&gt;%1$d encrypted&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="108" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;backed&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_folder_synced_count&quot;&gt;%1$d backed up&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="111" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;pending&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_folder_pending_count&quot;&gt;%1$d pending (%2$s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="112" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;locked&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;settings_access_lock_vault_desc&quot;&gt;Require password or fingerprint every time Private Vault is opened (%1$d locked folders)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="123" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_summary_counts&quot;&gt;%1$d files · %2$d folders · %3$d starred&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="130" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_count_of&quot;&gt;%1$d of %2$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="131" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_result_summary&quot;&gt;Saved %1$d of %2$d file(s) to %3$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="136" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_result_decrypted_note&quot;&gt;%1$d file(s) decrypted with original filenames&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="137" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;failed&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;batch_export_retry_failed&quot;&gt;Retry %1$d failed&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="138" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;group&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_dedup_summary&quot;&gt;%1$d group(s) · %2$d total copies&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="139" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;failed&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_retry_failed_action&quot;&gt;Retry %1$d failed file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="142" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_backup_summary&quot;&gt;%1$d file(s) synced&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="142" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_legend_format&quot;&gt;%1$s: %2$s · %3$d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="146" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_folder_subtitle&quot;&gt;%1$d files · last %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="147" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_folder_subtitle_no_date&quot;&gt;%1$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="148" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;entries&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_browser_entries_count&quot;&gt;%1$d entries&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="152" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;free_up_space_skipped_modified&quot;&gt;Skipped %1$d file(s) modified after backup&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="153" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;items&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_browser_folder_items&quot;&gt;%1$d items&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="175" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_failed_summary_title&quot;&gt;%1$d file(s) failed in last run&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="176" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;blocked&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;player_html_blocked_count&quot;&gt;%d blocked&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="182" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_files_bytes&quot;&gt;%1$d files · %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="182" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;missing&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;player_html_missing_count&quot;&gt;%d missing&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="183" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;failed&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;backup_failed_suffix&quot;&gt;%1$d failed&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="185" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;duplicate&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;analytics_dedup_dialog_delete_n&quot;&gt;Delete %d duplicate(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="189" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;part&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;folder_zip_manifest_uploaded&quot;&gt;Uploaded %1$d part(s) with manifest&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="193" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;trash_empty_confirm_msg&quot;&gt;All %1$d item(s) will be permanently deleted from Telegram. This cannot be undone.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="217" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;stroke&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;editor_strokes_count&quot;&gt;%d stroke(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="217" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;trash_moved_snackbar&quot;&gt;Moved %1$d item(s) to Trash&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="219" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;folders_trash_count&quot;&gt;%1$d item(s) · 30-day recovery&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="222" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_selected_count&quot;&gt;%1$d selected&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="236" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_browser_extracted_all_done&quot;&gt;Extracted %1$d file(s) to Downloads&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="284" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;encrypted&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_title&quot;&gt;Decrypt %1$d encrypted file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="288" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_done&quot;&gt;Decrypted %1$d file(s) to Downloads&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="293" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_partial&quot;&gt;Decrypted %1$d of %2$d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="294" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;encrypted&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_items_count&quot;&gt;%1$d encrypted item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="309" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;search_index_ai_banner&quot;&gt;%1$d file(s) ready for on-device OCR &amp;amp; AI search&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="335" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;encrypted&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_index_ai_banner&quot;&gt;%1$d encrypted item(s) ready for local-only AI search indexing&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="345" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_album_count&quot;&gt;%1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="357" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_added_to_album&quot;&gt;Added %1$d item(s) to album&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="366" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_removed_from_album&quot;&gt;Removed %1$d item(s) from album&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="367" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;photo&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_places_found&quot;&gt;Found GPS coordinates on %1$d photo(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="372" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_saved_downloads&quot;&gt;Saved %1$d item(s) to Downloads&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="382" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_moved_folder&quot;&gt;Moved %1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="384" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;burst&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_similar_summary&quot;&gt;Found %1$d burst group(s) with %2$d extra duplicate(s). Keeping the newest shot in each group:&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="390" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_unhidden_count&quot;&gt;Unhidden %1$d item(s) to folders&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="401" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_subfolder_items&quot;&gt;%1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="404" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;volumes&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_split_banner_title&quot;&gt;Multi-part archive (%1$d volumes detected)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="408" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;downloaded&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_split_banner_progress&quot;&gt;Merging parts (%1$d / %2$d downloaded)…&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="409" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;volumes&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;zip_split_merged_done&quot;&gt;Merged %1$d volumes — browse full archive&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="411" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;characters&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;access_lock_password_short&quot;&gt;Use at least %1$d characters&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="441" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_subfolder_delete_desc&quot;&gt;Contains %1$d file(s) and %2$d nested subfolder(s). Choose how to delete:&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="458" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;trash_selected_count&quot;&gt;%1$d selected&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="497" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_moved_to_vault&quot;&gt;Moved %1$d item(s) to Private Vault&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="507" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;extra&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_similar_trash_selected&quot;&gt;Move %1$d extra(s) to Trash&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="509" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_downloading_count&quot;&gt;Downloading %1$d item(s)…&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="513" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;photos&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;places_in_view_zoom&quot;&gt;%1$d photos in view · z%2$d&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="549" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;photos&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;people_photo_count&quot;&gt;%d photos&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="594" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;forward_inbox_status&quot;&gt;Saved Messages #hashtag inbox routed %d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="606" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;File&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;forward_copy_count&quot;&gt;Copy %d File(s) to Drive&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="608" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;trash_delete_selected_confirm_title&quot;&gt;Delete %1$d item(s) permanently?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="616" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;trash_delete_selected_confirm_msg&quot;&gt;These %1$d item(s) will be permanently deleted from Telegram. This cannot be undone.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="617" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;vault&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_delete_selected_confirm_title&quot;&gt;Move %1$d vault item(s) to Trash?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="627" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_deleted_count&quot;&gt;Moved %1$d item(s) to Trash&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="629" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_download_enqueued_count&quot;&gt;Started downloading %1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="630" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;more&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_uploads_more&quot;&gt;+%1$d more uploads — tap to open Transfers&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="639" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;folders_storage_breakdown_summary&quot;&gt;%1$s across %2$d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="642" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;folders_count_size_subtitle&quot;&gt;%1$d file(s) · %2$s&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="643" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;folders_saved_count_size_subtitle&quot;&gt;%1$d file(s) · %2$s · Sync files here directly&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="644" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_starred_count&quot;&gt;Updated starred status for %1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="645" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;browser_pinned_offline_count&quot;&gt;Updated offline pin for %1$d item(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="646" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;item&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;hygiene_trash_confirm_title&quot;&gt;Move %1$d item(s) to Trash?&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="649" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;selected&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;hygiene_trash_confirm_body&quot;&gt;Move %1$d selected item(s) (%2$s) to Trash? You can undo right after or restore within 30 days.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="650" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;col&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_zoom_hud_cols&quot;&gt;%1$s · %2$d col&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="651" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;columns&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;photos_grid_hud_cols&quot;&gt;%1$d columns&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="652" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;places&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;places_cluster_badge&quot;&gt;%1$d places (%2$d)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="664" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;photo&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;people_merge_confirm_body&quot;&gt;All %1$d photo(s) labeled \&quot;%2$s\&quot; will be combined into \&quot;%3$s\&quot;.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="667" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;smart_rules_preview_matches&quot;&gt;Matches %1$d file(s) in your library&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="677" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;smart_rules_run_applied&quot;&gt;Applied \&quot;%1$s\&quot; to %2$d file(s)&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="688" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;file&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;smart_rules_inbox_routed&quot;&gt;Routed %1$d file(s) from Saved Messages #hashtags&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="690" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;photo&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;people_scan_indexed&quot;&gt;Indexed %1$d photo(s) for People &amp;amp; Hygiene&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="693" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;home_cat_files_count&quot;&gt;%1$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="719" column="5" />
+    </issue>
+
+    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;encrypted&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;vault_gallery_quick_desc&quot;&gt;Browse %1$d encrypted photo(s) strictly in memory&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="724" column="5" />
+    </issue>
+
+    <issue id="ChromeOsAbiSupport" message="Missing x86_64 ABI support for ChromeOS" errorLine1="            include(&quot;arm64-v8a&quot;)" errorLine2="                    ~~~~~~~~~~~">
+        <location file="build.gradle.kts" line="38" column="21" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="Unnecessary; SDK_INT is always &gt;= 26" errorLine1="        if (Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.N) {" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/audio/AudioPlaybackService.kt" line="43" column="13" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="Unnecessary; SDK_INT is never &lt; 26" errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) return" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/app/boot/NotificationChannels.kt" line="25" column="13" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="Unnecessary; SDK_INT is always &gt;= 26" errorLine1="        Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.O &amp;&amp;" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/common/pip/PipController.kt" line="57" column="9" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="Unnecessary; SDK_INT is never &lt; 26" errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) return" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/common/pip/PipController.kt" line="67" column="13" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="Unnecessary; SDK_INT is never &lt; 26" errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.N) return false" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/common/pip/PipController.kt" line="89" column="13" />
+    </issue>
+
+    <issue id="ObsoleteSdkInt" message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
+        <location file="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+
+    <issue id="AutoboxingStateCreation" message="Prefer `mutableIntStateOf` instead of `mutableStateOf`" errorLine1="    var pinnedCount by remember { mutableStateOf(0) }" errorLine2="                                  ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/settings/CacheSettingsScreen.kt" line="79" column="35" />
+    </issue>
+
+    <issue id="AutoboxingStateCreation" message="Prefer `mutableIntStateOf` instead of `mutableStateOf`" errorLine1="    var cropMarginPct by rememberSaveable { mutableStateOf(0) }" errorLine2="                                            ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/ui/DocumentScannerDialog.kt" line="133" column="45" />
+    </issue>
+
+    <issue id="AutoboxingStateCreation" message="Prefer `mutableLongStateOf` instead of `mutableStateOf`" errorLine1="    var durationMs by remember(sourcePath) { mutableStateOf(0L) }" errorLine2="                                             ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/player/MediaEditorSheet.kt" line="609" column="46" />
+    </issue>
+
+    <issue id="AutoboxingStateCreation" message="Prefer `mutableIntStateOf` instead of `mutableStateOf`" errorLine1="    var imageViewerInitialIndex by remember { mutableStateOf(0) }" errorLine2="                                              ~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/browser/ZipBrowserScreen.kt" line="196" column="47" />
+    </issue>
+
+    <issue id="FrequentlyChangedStateReadInComposition" message="Frequently changing state should not be directly read in composable function" errorLine1="        (gridState.firstVisibleItemIndex.toFloat() / (itemCount - 1).coerceAtLeast(1).toFloat())" errorLine2="         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/browser/MediaGridGestures.kt" line="216" column="10" />
+    </issue>
+
+    <issue id="FrequentlyChangedStateReadInComposition" message="Frequently changing state should not be directly read in composable function" errorLine1="    LaunchedEffect(gridState.firstVisibleItemIndex, sectionAnchorList, totalTimelineItems, scrubberDragging) {" errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/browser/PhotosTimelineScreen.kt" line="271" column="20" />
+    </issue>
+
+    <issue id="NestedWeights" message="Nested weights are bad for performance" errorLine1="            android:layout_weight=&quot;1&quot;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/layout/widget_tgdrive_quick.xml" line="46" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.bg_surface` appears to be unused" errorLine1="    &lt;color name=&quot;bg_surface&quot;&gt;#FF101829&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="5" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.bg_card` appears to be unused" errorLine1="    &lt;color name=&quot;bg_card&quot;&gt;#FF172236&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="6" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.accent_blue` appears to be unused" errorLine1="    &lt;color name=&quot;accent_blue&quot;&gt;#FF38BDF8&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="7" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.accent_indigo` appears to be unused" errorLine1="    &lt;color name=&quot;accent_indigo&quot;&gt;#FF818CF8&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="8" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.accent_teal` appears to be unused" errorLine1="    &lt;color name=&quot;accent_teal&quot;&gt;#FF34D399&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="9" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.accent_amber` appears to be unused" errorLine1="    &lt;color name=&quot;accent_amber&quot;&gt;#FFFBBF24&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="10" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.accent_red` appears to be unused" errorLine1="    &lt;color name=&quot;accent_red&quot;&gt;#FFF87171&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="11" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.text_primary` appears to be unused" errorLine1="    &lt;color name=&quot;text_primary&quot;&gt;#FFF1F5F9&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="12" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.color.text_muted` appears to be unused" errorLine1="    &lt;color name=&quot;text_muted&quot;&gt;#FF94A3B8&lt;/color&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/colors.xml" line="13" column="12" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.drawable.splash_background` appears to be unused" errorLine1="&lt;layer-list xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;&gt;" errorLine2="^">
+        <location file="src/main/res/drawable/splash_background.xml" line="2" column="1" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.placeholder` appears to be unused" errorLine1="    &lt;string name=&quot;placeholder&quot;&gt;placeholder&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location file="../designsystem/src/main/res/values/strings.xml" line="3" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_enable` appears to be unused" errorLine1="    &lt;string name=&quot;backup_enable&quot;&gt;Enable AutoBackup&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="5" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.transfers_tab_active` appears to be unused" errorLine1="    &lt;string name=&quot;transfers_tab_active&quot;&gt;Active&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/download/src/main/res/values/strings.xml" line="5" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.transfers_tab_completed` appears to be unused" errorLine1="    &lt;string name=&quot;transfers_tab_completed&quot;&gt;Completed&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/download/src/main/res/values/strings.xml" line="6" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.tab_settings` appears to be unused" errorLine1="    &lt;string name=&quot;tab_settings&quot;&gt;Settings&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="10" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.auth_code_subtitle` appears to be unused" errorLine1="    &lt;string name=&quot;auth_code_subtitle&quot;&gt;We sent a login code to %1$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/auth/src/main/res/values/strings.xml" line="12" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_image_desc` appears to be unused" errorLine1="    &lt;string name=&quot;player_image_desc&quot;&gt;Image viewer&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="14" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.auth_code_wrong` appears to be unused" errorLine1="    &lt;string name=&quot;auth_code_wrong&quot;&gt;Wrong code&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/auth/src/main/res/values/strings.xml" line="16" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_conflict` appears to be unused" errorLine1="    &lt;string name=&quot;backup_conflict&quot;&gt;Conflict strategy&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="19" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_conflict_skip` appears to be unused" errorLine1="    &lt;string name=&quot;backup_conflict_skip&quot;&gt;Skip duplicates&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="20" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_video_speed` appears to be unused" errorLine1="    &lt;string name=&quot;player_video_speed&quot;&gt;Speed&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="20" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.auth_password_wrong` appears to be unused" errorLine1="    &lt;string name=&quot;auth_password_wrong&quot;&gt;Wrong password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/auth/src/main/res/values/strings.xml" line="21" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_conflict_overwrite` appears to be unused" errorLine1="    &lt;string name=&quot;backup_conflict_overwrite&quot;&gt;Rename with timestamp&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="21" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.action_resume` appears to be unused" errorLine1="    &lt;string name=&quot;action_resume&quot;&gt;Resume&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="22" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_history_view` appears to be unused" errorLine1="    &lt;string name=&quot;backup_history_view&quot;&gt;View sync log&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="27" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_pause` appears to be unused" errorLine1="    &lt;string name=&quot;backup_pause&quot;&gt;Pause&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="29" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_resume` appears to be unused" errorLine1="    &lt;string name=&quot;backup_resume&quot;&gt;Resume&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="30" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.auth_error_generic` appears to be unused" errorLine1="    &lt;string name=&quot;auth_error_generic&quot;&gt;Login failed: %1$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/auth/src/main/res/values/strings.xml" line="31" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.auth_error_dismiss` appears to be unused" errorLine1="    &lt;string name=&quot;auth_error_dismiss&quot;&gt;Dismiss error&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/auth/src/main/res/values/strings.xml" line="32" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_channel_size_subtitle` appears to be unused" errorLine1="    &lt;string name=&quot;browser_channel_size_subtitle&quot;&gt;%1$s · Telegram channel&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="33" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.action_resume` appears to be unused" errorLine1="    &lt;string name=&quot;action_resume&quot;&gt;Resume&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="41" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_pull_to_refresh` appears to be unused" errorLine1="    &lt;string name=&quot;browser_pull_to_refresh&quot;&gt;Pull to refresh&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="43" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_loading` appears to be unused" errorLine1="    &lt;string name=&quot;browser_loading&quot;&gt;Loading…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="44" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_zip_password_label` appears to be unused" errorLine1="    &lt;string name=&quot;share_zip_password_label&quot;&gt;Encryption password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="46" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_encrypt_vault_key` appears to be unused" errorLine1="    &lt;string name=&quot;share_encrypt_vault_key&quot;&gt;PassVault passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="48" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.transfers_filter_failed` appears to be unused" errorLine1="    &lt;string name=&quot;transfers_filter_failed&quot;&gt;Failed&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/download/src/main/res/values/strings.xml" line="48" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_encrypt_custom_password` appears to be unused" errorLine1="    &lt;string name=&quot;share_encrypt_custom_password&quot;&gt;Custom password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="49" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_save_as_passvault` appears to be unused" errorLine1="    &lt;string name=&quot;share_save_as_passvault&quot;&gt;Save as my PassVault passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="50" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_wifi_only` appears to be unused" errorLine1="    &lt;string name=&quot;share_wifi_only&quot;&gt;Upload over Wi-Fi only&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="51" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_permission_lost` appears to be unused" errorLine1="    &lt;string name=&quot;backup_permission_lost&quot;&gt;Permission lost — tap Add folder to re-grant access&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="52" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_comp_smart` appears to be unused" errorLine1="    &lt;string name=&quot;share_comp_smart&quot;&gt;Smart&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="53" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_comp_store` appears to be unused" errorLine1="    &lt;string name=&quot;share_comp_store&quot;&gt;Store&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="54" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_comp_deflate` appears to be unused" errorLine1="    &lt;string name=&quot;share_comp_deflate&quot;&gt;Deflate&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="55" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_delete_confirm_title_one` appears to be unused" errorLine1="    &lt;string name=&quot;browser_delete_confirm_title_one&quot;&gt;Delete file?&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="64" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_delete_confirm_title_many` appears to be unused" errorLine1="    &lt;string name=&quot;browser_delete_confirm_title_many&quot;&gt;Delete %1$d files?&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="65" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_delete_confirm_body_one` appears to be unused" errorLine1="    &lt;string name=&quot;browser_delete_confirm_body_one&quot;&gt;Delete \&quot;%1$s\&quot; permanently from Telegram? This cannot be undone.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="66" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_delete_confirm_body_many` appears to be unused" errorLine1="    &lt;string name=&quot;browser_delete_confirm_body_many&quot;&gt;Delete %1$d selected files permanently from Telegram? This cannot be undone.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="67" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_crop_title` appears to be unused" errorLine1="    &lt;string name=&quot;player_crop_title&quot;&gt;Edit &amp;amp; save copy&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="71" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.upload_scan_enhance` appears to be unused" errorLine1="    &lt;string name=&quot;upload_scan_enhance&quot;&gt;High-contrast B&amp;amp;W scan filter&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../core/ui/src/main/res/values/strings.xml" line="71" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.ok` appears to be unused" errorLine1="    &lt;string name=&quot;ok&quot;&gt;OK&lt;/string&gt;" errorLine2="            ~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="72" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_crop_original` appears to be unused" errorLine1="    &lt;string name=&quot;player_crop_original&quot;&gt;Original&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="72" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.upload_scan_enhance_desc` appears to be unused" errorLine1="    &lt;string name=&quot;upload_scan_enhance_desc&quot;&gt;Boost ink sharpness and remove paper shadows&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../core/ui/src/main/res/values/strings.xml" line="72" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_crop_save_btn` appears to be unused" errorLine1="    &lt;string name=&quot;player_crop_save_btn&quot;&gt;Save copy&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="73" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.confirm` appears to be unused" errorLine1="    &lt;string name=&quot;confirm&quot;&gt;Confirm&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="74" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_crop_saved` appears to be unused" errorLine1="    &lt;string name=&quot;player_crop_saved&quot;&gt;Saved copy: %1$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="74" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.delete` appears to be unused" errorLine1="    &lt;string name=&quot;delete&quot;&gt;Delete&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="75" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_crop_failed` appears to be unused" errorLine1="    &lt;string name=&quot;player_crop_failed&quot;&gt;Could not save cropped copy&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="75" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.rename` appears to be unused" errorLine1="    &lt;string name=&quot;rename&quot;&gt;Rename&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="76" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move` appears to be unused" errorLine1="    &lt;string name=&quot;move&quot;&gt;Move&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="77" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.download` appears to be unused" errorLine1="    &lt;string name=&quot;download&quot;&gt;Download&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="78" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share` appears to be unused" errorLine1="    &lt;string name=&quot;share&quot;&gt;Share&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="79" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.error_generic` appears to be unused" errorLine1="    &lt;string name=&quot;error_generic&quot;&gt;Something went wrong&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="81" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_redownload` appears to be unused" errorLine1="    &lt;string name=&quot;details_redownload&quot;&gt;Re-download&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="93" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_download` appears to be unused" errorLine1="    &lt;string name=&quot;details_download&quot;&gt;Download&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="94" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_unstar` appears to be unused" errorLine1="    &lt;string name=&quot;details_unstar&quot;&gt;Unstar&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="98" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_delete` appears to be unused" errorLine1="    &lt;string name=&quot;details_delete&quot;&gt;Delete&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="100" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.free_up_space_card_title` appears to be unused" errorLine1="    &lt;string name=&quot;free_up_space_card_title&quot;&gt;Free up device space&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="107" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.free_up_space_card_desc` appears to be unused" errorLine1="    &lt;string name=&quot;free_up_space_card_desc&quot;&gt;Review and delete local copies already verified on Telegram&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="108" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_zip_password_helper` appears to be unused" errorLine1="    &lt;string name=&quot;share_zip_password_helper&quot;&gt;Use 8+ characters to save as PassVault passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="108" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_zip_password_show` appears to be unused" errorLine1="    &lt;string name=&quot;share_zip_password_show&quot;&gt;Show password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="109" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.share_zip_password_hide` appears to be unused" errorLine1="    &lt;string name=&quot;share_zip_password_hide&quot;&gt;Hide password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="src/main/res/values/strings.xml" line="110" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_fix_permission` appears to be unused" errorLine1="    &lt;string name=&quot;backup_fix_permission&quot;&gt;Permission lost — tap to re-grant access&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="113" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_title` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_title&quot;&gt;Move to folder&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="113" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_loading` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_loading&quot;&gt;Loading folders…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="114" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_battery_opt_title` appears to be unused" errorLine1="    &lt;string name=&quot;backup_battery_opt_title&quot;&gt;Background backup may be restricted&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="115" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_empty` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_empty&quot;&gt;No other folders available. Create one from the Folders tab first.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="115" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_battery_opt_desc` appears to be unused" errorLine1="    &lt;string name=&quot;backup_battery_opt_desc&quot;&gt;Disable battery optimization so scheduled and new-photo backups run reliably.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="116" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_type_saved` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_type_saved&quot;&gt;Saved Messages&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="116" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_type_channel` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_type_channel&quot;&gt;Private channel&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="117" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.move_picker_type_chat` appears to be unused" errorLine1="    &lt;string name=&quot;move_picker_type_chat&quot;&gt;Chat&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="118" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_entry_subtitle` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_entry_subtitle&quot;&gt;Total usage · duplicates · backup coverage&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="123" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_audio_sleep_badge_mins` appears to be unused" errorLine1="    &lt;string name=&quot;player_audio_sleep_badge_mins&quot;&gt;%d min left&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="126" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.player_audio_sleep_badge_track` appears to be unused" errorLine1="    &lt;string name=&quot;player_audio_sleep_badge_track&quot;&gt;Stops after track&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="127" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_total_label` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_total_label&quot;&gt;total&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="128" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_no_data` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_no_data&quot;&gt;No data&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="129" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_summary_counts` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_summary_counts&quot;&gt;%1$d files · %2$d folders · %3$d starred&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="130" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_label_files` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_label_files&quot;&gt;files&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="131" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_label_starred` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_label_starred&quot;&gt;starred&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="132" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_label_folders` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_label_folders&quot;&gt;folders&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="133" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_by_type` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_by_type&quot;&gt;By file type&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="135" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_dedup_none_desc` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_dedup_none_desc&quot;&gt;Every file in your storage is unique — no wasted space.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="138" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.editor_straighten_crop` appears to be unused" errorLine1="    &lt;string name=&quot;editor_straighten_crop&quot;&gt;Straighten: %1$+.1f° · Crop margin: %2$d%%&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="138" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_legend_format` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_legend_format&quot;&gt;%1$s: %2$s · %3$d file(s)&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="146" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_folder_subtitle` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_folder_subtitle&quot;&gt;%1$d files · last %2$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="147" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.analytics_folder_subtitle_no_date` appears to be unused" errorLine1="    &lt;string name=&quot;analytics_folder_subtitle_no_date&quot;&gt;%1$d files&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="148" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_downloading_progress` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_downloading_progress&quot;&gt;Downloading %1$s (%2$d%%)…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="155" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_folder_label` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_folder_label&quot;&gt;Folder&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="161" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_compressed_suffix` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_compressed_suffix&quot;&gt; · compressed %1$s&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="162" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_encrypted_suffix` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_encrypted_suffix&quot;&gt; · encrypted&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="163" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_dismiss` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_dismiss&quot;&gt;Dismiss&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="179" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_smart_rules_title` appears to be unused" errorLine1="    &lt;string name=&quot;backup_smart_rules_title&quot;&gt;Smart Automation Rules&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="180" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.backup_smart_rules_desc` appears to be unused" errorLine1="    &lt;string name=&quot;backup_smart_rules_desc&quot;&gt;Auto-star, tag, or route uploaded &amp;amp; backed-up files&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/autobackup/src/main/res/values/strings.xml" line="181" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_unpin_offline` appears to be unused" errorLine1="    &lt;string name=&quot;details_unpin_offline&quot;&gt;Remove offline copy&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="185" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.folder_zip_preparing_parts` appears to be unused" errorLine1="    &lt;string name=&quot;folder_zip_preparing_parts&quot;&gt;Creating multi-part ZIP for %1$s…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="191" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.folder_zip_uploading_part` appears to be unused" errorLine1="    &lt;string name=&quot;folder_zip_uploading_part&quot;&gt;Uploading %1$s (part %2$d)…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="192" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.folder_zip_manifest_uploaded` appears to be unused" errorLine1="    &lt;string name=&quot;folder_zip_manifest_uploaded&quot;&gt;Uploaded %1$d part(s) with manifest&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="193" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.editor_video_duration_label` appears to be unused" errorLine1="    &lt;string name=&quot;editor_video_duration_label&quot;&gt;Duration&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/player/src/main/res/values/strings.xml" line="219" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.home_quick_upload_zip_desc` appears to be unused" errorLine1="    &lt;string name=&quot;home_quick_upload_zip_desc&quot;&gt;Open folder to archive &amp;amp; optionally encrypt&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="246" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_use_saved_passphrase` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_use_saved_passphrase&quot;&gt;Use Saved Passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="274" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_extracting_all` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_extracting_all&quot;&gt;Extracting archive…&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="283" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.zip_browser_extracted_all_done` appears to be unused" errorLine1="    &lt;string name=&quot;zip_browser_extracted_all_done&quot;&gt;Extracted %1$d file(s) to Downloads&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="284" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_upload_wifi_only` appears to be unused" errorLine1="    &lt;string name=&quot;browser_upload_wifi_only&quot;&gt;Upload over Wi-Fi only&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="286" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt&quot;&gt;Decrypt selected&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="287" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_title` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_title&quot;&gt;Decrypt %1$d encrypted file(s)&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="288" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_desc` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_desc&quot;&gt;All selected files will be decrypted and saved to Downloads/TelegramDrive.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="289" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_passphrase_hint` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_passphrase_hint&quot;&gt;Passphrase (leave blank for saved PassVault passphrase)&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="290" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_action` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_action&quot;&gt;Decrypt &amp;amp; Save&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="291" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_done` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_done&quot;&gt;Decrypted %1$d file(s) to Downloads&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="293" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_batch_decrypt_partial` appears to be unused" errorLine1="    &lt;string name=&quot;browser_batch_decrypt_partial&quot;&gt;Decrypted %1$d of %2$d file(s)&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="294" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.vault_locked_desc` appears to be unused" errorLine1="    &lt;string name=&quot;vault_locked_desc&quot;&gt;Verify biometrics or device lock to view encrypted files and previews.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="304" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.photos_download_first_hint` appears to be unused" errorLine1="    &lt;string name=&quot;photos_download_first_hint&quot;&gt;Download items first to share or save locally&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="383" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.photos_similar_summary` appears to be unused" errorLine1="    &lt;string name=&quot;photos_similar_summary&quot;&gt;Found %1$d burst group(s) with %2$d extra duplicate(s). Keeping the newest shot in each group:&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="390" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.photos_similar_trash_dups` appears to be unused" errorLine1="    &lt;string name=&quot;photos_similar_trash_dups&quot;&gt;Move extras to Trash&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="391" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_export_zip` appears to be unused" errorLine1="    &lt;string name=&quot;browser_export_zip&quot;&gt;Export as ZIP&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="417" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_move_target_title` appears to be unused" errorLine1="    &lt;string name=&quot;browser_move_target_title&quot;&gt;Move selected items&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="418" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_move_to_subfolder` appears to be unused" errorLine1="    &lt;string name=&quot;browser_move_to_subfolder&quot;&gt;Move to subfolder (same folder)&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="419" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_move_to_telegram_folder` appears to be unused" errorLine1="    &lt;string name=&quot;browser_move_to_telegram_folder&quot;&gt;Move to another Telegram folder&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="420" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_enc_mode_passvault` appears to be unused" errorLine1="    &lt;string name=&quot;browser_enc_mode_passvault&quot;&gt;PassVault passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="472" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_enc_mode_custom` appears to be unused" errorLine1="    &lt;string name=&quot;browser_enc_mode_custom&quot;&gt;Custom password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="473" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_enc_password_label` appears to be unused" errorLine1="    &lt;string name=&quot;browser_enc_password_label&quot;&gt;Password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="474" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_enc_confirm_password_label` appears to be unused" errorLine1="    &lt;string name=&quot;browser_enc_confirm_password_label&quot;&gt;Confirm password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="475" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.browser_enc_save_passvault` appears to be unused" errorLine1="    &lt;string name=&quot;browser_enc_save_passvault&quot;&gt;Save as my PassVault passphrase&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="476" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.hygiene_select_all` appears to be unused" errorLine1="    &lt;string name=&quot;hygiene_select_all&quot;&gt;Select all&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="547" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_downloaded_label` appears to be unused" errorLine1="    &lt;string name=&quot;details_downloaded_label&quot;&gt;Downloaded locally&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="700" column="13" />
+    </issue>
+
+    <issue id="UnusedResources" message="The resource `R.string.details_saved_label` appears to be unused" errorLine1="    &lt;string name=&quot;details_saved_label&quot;&gt;Saved to Downloads&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="../feature/browser/src/main/res/values/strings.xml" line="701" column="13" />
+    </issue>
+
+    <issue id="UsableSpace" message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data" errorLine1="                ?: stagingDir.usableSpace" errorLine2="                              ~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/feature/autobackup/StagingManager.kt" line="82" column="31" />
+    </issue>
+
+    <issue id="UsableSpace" message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data" errorLine1="            StatFs(dir.absolutePath).availableBytes.takeIf { it &gt; 0L } ?: dir.usableSpace" errorLine2="                                                                              ~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/download/UploadManager.kt" line="2428" column="79" />
+    </issue>
+
+    <issue id="UsableSpace" message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data" errorLine1="            dir.usableSpace" errorLine2="                ~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/download/UploadManager.kt" line="2430" column="17" />
+    </issue>
+
+    <issue id="UsableSpace" message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data" errorLine1="            StatFs(probe.absolutePath).availableBytes.takeIf { it &gt; 0L } ?: probe.usableSpace" errorLine2="                                                                                  ~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/zip/ZipUploader.kt" line="214" column="83" />
+    </issue>
+
+    <issue id="UsableSpace" message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data" errorLine1="            probe.usableSpace" errorLine2="                  ~~~~~~~~~~~">
+        <location file="src/main/java/com/tgdrive/core/zip/ZipUploader.kt" line="216" column="19" />
+    </issue>
+
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/widget_tgdrive_quick.xml" line="42" column="10" />
+    </issue>
+
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/widget_tgdrive_quick.xml" line="54" column="10" />
+    </issue>
+
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/widget_tgdrive_quick.xml" line="66" column="10" />
+    </issue>
+
+    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
+        <location file="src/main/res/layout/widget_tgdrive_quick.xml" line="78" column="10" />
+    </issue>
+
+</issues>

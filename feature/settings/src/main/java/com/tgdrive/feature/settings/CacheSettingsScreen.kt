@@ -220,10 +220,11 @@ fun CacheSettingsScreen(
                 modifier = Modifier.padding(bottom = bottomPad),
             )
         },
-    ) { _ ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .navigationBarsPadding(),
         ) {
             Row(
